@@ -135,7 +135,12 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             {tr('hostRAM')}
           </div>
           <div className="tile-value">{tr('hostRAMAvail', { n: host.avail_ram_gb.toFixed(1) })}</div>
-          <div className="tile-sub">{tr('hostRAMTotal', { n: host.total_ram_gb.toFixed(1) })}</div>
+          <div className="tile-sub">
+            {tr('hostRAMTotal', { n: host.total_ram_gb.toFixed(1) })}
+            {host.memory_spec?.speed_mhz
+              ? ` · ${host.memory_spec.speed_mhz} MHz${host.memory_spec.type_name ? ` ${host.memory_spec.type_name}` : ''}`
+              : ''}
+          </div>
         </div>
         <div className="tile">
           <div className="tile-head">

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -259,20 +260,83 @@ func ValidateArgFragment(frag ArgFragment) error {
 			return fmt.Errorf("unexpected positional QEMU argument %q", tok)
 		}
 		flagName := tok
+		hasEq := false
+		var inlineVal string
 		if eq := strings.IndexByte(flagName, '='); eq > 0 {
+			inlineVal = flagName[eq+1:]
 			flagName = flagName[:eq]
+			hasEq = true
+		}
+		if flagName == "-smbios" {
+			if !frag.Builtin {
+				return fmt.Errorf("QEMU option %q is not in plugin allowlist", flagName)
+			}
+			val := inlineVal
+			if !hasEq {
+				if i+1 >= len(frag.Tokens) || strings.HasPrefix(frag.Tokens[i+1], "-") {
+					return fmt.Errorf("QEMU option %q requires a value token", flagName)
+				}
+				val = frag.Tokens[i+1]
+				i++
+			}
+			if err := validateBuiltinSMBIOSType17(val); err != nil {
+				return err
+			}
+			continue
 		}
 		allowed, exists := AllowedQEMUOptionFamilies[flagName]
 		if (!exists || !allowed) && !(frag.Builtin && BuiltinOnlyQEMUOptionFamilies[flagName]) {
 			return fmt.Errorf("QEMU option %q is not in plugin allowlist", flagName)
 		}
 		// Value-taking flags without '=' must carry their argument value in this fragment.
-		if flagName != "-no-reboot" && flagName != "-usb" && !strings.Contains(tok, "=") {
+		if flagName != "-no-reboot" && flagName != "-usb" && !hasEq {
 			if i+1 >= len(frag.Tokens) || strings.HasPrefix(frag.Tokens[i+1], "-") {
 				return fmt.Errorf("QEMU option %q requires a value token", flagName)
 			}
 			i++
 		}
+	}
+	return nil
+}
+
+// validateBuiltinSMBIOSType17 enforces that compiled-in builtins may only pass
+// `-smbios type=17,speed=<1..65535>[,memory_type=<1..255>]` — never Type 1/2/3
+// or sensitive identity fields such as serial/uuid/manufacturer.
+func validateBuiltinSMBIOSType17(val string) error {
+	if val == "" || strings.ContainsAny(val, " \t\"'\r\n\x00") {
+		return fmt.Errorf("disallowed -smbios value %q", val)
+	}
+	var sawType17, sawSpeed bool
+	seen := map[string]bool{}
+	for _, part := range strings.Split(val, ",") {
+		k, v, ok := strings.Cut(part, "=")
+		if !ok || k == "" || v == "" || seen[k] {
+			return fmt.Errorf("invalid -smbios type=17 option %q", part)
+		}
+		seen[k] = true
+		switch k {
+		case "type":
+			if v != "17" {
+				return fmt.Errorf("builtin -smbios only allows type=17, got %q", part)
+			}
+			sawType17 = true
+		case "speed":
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 || n > 65535 {
+				return fmt.Errorf("invalid -smbios speed %q", v)
+			}
+			sawSpeed = true
+		case "memory_type":
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 || n > 255 {
+				return fmt.Errorf("invalid -smbios memory_type %q", v)
+			}
+		default:
+			return fmt.Errorf("disallowed -smbios field %q", k)
+		}
+	}
+	if !sawType17 || !sawSpeed {
+		return fmt.Errorf("builtin -smbios requires type=17 and speed, got %q", val)
 	}
 	return nil
 }
@@ -301,6 +365,12 @@ func sanitizeEnvPrefix(pluginID string) string {
 		}
 	}
 	return b.String()
+}
+
+// UserExtraArgs returns the portion of currentExtraArgs that is NOT owned by
+// any fragment currently recorded in ledger.
+func UserExtraArgs(currentExtraArgs string, ledger *ArgLedger) string {
+	return strings.Join(stripOwnedTokens(SplitShellTokens(currentExtraArgs), ledger), " ")
 }
 
 // ReconcileStartIntents strips previously owned fragments from currentExtraArgs

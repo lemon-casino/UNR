@@ -214,6 +214,7 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 					stepGuestLang(ctx, cb, p, &in)
 					stepWHPXFallback(cb, p, &in)
 					stepWin10ColdReboot(cb, p, &in)
+					stepHostMemorySMBIOS(cb, p, &in)
 					return in, nil
 				},
 			})
@@ -247,9 +248,10 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 
 // Arg-ledger keys owned by the core.
 const (
-	keyOfflineHelper   = "reimshelp"
-	keyKernelIrqchip   = "kernel-irqchip"
-	keyWin10ColdReboot = "win10-cold-reboot"
+	keyOfflineHelper    = "reimshelp"
+	keyKernelIrqchip    = "kernel-irqchip"
+	keyWin10ColdReboot  = "win10-cold-reboot"
+	keyHostMemorySMBIOS = "host-memory-smbios"
 )
 
 // stepOfflineHelper attaches the REIMSHELP helper disk while an offline
@@ -397,4 +399,53 @@ func stepWin10ColdReboot(cb HostCallbacks, p plugin.BeforeStartPayload, in *plug
 		Kind:     "qmp.watch_cold_reboot",
 		Params:   map[string]any{"qmp_addr": "unix:" + sockPath},
 	})
+}
+
+// stepHostMemorySMBIOS appends `-smbios type=17,speed=...,memory_type=...`
+// when SyncHostMemorySMBIOS is enabled in app config, overriding reims-ctl's
+// hardcoded 2666 MHz DDR4 default with the host's probed RAM spec.
+func stepHostMemorySMBIOS(cb HostCallbacks, p plugin.BeforeStartPayload, in *plugin.StartIntent) {
+	if cb.GetConfig == nil || !cb.GetConfig().SyncHostMemorySMBIOS {
+		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
+		return
+	}
+	if userHas, _ := p.HostFacts["vm.user_has_smbios_type17"].(bool); userHas {
+		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
+		return
+	}
+	speedMHz := hostFactInt(p.HostFacts, "host.memory_speed_mhz")
+	if speedMHz <= 0 {
+		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
+		return
+	}
+	memType := hostFactInt(p.HostFacts, "host.memory_type")
+	supportsMemType, _ := p.HostFacts["runtime.smbios_memory_type"].(bool)
+	val := reims.BuildSMBIOSType17Value(speedMHz, memType, supportsMemType)
+	if val == "" {
+		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
+		return
+	}
+	in.Args = append(in.Args, plugin.ArgFragment{
+		PluginID: IDCore,
+		Key:      keyHostMemorySMBIOS,
+		Tokens:   []string{"-smbios", val},
+		Builtin:  true,
+		Priority: 75,
+	})
+}
+
+func hostFactInt(facts map[string]any, key string) int {
+	if facts == nil {
+		return 0
+	}
+	switch v := facts[key].(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	default:
+		return 0
+	}
 }

@@ -192,3 +192,96 @@ func TestMigrateRetiredCarriesWorkaroundChoices(t *testing.T) {
 		t.Fatalf("second migration: %v", err)
 	}
 }
+
+func TestCoreHostMemorySMBIOS(t *testing.T) {
+	facts := map[string]any{
+		"host.memory_speed_mhz":      6400,
+		"host.memory_type":           34,
+		"runtime.smbios_memory_type": true,
+	}
+	// Disabled by default: clears keyHostMemorySMBIOS.
+	in := dispatchCoreStart(t, nil, facts, nil)
+	if slices.Contains(argKeys(in), keyHostMemorySMBIOS) || !slices.Contains(in.ClearKeys, keyHostMemorySMBIOS) {
+		t.Fatalf("default off: want host-memory-smbios cleared, got args %v clear %v", argKeys(in), in.ClearKeys)
+	}
+
+	runWithSync := func(f map[string]any) plugin.StartIntent {
+		t.Helper()
+		reg := plugin.NewRegistry(nil)
+		cb := coreTestCallbacks(t, nil)
+		origCfg := cb.GetConfig
+		cb.GetConfig = func() config.Config {
+			c := origCfg()
+			c.SyncHostMemorySMBIOS = true
+			return c
+		}
+		if err := RegisterAll(reg, cb, nil); err != nil {
+			t.Fatal(err)
+		}
+		reg.Reconcile(context.Background())
+		intents, err := reg.Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
+			VMName:    "mac1",
+			VMDir:     t.TempDir(),
+			DriverID:  IDDriverReimsMacOS,
+			HostFacts: f,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, intent := range intents {
+			if intent.PluginID == IDCore {
+				return intent
+			}
+		}
+		t.Fatal("missing core intent")
+		return plugin.StartIntent{}
+	}
+
+	// Enabled with QEMU memory_type support: emits speed + memory_type.
+	inOn := runWithSync(facts)
+	var memFrag *plugin.ArgFragment
+	for i := range inOn.Args {
+		if inOn.Args[i].Key == keyHostMemorySMBIOS {
+			memFrag = &inOn.Args[i]
+		}
+	}
+	if memFrag == nil || !slices.Equal(memFrag.Tokens, []string{"-smbios", "type=17,speed=6400,memory_type=34"}) {
+		t.Fatalf("enabled with memory_type: got %+v", memFrag)
+	}
+	if err := plugin.ValidateArgFragment(*memFrag); err != nil {
+		t.Fatalf("ValidateArgFragment rejected core memory fragment: %v", err)
+	}
+
+	// Enabled without QEMU memory_type support: emits speed only.
+	inNoType := runWithSync(map[string]any{
+		"host.memory_speed_mhz":      6400,
+		"host.memory_type":           34,
+		"runtime.smbios_memory_type": false,
+	})
+	memFrag = nil
+	for i := range inNoType.Args {
+		if inNoType.Args[i].Key == keyHostMemorySMBIOS {
+			memFrag = &inNoType.Args[i]
+		}
+	}
+	if memFrag == nil || !slices.Equal(memFrag.Tokens, []string{"-smbios", "type=17,speed=6400"}) {
+		t.Fatalf("enabled without memory_type: got %+v", memFrag)
+	}
+
+	// Enabled when host speed unavailable: clears key.
+	inUnknown := runWithSync(map[string]any{})
+	if slices.Contains(argKeys(inUnknown), keyHostMemorySMBIOS) || !slices.Contains(inUnknown.ClearKeys, keyHostMemorySMBIOS) {
+		t.Fatalf("unknown speed: want cleared, got args %v clear %v", argKeys(inUnknown), inUnknown.ClearKeys)
+	}
+
+	// User already supplied a manual -smbios type=17 in extra_args: respect it and clear ours.
+	inManual := runWithSync(map[string]any{
+		"host.memory_speed_mhz":      6400,
+		"host.memory_type":           34,
+		"runtime.smbios_memory_type": true,
+		"vm.user_has_smbios_type17":  true,
+	})
+	if slices.Contains(argKeys(inManual), keyHostMemorySMBIOS) || !slices.Contains(inManual.ClearKeys, keyHostMemorySMBIOS) {
+		t.Fatalf("user manual type=17: want cleared, got args %v clear %v", argKeys(inManual), inManual.ClearKeys)
+	}
+}

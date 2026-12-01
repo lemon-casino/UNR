@@ -350,5 +350,8 @@
   "effectImmediate": "Immediate",
   "effectNextStart": "Next start",
   "themePluginDarkDisabled": "Default theme plugin is disabled; dark and system appearances are unavailable",
-  "themePluginLightDisabled": "The active theme supports dark appearance only"
+  "themePluginLightDisabled": "The active theme supports dark appearance only",
+  "syncHostMemorySMBIOS": "Sync host memory specs",
+  "syncHostMemorySMBIOSSub": "Show the host's actual memory speed and generation ({spec}) in macOS About This Mac; applies on next start",
+  "syncHostMemorySMBIOSUnavailable": "Could not read host SMBIOS memory speed; VMs keep the default 2666 MHz DDR4"
 }

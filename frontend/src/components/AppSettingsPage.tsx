@@ -30,6 +30,9 @@ export const AppSettingsPage: React.FC<Props> = ({
 
   const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
   const missingFontScript = state.missing_font_hint || ''
+  const memSpecLabel = host.memory_spec?.speed_mhz
+    ? `${host.memory_spec.speed_mhz} MHz${host.memory_spec.type_name ? ` ${host.memory_spec.type_name}` : ''}`
+    : ''
 
   const guard = (fn: () => Promise<unknown>) => async () => {
     try {
@@ -81,6 +84,24 @@ export const AppSettingsPage: React.FC<Props> = ({
                 disabled={!pcoreOpt?.supported}
                 checked={!!pcoreOpt?.supported && config.auto_pin_pcores}
                 onChange={(checked) => guard(() => api.SetAutoPinPCores(checked))()}
+              />
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('syncHostMemorySMBIOS')}</div>
+              <div className="row-sub">
+                {memSpecLabel
+                  ? tr('syncHostMemorySMBIOSSub', { spec: memSpecLabel })
+                  : tr('syncHostMemorySMBIOSUnavailable')}
+              </div>
+            </div>
+            <div className="row-right">
+              <Switch
+                label={tr('syncHostMemorySMBIOS')}
+                disabled={!memSpecLabel}
+                checked={!!memSpecLabel && !!config.sync_host_memory_smbios}
+                onChange={(checked) => guard(() => api.SetSyncHostMemorySMBIOS(checked))()}
               />
             </div>
           </div>

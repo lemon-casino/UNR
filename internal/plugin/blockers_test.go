@@ -100,6 +100,31 @@ func TestValidateArgFragmentBlocksInjection(t *testing.T) {
 	if err := ValidateArgFragment(ArgFragment{Tokens: []string{"-drive", "file=secret.img"}}); err == nil {
 		t.Error("expected external -drive to be rejected")
 	}
+	// External plugin must ALWAYS be rejected from -smbios, even type=17.
+	if err := ValidateArgFragment(ArgFragment{Tokens: []string{"-smbios", "type=17,speed=6400,memory_type=34"}}); err == nil {
+		t.Error("expected external -smbios type=17 to be rejected")
+	}
+	// Builtin -smbios must allow ONLY type=17 with speed and optional memory_type.
+	for _, goodBuiltin := range [][]string{
+		{"-smbios", "type=17,speed=6400,memory_type=34"},
+		{"-smbios", "type=17,speed=3200"},
+	} {
+		if err := ValidateArgFragment(ArgFragment{Builtin: true, Tokens: goodBuiltin}); err != nil {
+			t.Errorf("expected builtin %q to be allowed, got %v", goodBuiltin, err)
+		}
+	}
+	for _, badBuiltin := range [][]string{
+		{"-smbios", "type=1,serial=SECRET"},
+		{"-smbios", "type=17,speed=6400,serial=SECRET"},
+		{"-smbios", "type=17"},
+		{"-smbios", "type=17,speed=0"},
+		{"-smbios", "type=17,speed=70000"},
+		{"-smbios", "type=17,speed=6400,memory_type=300"},
+	} {
+		if err := ValidateArgFragment(ArgFragment{Builtin: true, Tokens: badBuiltin}); err == nil {
+			t.Errorf("expected builtin %q to be rejected, got nil", badBuiltin)
+		}
+	}
 }
 
 func TestBuiltinBeforeStartExemptFromExternalTimeout(t *testing.T) {

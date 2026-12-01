@@ -540,7 +540,7 @@ func buildHostFacts(rep host.Report, rtCaps []string) map[string]any {
 	if rep.RecommendedGPU != nil {
 		gpuKind = string(rep.RecommendedGPU.Kind)
 	}
-	return map[string]any{
+	facts := map[string]any{
 		"host.os":                rep.OS,
 		"host.arch":              rep.Arch,
 		"host.whpx":              string(rep.WHPX),
@@ -550,6 +550,13 @@ func buildHostFacts(rep host.Report, rtCaps []string) map[string]any {
 		"host.gpu_kind":          gpuKind,
 		"runtime.capabilities":   rtCaps,
 	}
+	if rep.MemorySpec != nil && rep.MemorySpec.SpeedMHz > 0 {
+		facts["host.memory_speed_mhz"] = rep.MemorySpec.SpeedMHz
+		if rep.MemorySpec.MemoryType > 0 {
+			facts["host.memory_type"] = rep.MemorySpec.MemoryType
+		}
+	}
+	return facts
 }
 
 // --- Wails-bound Plugin & Driver APIs (§10) ---

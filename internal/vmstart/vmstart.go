@@ -158,6 +158,25 @@ func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *r
 	if !p.SkipWHPXFallback {
 		p.applyProbedWHPXCompat(ctx, name, rep, cur)
 	}
+	p.syncHostMemorySMBIOS(ctx, name, rep, cur)
+}
+
+func (p *Prep) syncHostMemorySMBIOS(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) {
+	if !p.cfg.SyncHostMemorySMBIOS || rep.MemorySpec == nil || rep.MemorySpec.SpeedMHz <= 0 {
+		return
+	}
+	if reims.HasSMBIOSType17Arg(cur.ExtraArgs) {
+		return
+	}
+	supportsType := reims.ProbeQEMUSupportsSMBIOSMemoryType(p.Runtime.QemuPath(), p.Client.Env)
+	merged := reims.MergeSMBIOSType17Args(cur.ExtraArgs, rep.MemorySpec.SpeedMHz, rep.MemorySpec.MemoryType, supportsType)
+	if merged == cur.ExtraArgs {
+		return
+	}
+	if err := p.setExtraArgs(ctx, name, merged); err != nil {
+		return
+	}
+	cur.ExtraArgs = merged
 }
 
 func (p *Prep) setExtraArgs(ctx context.Context, name, args string) error {

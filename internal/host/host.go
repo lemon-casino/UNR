@@ -74,9 +74,10 @@ type Report struct {
 	NonLPEMaskHex     string           `json:"non_lpe_mask_hex,omitempty"`
 	NonLPELogicalCPUs []int            `json:"non_lpe_logical_cpus,omitempty"`
 	CPUTopology       []LogicalCPUInfo `json:"cpu_topology,omitempty"`
-	TotalRAMGB        float64 `json:"total_ram_gb"`
-	AvailRAMGB        float64 `json:"avail_ram_gb"`
-	MemoryLoadPct     int     `json:"memory_load_pct"`
+	TotalRAMGB        float64         `json:"total_ram_gb"`
+	AvailRAMGB        float64         `json:"avail_ram_gb"`
+	MemoryLoadPct     int             `json:"memory_load_pct"`
+	MemorySpec        *HostMemorySpec `json:"memory_spec,omitempty"`
 	// Commit memory: QEMU commits all guest RAM at start (CreateFileMapping), so
 	// a VM needs its memory free in the commit charge, not just in physical RAM.
 	// Measured 2026-11-28: 14.7 GiB commit free with 17.3 GiB physical free, and a

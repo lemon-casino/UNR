@@ -735,6 +735,13 @@ func (a *App) SetMinimizeToTray(enabled bool) error {
 	return err
 }
 
+func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.SyncHostMemorySMBIOS = enabled
+	return config.Save("", a.cfg)
+}
+
 // ShowMainWindow restores and focuses the Wails window from the system tray.
 func (a *App) ShowMainWindow() {
 	if a.ctx == nil {
@@ -916,6 +923,7 @@ func (a *App) SetDataRoot(dir string) error {
 	curRuntimeChannel := a.cfg.RuntimeChannel
 	curAppUpdateChannel := a.cfg.AppUpdateChannel
 	curMinToTray := a.cfg.MinimizeToTray
+	curSyncHostMemSMBIOS := a.cfg.SyncHostMemorySMBIOS
 	for _, v := range a.lastVMs {
 		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
 			a.mu.Unlock()
@@ -956,6 +964,7 @@ func (a *App) SetDataRoot(dir string) error {
 		nextCfg.RuntimeChannel = curRuntimeChannel
 		nextCfg.AppUpdateChannel = curAppUpdateChannel
 		nextCfg.MinimizeToTray = curMinToTray
+		nextCfg.SyncHostMemorySMBIOS = curSyncHostMemSMBIOS
 	}
 	if err := nextCfg.EnsureDirs(); err != nil {
 		return err
@@ -1403,24 +1412,6 @@ func (a *App) StartVM(name string) error {
 		// Unified plugin-kernel start pipeline (§4.4): collect all vm.beforeStart
 		// intents (builtin + L1 rule hooks + L3 code hooks) and write merged
 		// extra-args via AT MOST ONE `reims-ctl set --extra-args` call.
-		rtCaps := prep.Runtime.Manifest.EffectiveCapabilities()
-		intents, blockErr := mgr.Registry().Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
-			VMName:        name,
-			VMDir:         curDetail.Directory,
-			DriverID:      builtin.IDDriverReimsMacOS,
-			ExtraArgs:     curDetail.ExtraArgs,
-			HasInstaller:  curDetail.HasInstaller,
-			InstallerPath: curDetail.InstallerPath,
-			RuntimeKind:   prep.Runtime.Manifest.EffectiveKind(),
-			RuntimeCaps:   rtCaps,
-			HostFacts:     buildHostFacts(rep, rtCaps),
-			VMCaps:        driver.ReimsMacOSCapabilities,
-			State:         curDetail.State,
-		})
-		if blockErr != nil {
-			a.emitLog(name, "Start blocked: "+blockErr.Error())
-			return blockErr
-		}
 		ledger, ledgerErr := plugin.LoadArgLedger(curDetail.Directory)
 		if ledgerErr != nil {
 			a.emitLog(name, "Warning: could not read arg ledger: "+ledgerErr.Error())
@@ -1431,8 +1422,35 @@ func (a *App) StartVM(name string) error {
 		builtin.MigrateLedger(ledger)
 		// Adopt/strip pre-ledger or out-of-band managed fragments before reconciling
 		// so upgrading existing VMs never duplicates QEMU device IDs (B1).
-		// BeforeStartPayload above already saw the original curDetail.ExtraArgs.
+		// BeforeStartPayload below still sees the original curDetail.ExtraArgs.
 		baseExtraArgs := stripLegacyManagedExtraArgs(curDetail.ExtraArgs)
+
+		rtCaps := prep.Runtime.Manifest.EffectiveCapabilities()
+		hostFacts := buildHostFacts(rep, rtCaps)
+		a.mu.Lock()
+		syncHostMem := a.cfg.SyncHostMemorySMBIOS
+		a.mu.Unlock()
+		if syncHostMem && rep.MemorySpec != nil && rep.MemorySpec.SpeedMHz > 0 {
+			hostFacts["runtime.smbios_memory_type"] = reims.ProbeQEMUSupportsSMBIOSMemoryType(prep.Runtime.QemuPath(), c.Env)
+			hostFacts["vm.user_has_smbios_type17"] = reims.HasSMBIOSType17Arg(plugin.UserExtraArgs(baseExtraArgs, ledger))
+		}
+		intents, blockErr := mgr.Registry().Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
+			VMName:        name,
+			VMDir:         curDetail.Directory,
+			DriverID:      builtin.IDDriverReimsMacOS,
+			ExtraArgs:     curDetail.ExtraArgs,
+			HasInstaller:  curDetail.HasInstaller,
+			InstallerPath: curDetail.InstallerPath,
+			RuntimeKind:   prep.Runtime.Manifest.EffectiveKind(),
+			RuntimeCaps:   rtCaps,
+			HostFacts:     hostFacts,
+			VMCaps:        driver.ReimsMacOSCapabilities,
+			State:         curDetail.State,
+		})
+		if blockErr != nil {
+			a.emitLog(name, "Start blocked: "+blockErr.Error())
+			return blockErr
+		}
 		reconciled := plugin.ReconcileStartIntents(baseExtraArgs, ledger, mgr.Registry().ActivePluginIDs(), intents)
 		reconciled.Changed = strings.TrimSpace(curDetail.ExtraArgs) != reconciled.ExtraArgs
 		for _, warn := range reconciled.Warnings {

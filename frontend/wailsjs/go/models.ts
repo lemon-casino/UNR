@@ -529,6 +529,7 @@ export namespace config {
 	    runtime_channel?: string;
 	    app_update_channel?: string;
 	    minimize_to_tray?: boolean;
+	    sync_host_memory_smbios?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -544,6 +545,7 @@ export namespace config {
 	        this.runtime_channel = source["runtime_channel"];
 	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
+	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];
 	    }
 	}
 
@@ -730,6 +732,22 @@ export namespace host {
 	        this.compat_detail = source["compat_detail"];
 	    }
 	}
+	export class HostMemorySpec {
+	    speed_mhz?: number;
+	    memory_type?: number;
+	    type_name?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostMemorySpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.speed_mhz = source["speed_mhz"];
+	        this.memory_type = source["memory_type"];
+	        this.type_name = source["type_name"];
+	    }
+	}
 	export class LogicalCPUInfo {
 	    index: number;
 	    core_index: number;
@@ -808,6 +826,7 @@ export namespace host {
 	    total_ram_gb: number;
 	    avail_ram_gb: number;
 	    memory_load_pct: number;
+	    memory_spec?: HostMemorySpec;
 	    commit_avail_gb: number;
 	    commit_limit_gb: number;
 	    data_root: string;
@@ -854,6 +873,7 @@ export namespace host {
 	        this.total_ram_gb = source["total_ram_gb"];
 	        this.avail_ram_gb = source["avail_ram_gb"];
 	        this.memory_load_pct = source["memory_load_pct"];
+	        this.memory_spec = this.convertValues(source["memory_spec"], HostMemorySpec);
 	        this.commit_avail_gb = source["commit_avail_gb"];
 	        this.commit_limit_gb = source["commit_limit_gb"];
 	        this.data_root = source["data_root"];
@@ -2495,7 +2515,7 @@ export namespace reims {
 	        this.guest_lang = source["guest_lang"];
 	        this.suspend_info = this.convertValues(source["suspend_info"], SuspendInfo);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

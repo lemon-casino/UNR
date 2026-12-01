@@ -28,6 +28,10 @@ type Config struct {
 	// MinimizeToTray keeps Reims-Go running in the Windows system tray when the
 	// main window is closed so Guest Tools bridges stay alive. Defaults to true.
 	MinimizeToTray *bool `json:"minimize_to_tray,omitempty"`
+	// SyncHostMemorySMBIOS overrides QEMU's default SMBIOS Type 17 memory spec
+	// (2666 MHz DDR4) with the host's physical memory speed and generation so
+	// macOS About This Mac reports the host's real RAM frequency. Defaults to false.
+	SyncHostMemorySMBIOS bool `json:"sync_host_memory_smbios,omitempty"`
 }
 
 // ShouldMinimizeToTray returns true when closing the main window should hide to tray.
