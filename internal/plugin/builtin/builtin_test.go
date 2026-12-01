@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/installguide"
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/installguide"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 func TestBuiltinClipboardAndInputLifecycleZeroResidue(t *testing.T) {

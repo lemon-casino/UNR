@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/qmp"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 

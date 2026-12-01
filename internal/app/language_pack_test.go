@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/lemon-casino/UNR/internal/config"
 )
 
 // Before first-run setup a.cfg only suggests a data folder: the market must

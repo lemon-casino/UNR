@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 func TestOfficialReferenceLanguagePacks(t *testing.T) {

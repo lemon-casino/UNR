@@ -24,8 +24,8 @@ func read(t *testing.T, path string) string {
 
 func TestSwapAndCleanup(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "reims-go.exe")
-	newExe := filepath.Join(t.TempDir(), "reims-go-v9.9.9-windows-amd64.exe")
+	exe := filepath.Join(dir, "lemon-unr.exe")
+	newExe := filepath.Join(t.TempDir(), "lemon-unr-v9.9.9-windows-amd64.exe")
 	write(t, exe, "old build")
 	write(t, newExe, "new build")
 	write(t, exe+".old", "left over from an earlier update")
@@ -54,7 +54,7 @@ func TestSwapAndCleanup(t *testing.T) {
 
 func TestSwapLeavesExeOnFailure(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "reims-go.exe")
+	exe := filepath.Join(dir, "lemon-unr.exe")
 	write(t, exe, "old build")
 	if err := Swap(exe, exe, filepath.Join(dir, "missing.exe")); err == nil {
 		t.Fatal("a missing download must fail")
@@ -80,29 +80,29 @@ func TestWritable(t *testing.T) {
 
 func TestTarget(t *testing.T) {
 	dir := t.TempDir()
-	asset := "reims-go-v0.2.6-windows-amd64.exe"
+	asset := "lemon-unr-v0.2.6-windows-amd64.exe"
 	cases := []struct{ running, want string }{
-		{"reims-go-v0.2.5-windows-amd64.exe", asset},         // release name: follow the version
-		{"reims-go-v0.2.6-alpha.1-windows-amd64.exe", asset}, // alpha release upgrades to stable name
-		{"reims-go-v0.2.6-dev-66da194-windows-amd64.exe", asset},
-		{"Reims-Go-V0.2.5-Windows-AMD64.exe", asset}, // case does not matter
-		{"reims-go.exe", "reims-go.exe"},             // own name: keep it for shortcuts
-		{"reims-go-v0.2.5-windows-amd64 (1).exe", "reims-go-v0.2.5-windows-amd64 (1).exe"},
+		{"lemon-unr-v0.2.5-windows-amd64.exe", asset},         // release name: follow the version
+		{"lemon-unr-v0.2.6-alpha.1-windows-amd64.exe", asset}, // alpha release upgrades to stable name
+		{"lemon-unr-v0.2.6-dev-66da194-windows-amd64.exe", asset},
+		{"Lemon-UNR-V0.2.5-Windows-AMD64.exe", asset}, // case does not matter
+		{"lemon-unr.exe", "lemon-unr.exe"},            // own name: keep it for shortcuts
+		{"lemon-unr-v0.2.5-windows-amd64 (1).exe", "lemon-unr-v0.2.5-windows-amd64 (1).exe"},
 	}
 	for _, c := range cases {
 		if got := Target(filepath.Join(dir, c.running), asset); got != filepath.Join(dir, c.want) {
 			t.Errorf("Target(%s) = %s, want %s", c.running, filepath.Base(got), c.want)
 		}
 	}
-	if got := Target(filepath.Join(dir, "reims-go-v0.2.5-windows-amd64.exe"), "odd.exe"); filepath.Base(got) != "reims-go-v0.2.5-windows-amd64.exe" {
+	if got := Target(filepath.Join(dir, "lemon-unr-v0.2.5-windows-amd64.exe"), "odd.exe"); filepath.Base(got) != "lemon-unr-v0.2.5-windows-amd64.exe" {
 		t.Errorf("an asset without a release name must not rename, got %s", filepath.Base(got))
 	}
 }
 
 func TestSwapRenamesReleaseFile(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "reims-go-v0.2.5-windows-amd64.exe")
-	newExe := filepath.Join(t.TempDir(), "reims-go-v0.2.6-windows-amd64.exe")
+	exe := filepath.Join(dir, "lemon-unr-v0.2.5-windows-amd64.exe")
+	newExe := filepath.Join(t.TempDir(), "lemon-unr-v0.2.6-windows-amd64.exe")
 	write(t, exe, "v0.2.5")
 	write(t, newExe, "v0.2.6")
 	target := Target(exe, filepath.Base(newExe))
@@ -132,8 +132,8 @@ func TestSwapRenamesReleaseFile(t *testing.T) {
 
 func TestSwapKeepOldAndCleanupStaging(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "reims-go.exe")
-	newExe := filepath.Join(t.TempDir(), "reims-go-v0.2.9-dev-abc1234-windows-amd64.exe")
+	exe := filepath.Join(dir, "lemon-unr.exe")
+	newExe := filepath.Join(t.TempDir(), "lemon-unr-v0.2.9-dev-abc1234-windows-amd64.exe")
 	write(t, exe, "current dev-1")
 	write(t, exe+".old", "stable backup")
 	write(t, newExe, "new dev-2")

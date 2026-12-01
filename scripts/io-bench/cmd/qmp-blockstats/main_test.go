@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/qmp"
 )
 
 func TestComputeDiffAndAmplification(t *testing.T) {

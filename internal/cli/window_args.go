@@ -18,9 +18,9 @@ const (
 )
 
 // WindowArgs is what the desktop window was asked to do at launch, or by a
-// later `reims-go` run handing work to it.
+// later `lemon-unr` run handing work to it.
 type WindowArgs struct {
-	// Background keeps the window hidden; Reims-Go lives in the tray.
+	// Background keeps the window hidden; Lemon-UNR lives in the tray.
 	Background bool
 	// SafeMode skips all third-party plugins and reverts to the built-in theme (§9).
 	SafeMode bool
@@ -30,7 +30,7 @@ type WindowArgs struct {
 	// StartResult is a file the window writes a StartResult to once StartVM
 	// has returned, so the command that asked can report it.
 	StartResult string
-	// WaitPID is a Reims-Go process that is quitting after installing an
+	// WaitPID is a Lemon-UNR process that is quitting after installing an
 	// update: the new window waits for it to exit before taking the
 	// single-instance lock, which it would otherwise hand straight back to it.
 	WaitPID uint32

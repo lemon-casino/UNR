@@ -1,4 +1,4 @@
-// Package builtin registers compiled-in Reims-Go extensions onto the unified
+// Package builtin registers compiled-in Lemon-UNR extensions onto the unified
 // plugin Registry (docs/plugin-architecture.md §3.2, §5.4). Every builtin
 // runs through the same reversible Scope, service dependency graph and HookBus
 // as external plugins. The core (core.go) is always on; disabling any optional
@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/version"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/version"
 )
 
 // Builtin plugin IDs (§3.2, §5.4). IDCore lives in core.go.
@@ -97,7 +97,7 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 				ZhCN: "宿主与虚拟机之间的通信通道，支撑共享文件夹和防休眠",
 				EnUS: "Host–guest channel behind shared folders and keep-awake",
 			},
-			Publisher:      "Reims-Go",
+			Publisher:      "Lemon-UNR",
 			License:        "Apache-2.0",
 			Provides:       []plugin.ServiceProvision{{Service: ServiceGuestToolsTransport, Version: "1.0.0"}},
 			Permissions:    []string{"vm:intent", "fs:shared", "ui:slot"},
@@ -196,7 +196,7 @@ func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) boo
 				ZhCN: "在 Windows 和 macOS 之间同步复制的文本与截图",
 				EnUS: "Sync copied text and screenshots between Windows and macOS",
 			},
-			Publisher:      "Reims-Go",
+			Publisher:      "Lemon-UNR",
 			License:        "Apache-2.0",
 			Requires:       []plugin.ServiceRequirement{{Service: ServiceGuestToolsTransport, Version: "^1.0.0"}},
 			Permissions:    []string{"host:clipboard", "ui:slot"},
@@ -310,7 +310,7 @@ func defInput(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) p
 				ZhCN: "用 Windows 输入法直接向虚拟机输入文字",
 				EnUS: "Type into the VM directly with the Windows IME",
 			},
-			Publisher:      "Reims-Go",
+			Publisher:      "Lemon-UNR",
 			License:        "Apache-2.0",
 			Provides:       []plugin.ServiceProvision{{Service: ServiceHostInput, Version: "1.0.0"}},
 			Permissions:    []string{"input:filter"},

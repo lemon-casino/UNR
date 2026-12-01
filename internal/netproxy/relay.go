@@ -406,7 +406,7 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 
 func (r *Relay) handleHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.URL == nil || !req.URL.IsAbs() || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
-		http.Error(w, "reims-go proxy relay expects an absolute http(s) proxy request", http.StatusBadRequest)
+		http.Error(w, "lemon-unr proxy relay expects an absolute http(s) proxy request", http.StatusBadRequest)
 		return
 	}
 	if isBlockedRelayHost(req.URL.Hostname()) {

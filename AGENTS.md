@@ -1,14 +1,14 @@
-# AGENTS.md（Reims-Go）
+# AGENTS.md（Lemon-UNR）
 
 > 面向在本仓库工作的 AI Agent 与协作者。
 
 ## 仓库定位
 
-**`reims-go`** 是面向 Windows x86-64 的免编译 `reims-vgpu` macOS 虚拟机桌面启动器与工作台（Go + Wails，GUI 与 CLI 共用核心）。
+**`lemon-unr`** 是面向 Windows x86-64 的免编译 `reims-vgpu` macOS 虚拟机桌面启动器与工作台（Go + Wails，GUI 与 CLI 共用核心）。
 
 与上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 的分工：
 - **`reims-vgpu`**：底层引擎（QEMU 分支、`reims-graphics-pci`、`metal2vulkan`、`reims-ctl`、`reims-util`）。
-- **`reims-go`（本仓库）**：桌面应用、命令行包装与运行时下载管理，提供开箱即用的环境体检、离线装机、硬件调优、Guest Tools、恢复点与 CoW 派生能力。
+- **`lemon-unr`（本仓库）**：桌面应用、命令行包装与运行时下载管理，提供开箱即用的环境体检、离线装机、硬件调优、Guest Tools、恢复点与 CoW 派生能力。
 
 ## 存储与产物边界
 
@@ -58,7 +58,7 @@
 
 ## 开源合规边界
 
-- `reims-go` 自身代码（Go 后端与前端外壳）采用 [Apache-2.0](LICENSE) 协议。
+- `lemon-unr` 自身代码（Go 后端与前端外壳）采用 [Apache-2.0](LICENSE) 协议。
 - 运行时组件（QEMU、`reims-ctl` / `reims-vgpu` / `metal2vulkan` 及 MSYS2 CLANG64 / libva 动态库）以独立子进程和独立压缩包形式集成。公开仓库通过 GitHub Release 分发运行时时，每个运行时 Release **必须**同处附带对应源码包（含本地补丁与 MSYS2 copyleft 源码）及完整许可证文本（[`NOTICE.md`](NOTICE.md) / `licenses/`），详见 [`docs/portable-runtime-spec.md`](docs/portable-runtime-spec.md)。
 - 不打包、不托管任何 Apple 系统文件；macOS 安装包与恢复镜像均由用户端直连 Apple 服务器获取或本地导入。
 

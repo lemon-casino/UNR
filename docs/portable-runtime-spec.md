@@ -1,6 +1,6 @@
 # 便携运行时规范（Portable Runtime Spec）
 
-> 本文定义 Reims-Go Windows x86-64 便携运行时的打包结构、目录隔离、CI 自动构建、`alpha` → `stable` 发布通道以及开源合规义务。
+> 本文定义 Lemon-UNR Windows x86-64 便携运行时的打包结构、目录隔离、CI 自动构建、`alpha` → `stable` 发布通道以及开源合规义务。
 
 ---
 
@@ -50,7 +50,7 @@ reims-runtime-<commit>/
 
 ```text
 <DataRoot>/
-├── reims-go.json       # 应用配置（数据目录、语言、外观、代理与通道设置等）
+├── lemon-unr.json      # 应用配置（数据目录、语言、外观、代理与通道设置等）
 ├── runtimes/
 │   ├── <commit>/       # 解压后的便携运行时
 │   └── current         # 当前激活版本指向
@@ -122,7 +122,7 @@ Reims vGPU 和 QEMU 的修改由各自的 fork 维护。Reims vGPU fork 的 [依
 
 ## 6. 许可证与源码分发义务
 
-Reims-Go 本体（Go 后端与前端外壳）采用 [Apache-2.0](../LICENSE) 协议，仅通过独立子进程调用运行时组件，不进行静态或动态链接。
+Lemon-UNR 本体（Go 后端与前端外壳）采用 [Apache-2.0](../LICENSE) 协议，仅通过独立子进程调用运行时组件，不进行静态或动态链接。
 
 由于便携运行时包含 GPLv2（QEMU）、`GPL-2.0-or-later OR LGPL-3.0-or-later`（`reims-vgpu` / `reims-ctl` / `metal2vulkan`）以及 MSYS2 CLANG64 / libva 动态库，每个公开运行时 Release **必须同处附带完整对应源码与许可证文本**：
 

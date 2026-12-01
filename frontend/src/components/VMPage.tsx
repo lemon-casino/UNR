@@ -81,7 +81,7 @@ export type VMAction =
   | 'delete'
   | 'openFolder'
 
-// Runs from reims-go's pre-extracted HFS+ helper disk (REIMSHELP), bypassing
+// Runs from Lemon-UNR's pre-extracted HFS+ helper disk (REIMSHELP), bypassing
 // macOS Recovery's `installer -target` fallback to read-only `/` and missing `pkgutil`.
 const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
@@ -169,7 +169,7 @@ export const VMPage: React.FC<Props> = ({
     return () => { live = false; if (timer) window.clearInterval(timer) }
   }, [name, running])
 
-  // Display name, stored as the VM's note (.reims-go-note). Clicking the title
+  // Display name, stored as the VM's note (.lemon-unr-note). Clicking the title
   // edits it in place; clearing it (or typing the name) falls back to the name.
   const shownName = displayName || name
   const [editingName, setEditingName] = useState(false)
@@ -198,7 +198,7 @@ export const VMPage: React.FC<Props> = ({
     }
   }
 
-  // Remembered SSH username (.reims-go-ssh-user) and live guest port-22 check
+  // Remembered SSH username (.lemon-unr-ssh-user) and live guest port-22 check
   const [sshUser, setSshUser] = useState('')
   const [sshUserDialog, setSshUserDialog] = useState(false)
   const [sshUserDraft, setSshUserDraft] = useState('')
@@ -272,7 +272,7 @@ export const VMPage: React.FC<Props> = ({
   }
 
   // Interactive install guide step checkboxes (persisted per VM in localStorage)
-  const guideKey = `reims-go-guide:${name}`
+  const guideKey = `lemon-unr-guide:${name}`
   const [doneSteps, setDoneSteps] = useState<number[]>([])
   useEffect(() => {
     try {
@@ -967,7 +967,7 @@ export const VMPage: React.FC<Props> = ({
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
         const gtAgentVersion = stats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
-        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < 8
+        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < 10
         const gtAttachPending = running && pending.some((p) => p.field === 'guest_tools' && p.to === 'attached')
         // Plugin switched off: show the state and hide controls that would only fail.
         const gtOff = !!detail.guest_tools_disabled

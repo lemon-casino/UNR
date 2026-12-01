@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/guesttools"
 )
 
 func TestVMStatsReportsLiveGuestToolsAgentVersion(t *testing.T) {

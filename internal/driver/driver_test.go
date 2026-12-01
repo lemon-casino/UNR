@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 type fakeDriver struct {

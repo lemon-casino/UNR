@@ -34,7 +34,7 @@ const (
 	MaxSharedFiles    = 2000
 	MaxSharedDepth    = 8
 	MaxLongPollSec    = 25
-	ConfigFileName    = ".reims-go-tools.json"
+	ConfigFileName    = ".lemon-unr-tools.json"
 )
 
 const bridgeProtocolVersion = 4
@@ -67,8 +67,8 @@ type Clipboard interface {
 	SequenceNumber() uint32
 }
 
-// VMConfig is persisted per VM in <vmDir>/.reims-go-tools.json (0600) so the
-// guest's Bearer token survives reims-go restarts without reinstalling Guest Tools.
+// VMConfig is persisted per VM in <vmDir>/.lemon-unr-tools.json (0600) so the
+// guest's Bearer token survives Lemon-UNR restarts without reinstalling Guest Tools.
 type VMConfig struct {
 	VMName              string               `json:"vm_name"`
 	Token               string               `json:"token"`
@@ -230,6 +230,19 @@ type registeredVM struct {
 	textWaiters  int
 	lastTextPoll time.Time
 	clipOverride *pendingClipOverride
+
+	dndSeq           uint64
+	dndInboxQueue    []*pendingHostDrop
+	dndInboxActive   map[string]*pendingHostDrop
+	dndInboxNotify   chan struct{}
+	dndInboxWaiters  int
+	lastDnDInboxPoll time.Time
+
+	dndOutQueue    []*pendingDragOutReq
+	dndOutActive   map[string]*pendingDragOutReq
+	dndOutNotify   chan struct{}
+	dndOutWaiters  int
+	lastDnDOutPoll time.Time
 }
 
 // Server serves the token-authenticated host ↔ guest bridge over 127.0.0.1
@@ -327,6 +340,12 @@ func (s *Server) Start(preferredPort int) (int, error) {
 	mux.HandleFunc("/v1/text-input", s.handleTextInput)
 	mux.HandleFunc("/v1/text-input/ack", s.handleTextInputAck)
 	mux.HandleFunc("/v1/host-text", s.handleHostText)
+	mux.HandleFunc("/v1/dnd/inbox", s.handleDnDInbox)
+	mux.HandleFunc("/v1/dnd/inbox/archive", s.handleDnDInboxArchive)
+	mux.HandleFunc("/v1/dnd/inbox/ack", s.handleDnDInboxAck)
+	mux.HandleFunc("/v1/dnd/drag-out", s.handleDnDDragOut)
+	mux.HandleFunc("/v1/dnd/drag-out/result", s.handleDnDDragOutResult)
+	mux.HandleFunc("/v1/dnd/drag-out/upload", s.handleDnDDragOutUpload)
 	mux.HandleFunc("/v1/files", s.handleListFiles)
 	mux.HandleFunc("/v1/file", s.handleFile)
 	mux.HandleFunc("/dav/", s.handleWebDAV)
@@ -452,9 +471,13 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	}
 	if cur == nil {
 		cur = &registeredVM{
-			name:       cfg.VMName,
-			textActive: make(map[string]*pendingTextInput),
-			textNotify: make(chan struct{}),
+			name:           cfg.VMName,
+			textActive:     make(map[string]*pendingTextInput),
+			textNotify:     make(chan struct{}),
+			dndInboxActive: make(map[string]*pendingHostDrop),
+			dndInboxNotify: make(chan struct{}),
+			dndOutActive:   make(map[string]*pendingDragOutReq),
+			dndOutNotify:   make(chan struct{}),
 		}
 		s.vms[cfg.VMName] = cur
 	}

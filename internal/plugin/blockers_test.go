@@ -88,7 +88,7 @@ func TestValidateArgFragmentBlocksInjection(t *testing.T) {
 	good := []ArgFragment{
 		{Tokens: []string{"-machine", "kernel-irqchip=off"}},
 		{Tokens: []string{"-no-reboot"}},
-		{Builtin: true, Tokens: []string{"-no-reboot", "-qmp", "unix:D:/Data/reims-go-reboot.sock,server=on,wait=off"}},
+		{Builtin: true, Tokens: []string{"-no-reboot", "-qmp", "unix:D:/Data/lemon-unr-reboot.sock,server=on,wait=off"}},
 		{Builtin: true, Tokens: []string{"-drive", `"id=reimshelp,if=none,format=raw,readonly=on,file=D:/My VMs/reimshelp.img"`, "-device", "usb-storage,id=reimshelp-dev,drive=reimshelp,bus=xhci.0"}},
 	}
 	for _, f := range good {

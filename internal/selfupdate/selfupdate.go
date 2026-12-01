@@ -1,4 +1,4 @@
-// Package selfupdate swaps a downloaded Reims-Go executable in for the one
+// Package selfupdate swaps a downloaded Lemon-UNR executable in for the one
 // that is running, without a separate updater process.
 //
 // Windows won't overwrite a running .exe but will rename it, so Swap moves the
@@ -23,13 +23,13 @@ import (
 )
 
 // releaseName matches the file name release assets carry, such as
-// "reims-go-v0.2.6-windows-amd64.exe", "reims-go-v0.2.9-alpha.1-windows-amd64.exe",
-// or "reims-go-v0.2.9-dev-66da194-windows-amd64.exe".
-var releaseName = regexp.MustCompile(`(?i)^reims-go-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?-windows-amd64\.exe$`)
+// "lemon-unr-v0.2.6-windows-amd64.exe", "lemon-unr-v0.2.9-alpha.1-windows-amd64.exe",
+// or "lemon-unr-v0.2.9-dev-66da194-windows-amd64.exe".
+var releaseName = regexp.MustCompile(`(?i)^lemon-unr-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?-windows-amd64\.exe$`)
 
 // Target is where the update goes. A running file that still has a release
-// name ("reims-go-v0.2.5-windows-amd64.exe") takes the new release's name, so
-// the name keeps telling the version; any other name (say "reims-go.exe") is
+// name ("lemon-unr-v0.2.5-windows-amd64.exe") takes the new release's name, so
+// the name keeps telling the version; any other name (say "lemon-unr.exe") is
 // kept, so shortcuts to it keep working.
 func Target(exe, assetName string) string {
 	if releaseName.MatchString(filepath.Base(exe)) && releaseName.MatchString(assetName) {
@@ -68,7 +68,7 @@ func Executable() (string, error) {
 // Writable reports whether files can be created next to the executable; an
 // install under Program Files without elevation can't.
 func Writable(dir string) error {
-	f, err := os.CreateTemp(dir, ".reims-go-update-*")
+	f, err := os.CreateTemp(dir, ".lemon-unr-update-*")
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func CleanupStaging(exe string) {
 func Cleanup(exe string) {
 	_ = os.Remove(exe + ".new")
 	dir := filepath.Dir(exe)
-	patterns := []string{exe + ".old", exe + ".old-*", filepath.Join(dir, "reims-go-v*-windows-amd64.exe.old*")}
+	patterns := []string{exe + ".old", exe + ".old-*", filepath.Join(dir, "lemon-unr-v*-windows-amd64.exe.old*")}
 	for _, pat := range patterns {
 		matches, err := filepath.Glob(pat)
 		if err != nil {

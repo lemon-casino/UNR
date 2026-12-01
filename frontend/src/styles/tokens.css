@@ -82,12 +82,12 @@
   /* Surfaces (macOS Tahoe Light) */
   --surface-0: #ffffff;
   --surface-canvas: #ffffff;
-  --surface-sidebar-rail: linear-gradient(180deg, #e7f0fa 0%, #dde8f7 100%);
-  --surface-sidebar: linear-gradient(180deg, rgba(255, 255, 255, 0.80) 0%, rgba(247, 250, 255, 0.72) 100%);
-  --surface-sidebar-border: rgba(255, 255, 255, 0.90);
-  --surface-sidebar-shadow: 0 4px 18px rgba(15, 35, 70, 0.065), 0 0 0 1px rgba(15, 23, 42, 0.06);
-  --surface-chrome: linear-gradient(180deg, #eff4fb 0%, #e8f0fa 100%);
-  --surface-statusbar: #eef3fa;
+  --surface-sidebar-rail: transparent;
+  --surface-sidebar: linear-gradient(180deg, #f6f8fb 0%, #f0f4fa 100%);
+  --surface-sidebar-border: rgba(15, 23, 42, 0.065);
+  --surface-sidebar-shadow: 0 2px 10px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --surface-chrome: #f9fafc;
+  --surface-statusbar: #f7f8fa;
   --surface-1: #f5f6f8;
   --surface-card-elevated: #ffffff;
   --surface-2: rgba(255, 255, 255, 0.94);
@@ -159,12 +159,12 @@
 
   --surface-0: #1b1c20;
   --surface-canvas: #1d1e23;
-  --surface-sidebar-rail: #17181c;
-  --surface-sidebar: linear-gradient(180deg, rgba(40, 41, 48, 0.94) 0%, rgba(34, 35, 41, 0.92) 100%);
-  --surface-sidebar-border: rgba(255, 255, 255, 0.09);
-  --surface-sidebar-shadow: 0 6px 22px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --surface-chrome: linear-gradient(180deg, #212228 0%, #1c1d22 100%);
-  --surface-statusbar: #18191e;
+  --surface-sidebar-rail: transparent;
+  --surface-sidebar: linear-gradient(180deg, rgba(40, 42, 49, 0.96) 0%, rgba(34, 36, 43, 0.94) 100%);
+  --surface-sidebar-border: rgba(255, 255, 255, 0.085);
+  --surface-sidebar-shadow: 0 4px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --surface-chrome: #1f2026;
+  --surface-statusbar: #1a1b20;
   --surface-1: rgba(255, 255, 255, 0.048);
   --surface-card-elevated: rgba(255, 255, 255, 0.075);
   --surface-2: rgba(42, 43, 50, 0.94);
@@ -225,7 +225,7 @@
   :root {
     --surface-chrome: #ffffff;
     --surface-2: #ffffff;
-    --surface-sidebar: #eef3fa;
+    --surface-sidebar: #f3f5f9;
     --blur-chrome: none;
     --blur-overlay: none;
   }

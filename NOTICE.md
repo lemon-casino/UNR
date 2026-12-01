@@ -1,13 +1,13 @@
 # Third-Party Notices
 
-`Reims-Go` itself (Go backend and desktop frontend) is licensed under the Apache
-License, Version 2.0 (see `LICENSE`). That license applies to Reims-Go's own code
+`Lemon-UNR` itself (Go backend and desktop frontend) is licensed under the Apache
+License, Version 2.0 (see `LICENSE`). That license applies to Lemon-UNR's own code
 only and is separate from the portable runtime bundle it invokes as an external
 child process. Compatibility patches in the runtime repository are licensed
 under terms compatible with their target upstream projects (see [runtime patch
 licenses](https://github.com/yxc0915/reims-vgpu/blob/master/packaging/windows-runtime/patches/LICENSE)).
 
-The Reims-Go desktop executable also incorporates open-source Go and frontend
+The Lemon-UNR desktop executable also incorporates open-source Go and frontend
 libraries (including Wails, React, Radix UI, Lucide, Inter font, Go `golang.org/x`
 packages, `klauspost/compress`, and `ulikunitz/xz`) under permissive licenses
 (MIT, BSD, ISC, and SIL OFL 1.1); see `go.mod` and `frontend/package.json` for

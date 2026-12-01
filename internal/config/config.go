@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 type Config struct {
@@ -22,10 +22,10 @@ type Config struct {
 	// "candidate", the name used before 2026-11-28, is read as "alpha".
 	RuntimeChannel string `json:"runtime_channel,omitempty"`
 	// AppUpdateChannel is "stable" (default, also when empty), "alpha", or "dev":
-	// controls which Reims-Go client releases CheckAppUpdate offers, and whether
+	// controls which Lemon-UNR client releases CheckAppUpdate offers, and whether
 	// previous executables/installers are kept on startup for rollback.
 	AppUpdateChannel string `json:"app_update_channel,omitempty"`
-	// MinimizeToTray keeps Reims-Go running in the Windows system tray when the
+	// MinimizeToTray keeps Lemon-UNR running in the Windows system tray when the
 	// main window is closed so Guest Tools bridges stay alive. Defaults to true.
 	MinimizeToTray *bool `json:"minimize_to_tray,omitempty"`
 	// SyncHostMemorySMBIOS overrides QEMU's default SMBIOS Type 17 memory spec
@@ -45,20 +45,22 @@ func (c *Config) ShouldMinimizeToTray() bool {
 	return *c.MinimizeToTray
 }
 
+const ConfigFileName = "lemon-unr.json"
+
 func DefaultDataRoot() string {
-	if v := os.Getenv("REIMS_GO_DATA_ROOT"); v != "" {
+	if v := os.Getenv("LEMON_UNR_DATA_ROOT"); v != "" {
 		return v
 	}
 	if runtime.GOOS == "windows" {
 		if st, err := os.Stat(`D:\`); err == nil && st.IsDir() {
-			return `D:\Data\reims-go`
+			return `D:\Data\lemon-unr`
 		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "reims-go-data"
+		return "lemon-unr-data"
 	}
-	return filepath.Join(home, "reims-go-data")
+	return filepath.Join(home, "lemon-unr-data")
 }
 
 // ExpandHomePath resolves a leading ~ for the current user.
@@ -76,10 +78,10 @@ func ExpandHomePath(path string) string {
 	return filepath.Join(home, path[2:])
 }
 
-// CurrentDataRoot is the data folder in effect: REIMS_GO_DATA_ROOT, else the
+// CurrentDataRoot is the data folder in effect: LEMON_UNR_DATA_ROOT, else the
 // folder chosen at first launch (LocationPath), else DefaultDataRoot.
 func CurrentDataRoot() string {
-	if v := os.Getenv("REIMS_GO_DATA_ROOT"); v != "" {
+	if v := os.Getenv("LEMON_UNR_DATA_ROOT"); v != "" {
 		return v
 	}
 	if root, ok := ReadLocation(); ok {
@@ -89,23 +91,23 @@ func CurrentDataRoot() string {
 }
 
 func DefaultConfigPath() string {
-	return filepath.Join(CurrentDataRoot(), "reims-go.json")
+	return filepath.Join(CurrentDataRoot(), ConfigFileName)
 }
 
 // LocationPath is the one small file kept outside the data folder: it records
-// which folder was chosen, so the next launch finds it. %APPDATA%\reims-go on
+// which folder was chosen, so the next launch finds it. %APPDATA%\lemon-unr on
 // Windows. Everything else (runtimes, VMs, installers) lives in the data folder.
-// REIMS_GO_LOCATION_FILE overrides it (testing the first-launch screen without
+// LEMON_UNR_LOCATION_FILE overrides it (testing the first-launch screen without
 // touching the real pointer).
 func LocationPath() string {
-	if p := os.Getenv("REIMS_GO_LOCATION_FILE"); p != "" {
+	if p := os.Getenv("LEMON_UNR_LOCATION_FILE"); p != "" {
 		return p
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "reims-go", "location.json")
+	return filepath.Join(dir, "lemon-unr", "location.json")
 }
 
 type location struct {
@@ -146,7 +148,7 @@ func SaveLocation(dataRoot string) error {
 }
 
 // Resolve loads the config for the app and reports whether first-launch setup
-// is needed: no REIMS_GO_DATA_ROOT, no recorded folder, and no reims-go.json in
+// is needed: no LEMON_UNR_DATA_ROOT, no recorded folder, and no lemon-unr.json in
 // the default folder. An install from before the picker existed (a config in
 // the default folder) is adopted and recorded, so it is never asked again.
 // legacyDataRoot is where installs before the first-launch picker kept their
@@ -154,11 +156,11 @@ func SaveLocation(dataRoot string) error {
 var legacyDataRoot = DefaultDataRoot
 
 func Resolve() (cfg *Config, needsSetup bool, err error) {
-	if os.Getenv("REIMS_GO_FIRST_RUN") == "1" {
+	if os.Getenv("LEMON_UNR_FIRST_RUN") == "1" {
 		// Simulate a fresh machine (testing the first-launch screen).
 		return Default(), true, nil
 	}
-	if os.Getenv("REIMS_GO_DATA_ROOT") != "" {
+	if os.Getenv("LEMON_UNR_DATA_ROOT") != "" {
 		cfg, err = Load("")
 		return cfg, false, err
 	}
@@ -166,7 +168,7 @@ func Resolve() (cfg *Config, needsSetup bool, err error) {
 		cfg, err = Load("")
 		return cfg, false, err
 	}
-	legacy := filepath.Join(legacyDataRoot(), "reims-go.json")
+	legacy := filepath.Join(legacyDataRoot(), ConfigFileName)
 	if _, statErr := os.Stat(legacy); statErr == nil {
 		cfg, err = Load(legacy)
 		if err == nil {
@@ -220,7 +222,7 @@ func Load(path string) (*Config, error) {
 
 func Save(path string, cfg *Config) error {
 	if path == "" {
-		path = filepath.Join(cfg.DataRoot, "reims-go.json")
+		path = filepath.Join(cfg.DataRoot, ConfigFileName)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

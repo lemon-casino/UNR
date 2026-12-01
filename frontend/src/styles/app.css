@@ -134,22 +134,21 @@ h1, h2, h3, p { margin: 0; }
 /* ── Floating Tahoe Sidebar ────────────────────────────── */
 .sidebar-wrap {
   width: var(--sidebar-w); flex-shrink: 0;
-  padding: 10px;
+  padding: 12px 10px 12px 12px;
   display: flex; overflow: hidden;
   background: var(--surface-sidebar-rail);
-  border-inline-end: 1px solid var(--border);
-  transition: width var(--dur-modal) var(--ease-out), padding var(--dur-modal) var(--ease-out), opacity var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+  transition: width var(--dur-modal) var(--ease-out), padding var(--dur-modal) var(--ease-out), opacity var(--dur) var(--ease-out);
 }
 /* Hidden sidebar (Ctrl+B): slides shut; the card keeps its width so its
    contents don't reflow while the rail narrows. */
-.workspace.sidebar-hidden .sidebar-wrap { width: 0; padding-inline: 0; opacity: 0; border-inline-end-color: transparent; }
-.sidebar-wrap > .sidebar { min-width: calc(var(--sidebar-w) - 20px); }
+.workspace.sidebar-hidden .sidebar-wrap { width: 0; padding-inline: 0; opacity: 0; }
+.sidebar-wrap > .sidebar { min-width: calc(var(--sidebar-w) - 22px); }
 .sidebar {
   flex: 1; min-height: 0;
   display: flex; flex-direction: column; gap: var(--sp-1);
   /* Brand and system items stay put; only the VM list scrolls. */
   padding: 10px 8px; overflow: hidden;
-  /* Translucent over a fixed gradient: a backdrop blur would look the same. */
+  /* Floats directly over the unified canvas without a hard split seam. */
   background: var(--surface-sidebar);
   border: 1px solid var(--surface-sidebar-border);
   border-radius: 14px;
@@ -1422,10 +1421,13 @@ button.status-issue + .status-metric { margin-left: 6px; }
   display: grid; place-items: center; color: #fff;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
+.source-card-wide { grid-column: 1 / -1; }
 .source-icon-offline { background: linear-gradient(145deg, #34c759 0%, #248a3d 100%); }
 .source-icon-apple { background: linear-gradient(145deg, #32a0ff 0%, #007aff 100%); }
 .source-icon-installer { background: linear-gradient(145deg, #ff9f0a 0%, #e07b00 100%); }
 .source-icon-disk { background: linear-gradient(145deg, #aeaeb2 0%, #636366 100%); }
+.source-icon-import { background: linear-gradient(145deg, #5e5ce6 0%, #3634a3 100%); }
+.import-notice-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .source-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: var(--fw-strong); color: var(--text); }
 .source-title .badge { height: 18px; padding: 0 7px; font-size: 11px; }
 .source-sub { font-size: var(--fs-12); color: var(--text-3); }
@@ -2063,6 +2065,9 @@ button.status-issue + .status-metric { margin-left: 6px; }
   .sidebar-wrap {
     position: absolute; z-index: 32;
     inset-block: 0; inset-inline-start: 0;
+    padding: 10px;
+  }
+  .sidebar-wrap > .sidebar {
     box-shadow: var(--shadow-overlay);
   }
   .workspace.sidebar-hidden .sidebar-wrap { pointer-events: none; }

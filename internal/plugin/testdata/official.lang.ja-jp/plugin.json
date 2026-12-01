@@ -8,11 +8,11 @@
     "ja-JP": "日本語言語パック"
   },
   "description": {
-    "zh-CN": "为 Reims-Go 提供日语界面、Win32 安装引导、系统托盘与命令行本地化",
+    "zh-CN": "为 Lemon-UNR 提供日语界面、Win32 安装引导、系统托盘与命令行本地化",
     "en-US": "Provides Japanese UI, Win32 install guide, system tray, and CLI localization",
-    "ja-JP": "Reims-Go の日本語 UI、Win32 インストールガイド、システムトレイ、CLI ローカライズを提供します"
+    "ja-JP": "Lemon-UNR の日本語 UI、Win32 インストールガイド、システムトレイ、CLI ローカライズを提供します"
   },
-  "publisher": "Reims-Go",
+  "publisher": "Lemon-UNR",
   "license": "Apache-2.0",
   "engines": {
     "pluginApi": "^1.0.0"
@@ -32,7 +32,7 @@
         "pluginOverrides": {
           "builtin.core": {
             "manifest": {
-              "name": "Reims-Go コアエンジン",
+              "name": "Lemon-UNR コアエンジン",
               "description": "macOS 仮想マシンドライバ、デフォルトテーマ、起動準備、およびホスト互換性ワークアラウンド",
               "fields": {
                 "setting.whpx_fallback.title": "WHPX ネスト仮想化の自動フォールバック",

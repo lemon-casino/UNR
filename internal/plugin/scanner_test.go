@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 func TestScanDirectoryCleanL1Theme(t *testing.T) {
@@ -231,7 +231,7 @@ func TestScanArchiveSignedOfficialTrust(t *testing.T) {
 	rep, err := plugin.ScanArchive(zipPath, t.TempDir(), "0.2.8", plugin.ScanOptions{
 		Keyring: []plugin.SigningKey{{
 			KeyID:     "official",
-			Publisher: "reims-go",
+			Publisher: "lemon-unr",
 			Trust:     plugin.TrustOfficial,
 			PublicKey: pub,
 		}},

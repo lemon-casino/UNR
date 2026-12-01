@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/netproxy"
-	"github.com/Nwflower/reims-go/internal/opencore"
-	"github.com/Nwflower/reims-go/internal/qmp"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/netproxy"
+	"github.com/lemon-casino/UNR/internal/opencore"
+	"github.com/lemon-casino/UNR/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 )
 
 // PortForwardItem combines a persisted port-forwarding rule with its live QMP
@@ -183,7 +183,7 @@ func (a *App) SuggestSSHPort(excludeVM string) int {
 }
 
 // CheckVMPortConflict checks whether a candidate host port collides with this
-// VM, other VMs, Reims-Go local services, or a live host process.
+// VM, other VMs, Lemon-UNR local services, or a live host process.
 func (a *App) CheckVMPortConflict(vmName, protocol, bindAddr string, hostPort int, excludeRuleID string, checkSelfSSH bool) *vmstart.PortConflict {
 	if hostPort < 1 || hostPort > 65535 {
 		return nil

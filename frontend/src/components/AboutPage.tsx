@@ -1,17 +1,15 @@
-import { Copy, Download, ExternalLink, RotateCw, Scale } from 'lucide-react'
+import { Download, ExternalLink, RotateCw, Scale } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
 import { AppUpdateInfo, Locale, Task } from '../types'
-import { Button, IconButton } from '../ui/controls'
+import { Button } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { Segmented } from '../ui/settings'
 import { api } from '../wails'
 import { REPO_URL } from './TitleMenus'
 import type { UpdatePhase } from './UpdateCapsule'
-
-const QQ_GROUP_ID = '1136042744'
 
 export type AppUpdateChannel = 'stable' | 'alpha' | 'dev'
 
@@ -30,22 +28,18 @@ interface Props {
   onDownloadUpdate: () => void
   onCancelUpdate: () => void
   onInstallUpdate: () => void
-  onCopy?: (text: string) => void
   onError: (title: string, e: unknown) => void
 }
 
-/** About page: version and updates, project links and the community group. */
+/** About page: version and updates, project links and licenses. */
 export const AboutPage: React.FC<Props> = ({
   locale, appVersion, appUpdateChannel, onAppUpdateChannel, appUpdate, onAppUpdate, updatePhase, updateTask, installing,
-  onDownloadUpdate, onCancelUpdate, onInstallUpdate, onCopy, onError,
+  onDownloadUpdate, onCancelUpdate, onInstallUpdate, onError,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [switchingChannel, setSwitchingChannel] = useState(false)
   const [updateErr, setUpdateErr] = useState('')
-  const [qqInstalled, setQQInstalled] = useState<boolean | null>(null)
-  const [openingQQ, setOpeningQQ] = useState(false)
-  const [qqLaunchErr, setQQLaunchErr] = useState('')
   const [licenseOpen, setLicenseOpen] = useState(false)
   const [licenseTab, setLicenseTab] = useState<'notice' | 'license'>('notice')
   const [licenses, setLicenses] = useState<{ license: string; notice: string } | null>(null)
@@ -73,32 +67,10 @@ export const AboutPage: React.FC<Props> = ({
 
   useEffect(() => {
     if (!appUpdate) void runUpdateCheck(false)
-    let cancelled = false
-    api.CanOpenQQGroup()
-      .then((ok) => { if (!cancelled) setQQInstalled(!!ok) })
-      .catch(() => { if (!cancelled) setQQInstalled(false) })
-    return () => { cancelled = true }
   }, [])
 
   const openURL = (url: string) => {
     api.OpenURL(url).catch((e) => onError(tr('failGeneric'), e))
-  }
-
-  const openQQGroup = async () => {
-    setOpeningQQ(true)
-    setQQLaunchErr('')
-    try {
-      await api.OpenQQGroup()
-    } catch (e) {
-      const msg = String(e).replace(/^Error:\s*/, '')
-      if (/qq not installed/i.test(msg)) {
-        setQQInstalled(false)
-      } else {
-        setQQLaunchErr(msg)
-      }
-    } finally {
-      setOpeningQQ(false)
-    }
   }
 
   const handleChannelChange = async (next: AppUpdateChannel) => {
@@ -160,7 +132,7 @@ export const AboutPage: React.FC<Props> = ({
       <header className="about-hero">
         <img className="about-hero-mark" src="/logo.svg" alt="" aria-hidden="true" />
         <div className="about-hero-text">
-          <h1>Reims-Go</h1>
+          <h1>Lemon-UNR</h1>
           <p>{tr('aboutTagline')}</p>
         </div>
       </header>
@@ -250,44 +222,6 @@ export const AboutPage: React.FC<Props> = ({
               <Button variant="ghost" icon={<ExternalLink size={14} aria-hidden="true" />} onClick={() => openURL(`${REPO_URL}/blob/main/NOTICE.md`)}>
                 {tr('openShort')}
               </Button>
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">
-                {tr('aboutQQGroup')} <span className="mono">{QQ_GROUP_ID}</span>
-                {qqInstalled === false && (
-                  <span className="badge">{tr('aboutQQNotInstalled')}</span>
-                )}
-              </div>
-              {qqInstalled === false ? (
-                <div className="row-sub">{tr('aboutQQNotInstalledSub')}</div>
-              ) : qqLaunchErr ? (
-                <div className="row-sub" title={qqLaunchErr}>{tr('aboutQQLaunchFailed')}</div>
-              ) : (
-                <div className="row-sub">{tr('aboutQQGroupSub')}</div>
-              )}
-            </div>
-            <div className="row-right">
-              {qqInstalled && !qqLaunchErr ? (
-                <>
-                  {onCopy && (
-                    <IconButton
-                      small
-                      label={tr('aboutCopyQQGroup')}
-                      icon={<Copy size={14} aria-hidden="true" />}
-                      onClick={() => onCopy(QQ_GROUP_ID)}
-                    />
-                  )}
-                  <Button busy={openingQQ} icon={<ExternalLink size={14} aria-hidden="true" />} onClick={() => void openQQGroup()}>
-                    {tr('aboutJoinQQGroup')}
-                  </Button>
-                </>
-              ) : onCopy ? (
-                <Button icon={<Copy size={14} aria-hidden="true" />} onClick={() => onCopy(QQ_GROUP_ID)}>
-                  {tr('aboutCopyQQGroup')}
-                </Button>
-              ) : null}
             </div>
           </div>
         </div>

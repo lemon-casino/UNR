@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 func TestReleaseVMThumbnailRemovesLock(t *testing.T) {

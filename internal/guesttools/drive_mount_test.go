@@ -44,8 +44,8 @@ print $mounts "$url on $target (webdav, read-only)\n";
 		t.Fatal(err)
 	}
 	script := string(GuestAgentScript())
-	if DriveShareAgentVersion != 7 || !strings.Contains(script, `"agent_version\":9}`) {
-		t.Fatal("Windows drive sharing requires version 7 and the generated agent reports version 9")
+	if DriveShareAgentVersion != 7 || !strings.Contains(script, `"agent_version\":10}`) {
+		t.Fatal("Windows drive sharing requires version 7 and the generated agent reports version 10")
 	}
 	harness := `set -eu
 PATH="$PWD:/usr/bin:/bin:$PATH"

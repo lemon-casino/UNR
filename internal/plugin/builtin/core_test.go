@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 func coreTestCallbacks(t *testing.T, settings map[string]any) HostCallbacks {

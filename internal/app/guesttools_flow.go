@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/plugin/builtin"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -76,7 +76,7 @@ func (a *App) guestToolsImagePath(name string) string {
 	a.mu.Lock()
 	cacheDir := a.cfg.XDGCacheDir()
 	a.mu.Unlock()
-	return filepath.Join(cacheDir, "reims-go", "guest-tools", name+"-tools.img")
+	return filepath.Join(cacheDir, "lemon-unr", "guest-tools", name+"-tools.img")
 }
 
 // startGuestToolsServer starts the shared localhost HTTP bridge once. Only the
@@ -142,7 +142,7 @@ func (a *App) guestToolsEnabled() bool {
 
 // inputBridgeEnv returns REIMS_GO_INPUT_URL and REIMS_GO_INPUT_TOKEN env vars
 // for the VM's QEMU/reims-vgpu-window child process so direct WM_CHAR / IME
-// commits can forward to reims-go's local text router.
+// commits can forward to Lemon-UNR's local text router.
 func (a *App) inputBridgeEnv(name, vmDir string, epoch uint64) []string {
 	if vmDir == "" {
 		return nil
@@ -170,7 +170,7 @@ func (a *App) registerExistingGuestTools(ctx context.Context) {
 }
 
 // registerVMsWithBridge registers every configured VM's token with srv, so a
-// guest agent that is already running reconnects after reims-go restarts or
+// guest agent that is already running reconnects after Lemon-UNR restarts or
 // the Guest Tools plugin is switched back on.
 func (a *App) registerVMsWithBridge(ctx context.Context, srv *guesttools.Server, port int) {
 	c, err := a.client()
@@ -407,7 +407,7 @@ func (a *App) OpenSharedFolder(name string) error {
 }
 
 // SetGuestPreventSleep toggles the live macOS prevent-sleep guard (`caffeinate -dims`)
-// for a VM and persists the preference in `.reims-go-tools.json`.
+// for a VM and persists the preference in `.lemon-unr-tools.json`.
 func (a *App) SetGuestPreventSleep(name string, enabled bool) error {
 	epoch := a.vmDeleteEpoch(name)
 	d, err := a.getVMDetail(name, epoch)
@@ -463,37 +463,12 @@ func (a *App) DeliverFileToGuest(name string) (string, error) {
 	return a.deliverHostFile(name, picked)
 }
 
-// DeliverPathsToGuest copies one or more dropped host file paths into
-// `<DataRoot>/shared/<vmName>`, skipping directories.
+// DeliverPathsToGuest delivers one or more dropped host files or directories
+// into the VM. When Guest Tools v10+ is active it streams directly onto macOS
+// ~/Desktop; otherwise it copies recursively into `<DataRoot>/shared/<vmName>`.
 func (a *App) DeliverPathsToGuest(name string, paths []string) ([]string, error) {
-	if len(paths) == 0 {
-		return nil, nil
-	}
-	var delivered []string
-	var lastErr error
-	for _, p := range paths {
-		if strings.TrimSpace(p) == "" {
-			continue
-		}
-		st, err := os.Stat(p)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if st.IsDir() {
-			continue
-		}
-		base, err := a.deliverHostFile(name, p)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		delivered = append(delivered, base)
-	}
-	if len(delivered) == 0 && lastErr != nil {
-		return nil, lastErr
-	}
-	return delivered, nil
+	delivered, _, err := a.deliverHostPathsToVM(name, paths)
+	return delivered, err
 }
 
 func (a *App) deliverHostFile(name, picked string) (string, error) {

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/fetch"
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/fetch"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 func TestMarketFetchCacheAndFallback(t *testing.T) {
@@ -92,7 +92,7 @@ func TestMarketBrowseAndInstallGates(t *testing.T) {
 		Description: plugin.LocalizedText{EnUS: "Clean L1 theme"},
 		Publisher:   "mist-author",
 		License:     "MIT",
-		Engines:     plugin.Engines{ReimsGo: ">=0.2.0", PluginAPI: "^1.0.0"},
+		Engines:     plugin.Engines{LemonUNR: ">=0.2.0", PluginAPI: "^1.0.0"},
 		Contributes: plugin.Contributes{
 			Themes: []plugin.ThemeContribution{{
 				ID:         "community.theme.mist",
@@ -146,7 +146,7 @@ func TestMarketBrowseAndInstallGates(t *testing.T) {
 						Kind:        "theme",
 						Tier:        plugin.TierL1,
 						Trust:       plugin.TrustCommunity,
-						Engines:     plugin.Engines{ReimsGo: ">=0.2.0", PluginAPI: "^1.0.0"},
+						Engines:     plugin.Engines{LemonUNR: ">=0.2.0", PluginAPI: "^1.0.0"},
 						DownloadURL: srvURL + "/mist.zip",
 						SHA256:      goodSum,
 						SizeBytes:   int64(len(goodBytes)),
@@ -168,7 +168,7 @@ func TestMarketBrowseAndInstallGates(t *testing.T) {
 						Channel:     "stable",
 						Kind:        "theme",
 						Trust:       plugin.TrustCommunity,
-						Engines:     plugin.Engines{ReimsGo: ">=9.0.0"},
+						Engines:     plugin.Engines{LemonUNR: ">=9.0.0"},
 						DownloadURL: srvURL + "/never-downloaded.zip",
 						SHA256:      strings.Repeat("b", 64),
 					},

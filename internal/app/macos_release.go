@@ -8,7 +8,7 @@ import (
 
 // vmMacOSFileName records which macOS release a VM was created with, for its
 // icon. reims-ctl keeps no such field in vm.toml.
-const vmMacOSFileName = ".reims-go-macos"
+const vmMacOSFileName = ".lemon-unr-macos"
 
 // GetVMMacOS returns the macOS release recorded when the VM was created: an
 // installer version such as "26.7.3", or a codename such as "tahoe" for an

@@ -1,4 +1,4 @@
-name: Release Reims-Go
+name: Release Lemon-UNR
 
 on:
   push:
@@ -111,12 +111,12 @@ jobs:
           $tag = $env:RELEASE_TAG
           $dist = 'dist-release'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          $verPkg = 'github.com/Nwflower/reims-go/internal/version'
+          $verPkg = 'github.com/lemon-casino/UNR/internal/version'
           # One executable: the window without arguments, command-line mode with a command.
-          $guiOut = Join-Path $dist "reims-go-$tag-windows-amd64.exe"
-          wails build -s -trimpath -ldflags "-s -w -X $verPkg.Version=$tag" -o "reims-go-$tag-windows-amd64.exe"
+          $guiOut = Join-Path $dist "lemon-unr-$tag-windows-amd64.exe"
+          wails build -s -trimpath -ldflags "-s -w -X $verPkg.Version=$tag" -o "lemon-unr-$tag-windows-amd64.exe"
           if ($LASTEXITCODE) { throw "wails build failed ($LASTEXITCODE)" }
-          Copy-Item (Join-Path 'build\bin' "reims-go-$tag-windows-amd64.exe") $guiOut
+          Copy-Item (Join-Path 'build\bin' "lemon-unr-$tag-windows-amd64.exe") $guiOut
           $zipOut = [IO.Path]::ChangeExtension($guiOut, '.zip')
           Compress-Archive -LiteralPath @($guiOut, 'LICENSE', 'NOTICE.md') -DestinationPath $zipOut -CompressionLevel Optimal -Force
           $lines = @(Get-Item -LiteralPath $guiOut, $zipOut | ForEach-Object {
@@ -138,7 +138,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $notesFile) -or (Get-Item -LiteralPath $notesFile).Length -eq 0) {
             throw "Release notes file is missing or empty: $notesFile"
           }
-          $title = if ($channel -eq 'alpha') { "Reims-Go $tag (Alpha)" } else { "Reims-Go $tag" }
+          $title = if ($channel -eq 'alpha') { "Lemon-UNR $tag (Alpha)" } else { "Lemon-UNR $tag" }
           $files = @(Get-ChildItem -LiteralPath 'dist-release' -File | Select-Object -ExpandProperty FullName)
           $exists = $true
           $existingBody = ''

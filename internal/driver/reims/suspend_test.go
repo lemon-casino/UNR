@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 func TestSuspendStateLifecycle(t *testing.T) {

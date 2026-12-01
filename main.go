@@ -6,9 +6,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/app"
-	"github.com/Nwflower/reims-go/internal/cli"
-	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/lemon-casino/UNR/internal/app"
+	"github.com/lemon-casino/UNR/internal/cli"
+	"github.com/lemon-casino/UNR/internal/host"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -46,9 +46,9 @@ func main() {
 	app.RegisterLicenseTexts(licenseText, noticeText)
 	desktopApp, hooks := app.New(trayIconPNG, launch)
 	err := wails.Run(&options.App{
-		Title:       "Reims-Go",
+		Title:       "Lemon-UNR",
 		StartHidden: launch.Background,
-		// One window per user. A second launch — double-click, or `reims-go vm
+		// One window per user. A second launch — double-click, or `lemon-unr vm
 		// start` handing a VM over — goes to the running one instead.
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               cli.InstanceID,
@@ -74,7 +74,7 @@ func main() {
 			Theme:                windows.Dark,
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,
-			// Disable WebView2's GPU process: Reims-Go's desktop UI is a lightweight
+			// Disable WebView2's GPU process: Lemon-UNR's desktop UI is a lightweight
 			// control panel, and software compositing avoids WebView2 GPU process crashes,
 			// DXGI surface loss on sleep/resume, and VRAM/TDR contention with reims-vgpu.
 			WebviewGpuIsDisabled: true,

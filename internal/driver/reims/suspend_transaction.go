@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 var ErrVMOperationBusy = errors.New("another operation holds the VM lock")
@@ -22,7 +22,7 @@ func LockVMOperation(vmDir string) (func(), error) {
 	if strings.TrimSpace(vmDir) == "" {
 		return nil, fmt.Errorf("VM directory is required")
 	}
-	f, err := os.OpenFile(filepath.Join(vmDir, ".reims-go-vm-operation.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(vmDir, ".lemon-unr-vm-operation.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

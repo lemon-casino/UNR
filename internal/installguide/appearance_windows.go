@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 var (
@@ -84,7 +84,7 @@ func blendRGB(bg, fg rgb, alpha float64) rgb {
 }
 
 // palette mirrors frontend/src/styles/tokens.css (Light & Dark), pre-composited
-// over --surface-2 so native controls match the main Reims-Go window verbatim.
+// over --surface-2 so native controls match the main Lemon-UNR window verbatim.
 type palette struct {
 	surface         rgb
 	cardBorder      rgb
@@ -519,7 +519,7 @@ func init() {
 			if _, wasHovered := hoveredControls.LoadAndDelete(hwnd); wasHovered {
 				invalidateRect.Call(hwnd, 0, 0)
 			}
-		case 0x0020: // WM_SETCURSOR: pointer cursor on all interactive buttons, matching Reims-Go.
+		case 0x0020: // WM_SETCURSOR: pointer cursor on all interactive buttons, matching Lemon-UNR.
 			cur, _, _ := loadCursorW.Call(0, 32649) // IDC_HAND
 			if cur != 0 {
 				setCursor.Call(cur)
@@ -737,7 +737,7 @@ func setCtrlFont(ctrl, font uintptr) {
 }
 
 // layoutPanel computes exact DPI-scaled pixel geometry for every control on
-// Reims-Go's 4px spacing grid (--sp-1..--sp-4, 31px .btn, 20px .badge, 32px .cmd-line).
+// Lemon-UNR's 4px spacing grid (--sp-1..--sp-4, 31px .btn, 20px .badge, 32px .cmd-line).
 func layoutPanel(hwnd uintptr) {
 	st := getPanelState(hwnd)
 	if st == nil {

@@ -6,15 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/opencore"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/qmp"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
+	"github.com/lemon-casino/UNR/internal/opencore"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/qmp"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 )
 
 func coreLocale(cb HostCallbacks) i18n.Locale {
@@ -25,7 +25,7 @@ func coreLocale(cb HostCallbacks) i18n.Locale {
 	return i18n.Detect()
 }
 
-// IDCore is the always-on builtin that holds everything Reims-Go needs to run
+// IDCore is the always-on builtin that holds everything Lemon-UNR needs to run
 // macOS VMs: the reims driver, the default theme, start preparation and the
 // host workarounds. Users can't switch it off; the two workarounds have their
 // own settings for troubleshooting.
@@ -127,12 +127,12 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 			Schema:  1,
 			ID:      IDCore,
 			Version: ver,
-			Name:    plugin.LocalizedText{ZhCN: "Reims-Go 核心", EnUS: "Reims-Go Core"},
+			Name:    plugin.LocalizedText{ZhCN: "Lemon-UNR 核心", EnUS: "Lemon-UNR Core"},
 			Description: plugin.LocalizedText{
 				ZhCN: "虚拟机驱动、默认外观、启动准备与宿主兼容补偿，始终启用",
 				EnUS: "VM driver, default look, start preparation and host workarounds; always on",
 			},
-			Publisher:      "Reims-Go",
+			Publisher:      "Lemon-UNR",
 			License:        "Apache-2.0",
 			Permissions:    []string{"driver:vm", "vm:control", "vm:intent", "qmp:write"},
 			DefaultEnabled: true,

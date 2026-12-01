@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 func TestVMOperationLockExcludesAnotherHandle(t *testing.T) {

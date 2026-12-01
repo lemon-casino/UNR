@@ -54,7 +54,7 @@ func TestShouldBypassWindowsProxy(t *testing.T) {
 
 func TestProxyFromEnvTakesPrecedence(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:19999")
-	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/repos/Nwflower/reims-go/releases", nil)
+	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/repos/lemon-casino/UNR/releases", nil)
 	u, err := ProxyFromEnvOrSystem(req)
 	if err != nil {
 		t.Fatal(err)

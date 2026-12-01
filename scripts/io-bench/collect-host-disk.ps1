@@ -2,7 +2,7 @@
 .SYNOPSIS
     Capture and diff Windows PhysicalDisk raw performance counters (locale-independent via CIM).
 .EXAMPLE
-    .\collect-host-disk.ps1 -Mode snapshot -Path D:\Data\reims-go -OutFile before.json
+    .\collect-host-disk.ps1 -Mode snapshot -Path D:\Data\lemon-unr -OutFile before.json
     .\collect-host-disk.ps1 -Mode diff -Before before.json -After after.json
 #>
 [CmdletBinding()]

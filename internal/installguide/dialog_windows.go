@@ -5,7 +5,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 const (

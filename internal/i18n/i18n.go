@@ -259,7 +259,7 @@ var osLocaleFn = detectOSLocale
 // BCP-47 tag (e.g. "ja-JP", "zh-TW", "zh-HK", "en-US", "zh-CN") without
 // collapsing non-built-in languages into binary zh-CN/en-US.
 func DetectOSLocaleTag() Locale {
-	for _, k := range []string{"REIMS_GO_LANG", "LC_ALL", "LANG"} {
+	for _, k := range []string{"LEMON_UNR_LANG", "LC_ALL", "LANG"} {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			base := v
 			if dot := strings.IndexAny(base, ".@"); dot > 0 {

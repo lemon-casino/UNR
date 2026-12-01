@@ -252,12 +252,12 @@ func TestParseCtlLine(t *testing.T) {
 
 // TestLockExcludesReimsCtl checks the lock against the real reims-ctl: while we
 // hold installers/.lock, `reims-ctl downloads delete` must refuse a file as
-// "being downloaded" (downloads.rs:139-159). Runs only with REIMS_GO_TEST_CTL
+// "being downloaded" (downloads.rs:139-159). Runs only with LEMON_UNR_TEST_CTL
 // set to a reims-ctl binary.
 func TestLockExcludesReimsCtl(t *testing.T) {
-	ctl := os.Getenv("REIMS_GO_TEST_CTL")
+	ctl := os.Getenv("LEMON_UNR_TEST_CTL")
 	if ctl == "" {
-		t.Skip("set REIMS_GO_TEST_CTL to a reims-ctl binary")
+		t.Skip("set LEMON_UNR_TEST_CTL to a reims-ctl binary")
 	}
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data", "reims-ctl")

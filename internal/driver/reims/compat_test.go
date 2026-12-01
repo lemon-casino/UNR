@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 const (
@@ -398,8 +398,8 @@ func TestDiagnoseGPULog(t *testing.T) {
 
 func TestMergeAndStripOfflineHelperArgs(t *testing.T) {
 	base := `-no-reboot -qmp tcp:127.0.0.1:45555,server=on,wait=off -machine kernel-irqchip=off`
-	merged := MergeOfflineHelperArgs(base, `D:\Data\reims-go\cache\reims-helper.img`)
-	if !strings.Contains(merged, "id=reimshelp,if=none,format=raw,readonly=on,file=D:/Data/reims-go/cache/reims-helper.img") {
+	merged := MergeOfflineHelperArgs(base, `D:\Data\lemon-unr\cache\reims-helper.img`)
+	if !strings.Contains(merged, "id=reimshelp,if=none,format=raw,readonly=on,file=D:/Data/lemon-unr/cache/reims-helper.img") {
 		t.Fatalf("unexpected merged helper args: %q", merged)
 	}
 	merged2 := MergeOfflineHelperArgs(merged, `D:\My Data\helper,v2.img`)
@@ -452,7 +452,7 @@ func TestCreateDefaultNVMeAndPreview(t *testing.T) {
 
 func TestMergeAndStripGuestToolsArgs(t *testing.T) {
 	base := `-drive id=reimshelp,if=none,format=raw,readonly=on,file=D:/help.img -device usb-storage,id=reimshelp-dev,drive=reimshelp,bus=xhci.0`
-	merged := MergeGuestToolsArgs(base, `D:\Data\reims-go\cache\m0-tools.img`)
+	merged := MergeGuestToolsArgs(base, `D:\Data\lemon-unr\cache\m0-tools.img`)
 	if !HasGuestToolsArgs(merged) || !strings.Contains(merged, "id=reimshelp,") {
 		t.Fatalf("expected both reimshelp and reimstools coexisting: %q", merged)
 	}

@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/lemon-casino/UNR/internal/config"
 )
 
 func writeFakeRuntime(t *testing.T, dir string, m Manifest) {

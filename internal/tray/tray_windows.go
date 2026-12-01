@@ -204,7 +204,7 @@ type Manager struct {
 // Start launches the Windows system tray icon on a dedicated locked OS thread.
 func Start(iconPNG []byte, tooltip string, cb Callbacks) (*Manager, error) {
 	if tooltip == "" {
-		tooltip = "Reims-Go"
+		tooltip = "Lemon-UNR"
 	}
 	m := &Manager{
 		cb:      cb,
@@ -305,7 +305,7 @@ func (m *Manager) runLoop(ready chan<- error) {
 	defer close(m.done)
 
 	hInst, _, _ := procGetModuleHandle.Call(0)
-	className, _ := syscall.UTF16PtrFromString("ReimsGoTrayWindowClass")
+	className, _ := syscall.UTF16PtrFromString("LemonUNRTrayWindowClass")
 	tbMsgName, _ := syscall.UTF16PtrFromString("TaskbarCreated")
 	tbMsg, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(tbMsgName)))
 	m.taskbarCreated = uint32(tbMsg)
@@ -329,7 +329,7 @@ func (m *Manager) runLoop(ready chan<- error) {
 	}
 	_, _, _ = procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
-	winTitle, _ := syscall.UTF16PtrFromString("Reims-Go Tray")
+	winTitle, _ := syscall.UTF16PtrFromString("Lemon-UNR Tray")
 	hwnd, _, err := procCreateWindowExW.Call(
 		0,
 		uintptr(unsafe.Pointer(className)),

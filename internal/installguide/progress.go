@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/lemon-casino/UNR/internal/config"
 )
 
-const progressFile = ".reims-go-install-guide.json"
+const progressFile = ".lemon-unr-install-guide.json"
 
 type checkpoint struct {
 	Name        string `json:"name"`

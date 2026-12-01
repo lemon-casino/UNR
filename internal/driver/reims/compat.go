@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 // creatingMarker is written by upstream `reims-ctl create` while building a VM

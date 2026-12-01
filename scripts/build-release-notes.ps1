@@ -1,7 +1,7 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
 .SYNOPSIS
-    Build GitHub Release notes for a Reims-Go app release (stable, alpha, or dev).
+    Build GitHub Release notes for a Lemon-UNR app release (stable, alpha, or dev).
 
 .DESCRIPTION
     - stable: extracts the matching `## <Tag>` section from CHANGELOG.md and fails
@@ -19,7 +19,7 @@ param(
     [string]$Channel = 'auto',
     [string]$ChangelogPath = 'CHANGELOG.md',
     [string]$OutFile = '',
-    [string]$Repo = 'Nwflower/Reims-Go',
+    [string]$Repo = 'lemon-casino/UNR',
     [string]$PrevTag = '',
     [string]$Commit = '',
     [string]$StableRuntimeTag = '',
@@ -279,7 +279,7 @@ if ($resolvedChannel -eq 'alpha') {
 }
 
 if (-not [string]::IsNullOrWhiteSpace($Summary)) {
-    $blocks.Add("Reims-Go ${Tag}：$($Summary.Trim())")
+    $blocks.Add("Lemon-UNR ${Tag}：$($Summary.Trim())")
 } elseif ($leadLines.Count -gt 0) {
     $blocks.Add(($leadLines -join "`n").Trim())
 }
@@ -287,8 +287,8 @@ if (-not [string]::IsNullOrWhiteSpace($Summary)) {
 $downloadLines = @(
     '### 下载'
     ''
-    "- ``reims-go-$Tag-windows-amd64.exe``：单文件，免安装。双击打开界面，带子命令即在终端运行（如 ``reims-go vm list``）；"
-    "- ``reims-go-$Tag-windows-amd64.zip``：较小的下载，解压后得到相同的 EXE。"
+    "- ``lemon-unr-$Tag-windows-amd64.exe``：单文件，免安装。双击打开界面，带子命令即在终端运行（如 ``lemon-unr vm list``）；"
+    "- ``lemon-unr-$Tag-windows-amd64.zip``：较小的下载，解压后得到相同的 EXE。"
     '- `SHA256SUMS.txt` 包含 EXE 和 ZIP 的 SHA256。'
 )
 if (-not [string]::IsNullOrWhiteSpace($StableRuntimeTag)) {
@@ -309,7 +309,7 @@ $blocks.Add(@"
 $blocks.Add(@"
 ### 许可证
 
-Reims-Go 自身代码采用 Apache-2.0 许可证。运行时组件按各自的 GPL/LGPL 许可证分发，对应源码与许可证文本随运行时 Release 一起提供。
+Lemon-UNR 自身代码采用 Apache-2.0 许可证。运行时组件按各自的 GPL/LGPL 许可证分发，对应源码与许可证文本随运行时 Release 一起提供。
 
 本应用不包含、也不分发任何 Apple 系统文件；macOS 安装包由你的电脑直接从 Apple 服务器下载。macOS 的软件许可只允许在 Apple 硬件上运行 macOS 虚拟机，使用前请自行确认合规。
 "@.Trim())

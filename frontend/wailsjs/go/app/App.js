@@ -30,10 +30,6 @@ export function BrowsePluginMarket(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['BrowsePluginMarket'](arg1, arg2, arg3, arg4);
 }
 
-export function CanOpenQQGroup() {
-  return window['go']['app']['App']['CanOpenQQGroup']();
-}
-
 export function CancelTask(arg1) {
   return window['go']['app']['App']['CancelTask'](arg1);
 }
@@ -246,8 +242,16 @@ export function GetVMThumbnail(arg1) {
   return window['go']['app']['App']['GetVMThumbnail'](arg1);
 }
 
+export function ImportVMFolder(arg1, arg2) {
+  return window['go']['app']['App']['ImportVMFolder'](arg1, arg2);
+}
+
 export function InspectPluginArchive(arg1) {
   return window['go']['app']['App']['InspectPluginArchive'](arg1);
+}
+
+export function InspectVMFolder(arg1) {
+  return window['go']['app']['App']['InspectVMFolder'](arg1);
 }
 
 export function InstallAppUpdate() {
@@ -308,10 +312,6 @@ export function ListSnapshots(arg1) {
 
 export function OpenProcessorScheduling() {
   return window['go']['app']['App']['OpenProcessorScheduling']();
-}
-
-export function OpenQQGroup() {
-  return window['go']['app']['App']['OpenQQGroup']();
 }
 
 export function OpenSSHTerminal(arg1, arg2) {

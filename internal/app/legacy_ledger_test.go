@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin/builtin"
+	"github.com/lemon-casino/UNR/internal/qmp"
 )
 
 func TestLegacyExtraArgsAdoptedWithoutDuplication(t *testing.T) {
@@ -16,7 +16,7 @@ func TestLegacyExtraArgsAdoptedWithoutDuplication(t *testing.T) {
 	legacy := "-cpu host"
 	legacy = reims.MergeGuestToolsArgs(legacy, `D:\Data\cache\tools.img`)
 	legacy = reims.MergeOfflineHelperArgs(legacy, `D:\Data\cache\reimshelp.img`)
-	legacy = qmp.MergeWin10RebootUnixArgs(legacy, `D:\Data\vms\mac\reims-go-reboot.sock`)
+	legacy = qmp.MergeWin10RebootUnixArgs(legacy, `D:\Data\vms\mac\lemon-unr-reboot.sock`)
 
 	ledger := &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
 	active := map[string]bool{
@@ -38,7 +38,7 @@ func TestLegacyExtraArgsAdoptedWithoutDuplication(t *testing.T) {
 				Tokens: plugin.SplitShellTokens(reims.MergeOfflineHelperArgs("", `D:\Data\cache\reimshelp.img`)),
 			}, {
 				PluginID: builtin.IDCore, Key: "win10-cold-reboot", Builtin: true, Priority: 95,
-				Tokens: plugin.SplitShellTokens(qmp.MergeWin10RebootUnixArgs("", `D:\Data\vms\mac\reims-go-reboot.sock`)),
+				Tokens: plugin.SplitShellTokens(qmp.MergeWin10RebootUnixArgs("", `D:\Data\vms\mac\lemon-unr-reboot.sock`)),
 			}},
 		},
 	}
@@ -68,7 +68,7 @@ func TestLegacyExtraArgsAdoptedWithoutDuplication(t *testing.T) {
 }
 
 func TestStripLegacyPreservesUserNoReboot(t *testing.T) {
-	// A user hand-wrote `-no-reboot` without any reims-go managed QMP target.
+	// A user hand-wrote `-no-reboot` without any lemon-unr managed QMP target.
 	got := stripLegacyManagedExtraArgs("-cpu host -no-reboot")
 	if got != "-cpu host -no-reboot" {
 		t.Fatalf("user -no-reboot was stripped unexpectedly: %q", got)

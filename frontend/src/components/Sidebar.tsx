@@ -106,7 +106,7 @@ export const Sidebar: React.FC<Props> = ({
       <aside className="sidebar rg-p-sidebar">
         <div className="sidebar-brand">
           <img className="sidebar-brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
-          <span className="sidebar-brand-name">Reims-Go</span>
+          <span className="sidebar-brand-name">Lemon-UNR</span>
         </div>
         {updateCard}
         <div className="sidebar-head rg-p-sidebar-head">

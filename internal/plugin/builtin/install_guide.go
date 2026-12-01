@@ -3,8 +3,8 @@ package builtin
 import (
 	"context"
 
-	"github.com/Nwflower/reims-go/internal/installguide"
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/installguide"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 // IDInstallGuide is the optional builtin extension that presents a floating
@@ -25,7 +25,7 @@ func defInstallGuide(ver string, cb HostCallbacks, desiredFn func(string, bool) 
 				ZhCN: "在虚拟机窗口旁悬浮展示 macOS 安装与恢复分步引导，支持键入命令、退出恢复模式与重启续接",
 				EnUS: "Floating step-by-step macOS installation and recovery guide on the VM window, with command typing, recovery handoff and restart resume",
 			},
-			Publisher:      "Reims-Go",
+			Publisher:      "Lemon-UNR",
 			License:        "Apache-2.0",
 			Provides:       []plugin.ServiceProvision{{Service: ServiceInstallGuide, Version: "1.0.0"}},
 			Permissions:    []string{"vm:read", "vm:control", "qmp:write", "ui:notify"},

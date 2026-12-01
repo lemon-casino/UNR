@@ -9,11 +9,19 @@
   "toastScreenshotCopied": "已复制虚拟机画面",
   "failFocus": "无法定位虚拟机窗口",
   "failScreenshot": "截屏失败",
-  "dropFilesHint": "松开以投递到 macOS 共享目录",
+  "dropFilesHint": "松开以复制到 macOS 桌面",
   "toastFilesDelivered": {
-    "message": "{n, plural, other {已投递 # 个文件到共享目录}}",
-    "$comment": "拖拽投递文件到虚拟机后的成功提示"
+    "message": "{n, plural, other {已发送 # 项到 macOS}}",
+    "$comment": "拖拽投递文件或文件夹到虚拟机后的完成提示"
   },
+  "toastDnDDesktopOne": "已复制到 macOS 桌面：{name}",
+  "toastDnDDesktopMany": "已复制 {n} 项到 macOS 桌面",
+  "toastDnDShareOne": "已复制到共享目录：{name}（升级 Guest Tools 后可直接拖到桌面）",
+  "toastDnDShareMany": "已复制 {n} 项到共享目录（升级 Guest Tools 后可直接拖到桌面）",
+  "toastDnDToHostOne": "已从 macOS 拖出：{name}",
+  "toastDnDToHostMany": "已从 macOS 拖出 {n} 项",
+  "toastDnDToHostFallback": "已从 macOS 复制 {n} 项到 {dest}",
+  "toastDnDToHostFallbackClip": "已从 macOS 复制 {n} 项到 {dest}，并已写入剪贴板（可 Ctrl+V 粘贴）",
   "sshOpenTerminal": "终端",
   "sshMore": "SSH 工具",
   "sshWriteConfig": "写入 ~/.ssh/config",

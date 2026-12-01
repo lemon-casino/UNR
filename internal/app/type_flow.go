@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/qmp"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 

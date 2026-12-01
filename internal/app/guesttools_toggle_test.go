@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/plugin/builtin"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin/builtin"
 )
 
 // Switching the Guest Tools plugin off must stop the bridge for real: feature

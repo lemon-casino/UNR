@@ -18,7 +18,7 @@ import type {
   ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
   PortForwardRule, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
-  ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMNetworkStatus,
+  ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkStatus,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -151,6 +151,8 @@ export const api = {
   SetShortcutRemap: boundGo.SetShortcutRemap as unknown as (cfg: ShortcutRemapConfig) => Promise<ShortcutRemapConfig>,
   ResetShortcutRemap: boundGo.ResetShortcutRemap as unknown as () => Promise<ShortcutRemapConfig>,
   GetTasks: boundGo.GetTasks as () => Promise<Task[]>,
+  InspectVMFolder: boundGo.InspectVMFolder as (dir: string) => Promise<VMFolderInfo>,
+  ImportVMFolder: boundGo.ImportVMFolder as (dir: string, name: string) => Promise<string>,
   GetVMAffinity: boundGo.GetVMAffinity as (name: string) => Promise<VMAffinityStatus>,
   SetVMAffinity: boundGo.SetVMAffinity as (name: string, req: VMAffinityUpdate) => Promise<VMAffinityStatus>,
   GetVMNetworkStatus: boundGo.GetVMNetworkStatus as (name: string) => Promise<VMNetworkStatus>,
@@ -182,13 +184,23 @@ export interface MarketInstallProgress {
   total: number
 }
 
+export interface DnDNotice {
+  direction: 'to_guest' | 'to_host'
+  destination?: string
+  vm: string
+  names?: string[]
+  clipboard?: boolean
+  error?: string
+}
+
 export const events = {
   onTask: (cb: (task: Task) => void) => eventsOn('reims:task', cb),
   onStateChanged: (cb: () => void) => eventsOn('reims:state-changed', cb),
   onLog: (cb: (entry: LogEntry) => void) => eventsOn('reims:log', cb),
+  onDnDNotice: (cb: (notice: DnDNotice) => void) => eventsOn('reims:dnd-notice', cb),
   // Market install progress (internal/app/plugins_flow.go InstallMarketPlugin).
   onPluginInstall: (cb: (p: MarketInstallProgress) => void) => eventsOn('reims:plugin-install', cb),
-  // Tray menu (internal/app/app.go trayVMAction): "Show in Reims-Go" and "New VM…".
+  // Tray menu (internal/app/app.go trayVMAction): "Show in Lemon-UNR" and "New VM…".
   onTraySelectVM: (cb: (name: string) => void) => eventsOn('reims:tray-select-vm', cb),
   onTrayNewVM: (cb: () => void) => eventsOn('reims:tray-new-vm', cb),
   onTrayDiscardSuspend: (cb: (name: string) => void) => eventsOn('reims:tray-discard-suspend', cb),

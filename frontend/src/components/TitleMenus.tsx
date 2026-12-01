@@ -9,7 +9,7 @@ import type { ThemeMode } from './AppSettingsPage'
 import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID } from './Sidebar'
 import { VMAction } from './VMPage'
 
-export const REPO_URL = 'https://github.com/Nwflower/Reims-Go'
+export const REPO_URL = 'https://github.com/lemon-casino/UNR'
 
 const MENU_IDS = ['vm', 'view', 'help'] as const
 type MenuId = (typeof MENU_IDS)[number]
@@ -270,7 +270,7 @@ export const TitleMenus: React.FC<Props> = ({
             {item(tr('helpCheckUpdate'), () => onNavigate(ABOUT_ID))}
             {item(tr('helpAbout'), () => onNavigate(ABOUT_ID))}
             <Menu.Separator className="menu-sep" />
-            <Menu.Label className="menu-group-label">Reims-Go {appVersion}</Menu.Label>
+            <Menu.Label className="menu-group-label">Lemon-UNR {appVersion}</Menu.Label>
           </>
         ))}
       </nav>

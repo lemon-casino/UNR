@@ -17,7 +17,7 @@ func isolate(t *testing.T) (legacy string) {
 		t.Setenv("XDG_CONFIG_HOME", cfgHome)
 		t.Setenv("HOME", cfgHome)
 	}
-	t.Setenv("REIMS_GO_DATA_ROOT", "")
+	t.Setenv("LEMON_UNR_DATA_ROOT", "")
 	legacy = filepath.Join(t.TempDir(), "legacy")
 	old := legacyDataRoot
 	legacyDataRoot = func() string { return legacy }
@@ -31,7 +31,7 @@ func TestFirstLaunchNeedsSetupUntilAFolderIsChosen(t *testing.T) {
 	if err != nil || !needs {
 		t.Fatalf("fresh machine: needs=%v err=%v", needs, err)
 	}
-	chosen := filepath.Join(t.TempDir(), "Data", "reims-go")
+	chosen := filepath.Join(t.TempDir(), "Data", "lemon-unr")
 	cfg := Default()
 	cfg.DataRoot = chosen
 	if err := Save("", cfg); err != nil {
@@ -54,7 +54,7 @@ func TestExistingInstallIsAdoptedWithoutAsking(t *testing.T) {
 	cfg := Default()
 	cfg.DataRoot = legacy
 	cfg.ActiveRuntime = "3731afd"
-	if err := Save(filepath.Join(legacy, "reims-go.json"), cfg); err != nil {
+	if err := Save(filepath.Join(legacy, ConfigFileName), cfg); err != nil {
 		t.Fatal(err)
 	}
 	got, needs, err := Resolve()
@@ -69,7 +69,7 @@ func TestExistingInstallIsAdoptedWithoutAsking(t *testing.T) {
 func TestEnvOverridesEverything(t *testing.T) {
 	isolate(t)
 	env := t.TempDir()
-	t.Setenv("REIMS_GO_DATA_ROOT", env)
+	t.Setenv("LEMON_UNR_DATA_ROOT", env)
 	cfg, needs, err := Resolve()
 	if err != nil || needs || cfg.DataRoot != env {
 		t.Fatalf("env: root=%q needs=%v err=%v", cfg.DataRoot, needs, err)
@@ -80,7 +80,7 @@ func TestEnvOverridesEverything(t *testing.T) {
 }
 
 func TestLegacyCandidateChannelReadsAsAlpha(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "reims-go.json")
+	p := filepath.Join(t.TempDir(), ConfigFileName)
 	if err := os.WriteFile(p, []byte(`{"data_root":"x","runtime_channel":"candidate"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}

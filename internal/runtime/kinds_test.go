@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/lemon-casino/UNR/internal/config"
 )
 
 func TestKindRegistryAndCapabilities(t *testing.T) {

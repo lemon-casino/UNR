@@ -10,17 +10,17 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/netproxy"
+	"github.com/lemon-casino/UNR/internal/netproxy"
 )
 
-// Version is the current Reims-Go release version. Release builds may override
+// Version is the current Lemon-UNR release version. Release builds may override
 // it at link time with:
 //
-//	-ldflags "-X github.com/Nwflower/reims-go/internal/version.Version=v0.2.10"
+//	-ldflags "-X github.com/lemon-casino/UNR/internal/version.Version=v0.2.10"
 var Version = "v0.2.10"
 
 const (
-	DefaultReleasesRepo = "Nwflower/Reims-Go"
+	DefaultReleasesRepo = "lemon-casino/UNR"
 	DefaultAPIBase      = "https://api.github.com"
 	DefaultWebBase      = "https://github.com"
 
@@ -51,7 +51,7 @@ func KeepsPreviousInstall(channel string) bool {
 }
 
 var (
-	reDevAssetVer = regexp.MustCompile(`(?i)^reims-go-(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)-windows-amd64\.exe$`)
+	reDevAssetVer = regexp.MustCompile(`(?i)^lemon-unr-(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)-windows-amd64\.exe$`)
 	reDevTitleVer = regexp.MustCompile(`(?i)\b(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)\b`)
 )
 
@@ -64,7 +64,7 @@ type Source struct {
 }
 
 func DefaultSource() Source {
-	repo := os.Getenv("REIMS_GO_RELEASES_REPO")
+	repo := os.Getenv("LEMON_UNR_RELEASES_REPO")
 	if repo == "" {
 		repo = DefaultReleasesRepo
 	}
@@ -76,7 +76,7 @@ func DefaultSource() Source {
 	}
 }
 
-// UpdateInfo describes the latest eligible Reims-Go application release.
+// UpdateInfo describes the latest eligible Lemon-UNR application release.
 type UpdateInfo struct {
 	Current     string `json:"current"`
 	Latest      string `json:"latest"`
@@ -322,7 +322,7 @@ func isSameBaseDevBuild(a, b string) bool {
 		strings.HasPrefix(strings.ToLower(bPre), "dev-")
 }
 
-// CheckUpdateChannel queries GitHub Releases for the newest eligible Reims-Go
+// CheckUpdateChannel queries GitHub Releases for the newest eligible Lemon-UNR
 // release on the requested channel ("stable", "alpha", or "dev").
 func (s Source) CheckUpdateChannel(ctx context.Context, current, channel string) (UpdateInfo, error) {
 	if current == "" {
@@ -339,7 +339,7 @@ func (s Source) CheckUpdateChannel(ctx context.Context, current, channel string)
 	if err != nil {
 		return info, err
 	}
-	req.Header.Set("User-Agent", "reims-go")
+	req.Header.Set("User-Agent", "lemon-unr")
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if req.URL.Host == "api.github.com" {
 		if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {

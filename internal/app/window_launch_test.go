@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/lemon-casino/UNR/internal/config"
 )
 
 func TestLogCaptureKeepsLastLinesOfItsSource(t *testing.T) {
@@ -27,7 +27,7 @@ func TestLogCaptureKeepsLastLinesOfItsSource(t *testing.T) {
 
 func TestStartResultPathStaysInTempDir(t *testing.T) {
 	cfg := config.Default()
-	cfg.DataRoot = `D:\Data\reims-go`
+	cfg.DataRoot = `D:\Data\lemon-unr`
 	a := &App{cfg: cfg}
 	tmp := cfg.TempDir()
 
@@ -36,7 +36,7 @@ func TestStartResultPathStaysInTempDir(t *testing.T) {
 		t.Fatalf("own result file rejected: %q", got)
 	}
 	for _, bad := range []string{
-		filepath.Join(tmp, "..", "reims-go.json"),
+		filepath.Join(tmp, "..", config.ConfigFileName),
 		filepath.Join(tmp, "sub", "cli-start-1.json"),
 		filepath.Join(tmp, "notes.json"),
 		`C:\Windows\cli-start-1.json`,

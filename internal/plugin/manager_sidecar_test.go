@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/pkg/pluginsdk"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/pkg/pluginsdk"
 )
 
 // TestHelperSidecar acts as an external L3 Sidecar executable when invoked
@@ -144,7 +144,7 @@ func TestTransactionalInstallSigningRedlinesAndThemeDoctor(t *testing.T) {
 		HostVersion: "0.2.6",
 		Keyring: []plugin.SigningKey{{
 			KeyID:     "official-1",
-			Publisher: "Reims-Go",
+			Publisher: "Lemon-UNR",
 			Trust:     plugin.TrustOfficial,
 			PublicKey: pub,
 		}},

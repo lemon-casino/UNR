@@ -9,7 +9,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 var (
@@ -59,7 +59,7 @@ func hasInstalledFontFamily(name string) bool {
 	procEnumFontFamiliesEx.Call(dc, uintptr(unsafe.Pointer(&lf)), fontDetectCB, 0, 0)
 	if fontDetectHit {
 		// Only memoize positive hits so installing Windows FoD fonts at runtime
-		// clears the missing-font hint without restarting Reims-Go.
+		// clears the missing-font hint without restarting Lemon-UNR.
 		fontDetectMemo[name] = true
 	}
 	return fontDetectHit

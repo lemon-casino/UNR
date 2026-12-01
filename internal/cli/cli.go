@@ -11,22 +11,22 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/datamigrate"
-	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/opencore"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/qmp"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
-	"github.com/Nwflower/reims-go/internal/version"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/datamigrate"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
+	"github.com/lemon-casino/UNR/internal/opencore"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/qmp"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/version"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 )
 
-// Package cli is reims-go's command-line mode. The single reims-go.exe opens
+// Package cli is Lemon-UNR's command-line mode. The single lemon-unr.exe opens
 // the desktop window when started without a command and runs this package
 // when given one (see main.go); both share the internal/ packages.
 
@@ -49,10 +49,10 @@ func IsCommand(args []string) bool {
 }
 
 func run(args []string) (i18n.Locale, error) {
-	fs := flag.NewFlagSet("reims-go", flag.ContinueOnError)
+	fs := flag.NewFlagSet("lemon-unr", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	langFlag := fs.String("lang", "", "UI/CLI language: auto | zh-CN | en-US | <BCP-47> | en-XA")
-	dataRootFlag := fs.String("data-root", "", "Override reims-go data root directory")
+	dataRootFlag := fs.String("data-root", "", "Override lemon-unr data root directory")
 	helpFlag := fs.Bool("help", false, "Show CLI usage")
 	hFlag := fs.Bool("h", false, "Show CLI usage")
 	if err := fs.Parse(args); err != nil {
@@ -61,7 +61,7 @@ func run(args []string) (i18n.Locale, error) {
 
 	cfgPath := ""
 	if *dataRootFlag != "" {
-		cfgPath = filepath.Join(*dataRootFlag, "reims-go.json")
+		cfgPath = filepath.Join(*dataRootFlag, config.ConfigFileName)
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -102,7 +102,7 @@ func run(args []string) (i18n.Locale, error) {
 	case "plugin":
 		return loc, cmdPlugin(cfg, loc, rest[1:])
 	case "version", "-v", "--version":
-		fmt.Printf("reims-go %s\n", version.Version)
+		fmt.Printf("lemon-unr %s\n", version.Version)
 		return loc, nil
 	case "help", "-h", "--help":
 		printUsage(loc)
@@ -129,6 +129,7 @@ func printUsage(loc i18n.Locale) {
 		"cli.usage.cmd_rt_remove",
 		"cli.usage.cmd_vm_list",
 		"cli.usage.cmd_vm_create",
+		"cli.usage.cmd_vm_import",
 		"cli.usage.cmd_vm_set",
 		"cli.usage.cmd_vm_resize",
 		"cli.usage.cmd_vm_compact",
@@ -284,12 +285,12 @@ func formatGPUCompatNote(loc i18n.Locale, g host.GPUInfo) string {
 
 func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go runtime <available|fetch|install|list|use|remove>")
+		return fmt.Errorf("usage: lemon-unr runtime <available|fetch|install|list|use|remove>")
 	}
 	switch args[0] {
 	case "install":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go runtime install <archive.tar.zst|zip>")
+			return fmt.Errorf("usage: lemon-unr runtime install <archive.tar.zst|zip>")
 		}
 		inst, err := rt.InstallFromArchive(cfg, args[1])
 		if err != nil {
@@ -329,7 +330,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 		return nil
 	case "use":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go runtime use <commit>")
+			return fmt.Errorf("usage: lemon-unr runtime use <commit>")
 		}
 		list, err := rt.List(cfg)
 		if err != nil {
@@ -348,7 +349,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 		return fmt.Errorf("%s", i18n.T(loc, "runtime.not_found", args[1]))
 	case "remove", "rm", "delete":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go runtime remove <commit>")
+			return fmt.Errorf("usage: lemon-unr runtime remove <commit>")
 		}
 		inst, err := rt.Remove(cfg, args[1])
 		if err != nil {
@@ -376,7 +377,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|suspend|resume|discard-suspend|eject|type>")
+		return fmt.Errorf("usage: lemon-unr vm <list|create|import|set|start|stop|suspend|resume|discard-suspend|eject|type>")
 	}
 	prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	if err != nil {
@@ -424,7 +425,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return err
 		}
 		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: reims-go vm create [flags] <name>")
+			return fmt.Errorf("usage: lemon-unr vm create [flags] <name>")
 		}
 		var networkSet bool
 		fs.Visit(func(f *flag.Flag) {
@@ -525,6 +526,71 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		fmt.Println(i18n.T(loc, "vm.install_guide.step2"))
 		fmt.Println(i18n.T(loc, "vm.install_guide.step3", name))
 		return nil
+	case "import":
+		fs := flag.NewFlagSet("vm import", flag.ContinueOnError)
+		nameFlag := fs.String("name", "", "Optional VM name override (defaults to name in vm.toml)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr vm import [--name <name>] <dir>")
+		}
+		vmDir := strings.TrimSpace(fs.Arg(0))
+		info := reims.InspectVMFolder(vmDir, loc)
+		existing, _ := reims.ReadVMsRegistry(cfg.XDGConfigDir())
+		if list, lerr := client.List(ctx); lerr == nil {
+			seen := make(map[string]bool, len(existing))
+			for _, e := range existing {
+				seen[strings.ToLower(e.Name)] = true
+			}
+			for _, vm := range list {
+				if !seen[strings.ToLower(vm.Name)] {
+					existing = append(existing, reims.VMRegistryEntry{Name: vm.Name, Dir: vm.Dir})
+				}
+			}
+		}
+		reims.AnnotateImportConflicts(&info, existing)
+		if !info.Valid {
+			return fmt.Errorf("%s", info.Error)
+		}
+		if info.AlreadyImported {
+			return i18n.NewCodedError(loc, "E_VM_IMPORT_DUPLICATE_DIR", "import.err.already_imported", i18n.Vars{"name": info.ExistingName}, nil)
+		}
+		finalName := strings.TrimSpace(*nameFlag)
+		if finalName == "" {
+			finalName = info.AvailableName
+			if finalName == "" {
+				finalName = info.SuggestedName
+			}
+		}
+		var rollbackCfg func()
+		if info.ConfigName != "" && info.ConfigName != finalName {
+			rb, _, uerr := reims.UpdateVMConfigName(info.Dir, finalName)
+			if uerr != nil {
+				return uerr
+			}
+			rollbackCfg = rb
+		}
+		rollbackReg, err := reims.RegisterVMFolder(cfg.XDGConfigDir(), finalName, info.Dir)
+		if err != nil {
+			if rollbackCfg != nil {
+				rollbackCfg()
+			}
+			return err
+		}
+		if _, serr := client.Show(ctx, finalName); serr != nil {
+			rollbackReg()
+			if rollbackCfg != nil {
+				rollbackCfg()
+			}
+			return i18n.NewCodedError(loc, "E_VM_IMPORT_VERIFY", "import.err.verify_failed", i18n.Vars{"detail": serr.Error()}, serr)
+		}
+		reims.AdoptLegacySidecars(info.Dir)
+		if driver.ReadOwnerDriver(info.Dir) == "" {
+			_ = driver.WriteOwnerDriver(info.Dir, driver.BuiltinReimsMacOSDriverID)
+		}
+		fmt.Println(i18n.T(loc, "vm.imported", finalName, info.Dir))
+		return nil
 	case "set":
 		fs := flag.NewFlagSet("vm set", flag.ContinueOnError)
 		cpus := fs.Int("cpus", 0, "vCPU count")
@@ -539,7 +605,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return err
 		}
 		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: reims-go vm set [flags] <name>")
+			return fmt.Errorf("usage: lemon-unr vm set [flags] <name>")
 		}
 		setOpts := reims.SetOpts{
 			Name:         fs.Arg(0),
@@ -594,12 +660,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		return nil
 	case "start":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm start <name>")
+			return fmt.Errorf("usage: lemon-unr vm start <name>")
 		}
 		return startVM(ctx, cfg, prep, args[1], viaWindow)
 	case "stop":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm stop <name>")
+			return fmt.Errorf("usage: lemon-unr vm stop <name>")
 		}
 		release, err := vmstart.LockVMForStop(ctx, client, args[1], false)
 		if err != nil {
@@ -609,22 +675,22 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		return client.Stop(ctx, args[1], os.Stdout, os.Stderr)
 	case "suspend":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm suspend <name>")
+			return fmt.Errorf("usage: lemon-unr vm suspend <name>")
 		}
 		return suspendVM(ctx, cfg, prep, args[1])
 	case "resume":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm resume <name>")
+			return fmt.Errorf("usage: lemon-unr vm resume <name>")
 		}
 		return resumeVM(ctx, cfg, prep, args[1])
 	case "discard-suspend":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm discard-suspend <name>")
+			return fmt.Errorf("usage: lemon-unr vm discard-suspend <name>")
 		}
 		return discardSuspendVM(ctx, cfg, prep, args[1])
 	case "eject":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm eject <name>")
+			return fmt.Errorf("usage: lemon-unr vm eject <name>")
 		}
 		d, release, err := vmstart.LockVM(ctx, client, args[1])
 		if err != nil {
@@ -638,7 +704,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	case "type":
 		// Paste as keystrokes: the text argument, else stdin.
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm type <name> [text]  (no text: read stdin)")
+			return fmt.Errorf("usage: lemon-unr vm type <name> [text]  (no text: read stdin)")
 		}
 		text := strings.Join(args[2:], " ")
 		if len(args) < 3 {
@@ -660,7 +726,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		return nil
 	case "resize":
 		if len(args) < 3 {
-			return fmt.Errorf("usage: reims-go vm resize <name> <size>  (e.g. 256G or +64G)")
+			return fmt.Errorf("usage: lemon-unr vm resize <name> <size>  (e.g. 256G or +64G)")
 		}
 		d, release, err := vmstart.LockVM(ctx, client, args[1])
 		if err != nil {
@@ -683,7 +749,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		return nil
 	case "compact":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm compact <name>")
+			return fmt.Errorf("usage: lemon-unr vm compact <name>")
 		}
 		d, release, err := vmstart.LockVM(ctx, client, args[1])
 		if err != nil {

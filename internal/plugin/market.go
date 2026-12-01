@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/fetch"
+	"github.com/lemon-casino/UNR/internal/fetch"
 )
 
 //go:embed market_fallback.json
@@ -28,7 +28,7 @@ const (
 	// EnvPluginMarketURL overrides the remote plugin market index URL(s).
 	// Accepts a single HTTPS URL, a comma-separated list of mirror URLs, or
 	// "off"/"offline" to use the embedded fallback only.
-	EnvPluginMarketURL = "REIMS_GO_PLUGIN_MARKET_URL"
+	EnvPluginMarketURL = "LEMON_UNR_PLUGIN_MARKET_URL"
 
 	// DefaultMarketIndexURL is the primary static plugin market index published
 	// from the reims-go/plugins dist branch (never fetched on app startup).
@@ -127,7 +127,10 @@ type MarketBrowseOptions struct {
 	Query        string `json:"query,omitempty"`
 	Kind         string `json:"kind,omitempty"`
 	IncludeAlpha bool   `json:"include_alpha,omitempty"`
-	ForceRefresh bool   `json:"force_refresh,omitempty"`
+	// IncludeHidden also returns entries hidden from the marketplace UI; used by
+	// the first-run language pack suggestion.
+	IncludeHidden bool `json:"include_hidden,omitempty"`
+	ForceRefresh  bool `json:"force_refresh,omitempty"`
 }
 
 // MarketBrowseResult is returned by MarketClient.Browse for GUI & CLI consumption.
@@ -191,7 +194,7 @@ type MarketClient struct {
 	memFetched bool
 }
 
-// DefaultMarketURLs resolves market index URL(s) from REIMS_GO_PLUGIN_MARKET_URL
+// DefaultMarketURLs resolves market index URL(s) from LEMON_UNR_PLUGIN_MARKET_URL
 // or falls back to DefaultMarketIndexURL + DefaultMarketMirrorURL. Returning nil
 // means offline mode.
 func DefaultMarketURLs() []string {
@@ -366,6 +369,9 @@ func (c *MarketClient) browseIndex(idx MarketIndex, source string, stale bool, f
 
 	kindCounts := map[string]int{}
 	for _, entry := range selected {
+		if !opts.IncludeHidden && hiddenMarketEntry(entry) {
+			continue
+		}
 		if q != "" && !marketEntryMatchesQuery(entry, q) {
 			continue
 		}
@@ -547,8 +553,8 @@ func CheckMarketCompatibility(entry MarketEntry, hostVersion string) (bool, stri
 	if entry.Engines.UIAPI != "" && !MatchesRange(UIAPIVersion, entry.Engines.UIAPI) {
 		return false, fmt.Sprintf("requires uiApi %s (host has %s)", entry.Engines.UIAPI, UIAPIVersion)
 	}
-	if hostVersion != "" && entry.Engines.ReimsGo != "" && !MatchesRange(hostVersion, entry.Engines.ReimsGo) {
-		return false, fmt.Sprintf("requires reims-go %s (host has %s)", entry.Engines.ReimsGo, hostVersion)
+	if reqHost := entry.Engines.HostRange(); hostVersion != "" && reqHost != "" && !MatchesRange(hostVersion, reqHost) {
+		return false, fmt.Sprintf("requires lemon-unr %s (host has %s)", reqHost, hostVersion)
 	}
 	return true, ""
 }
@@ -657,6 +663,18 @@ func (c *MarketClient) writeDiskCache(idx MarketIndex) error {
 		return err
 	}
 	return os.Rename(tmp, cachePath)
+}
+
+// hiddenMarketPluginIDs are not offered in the client marketplace; the remote
+// index may still publish them for other consumers.
+var hiddenMarketPluginIDs = map[string]struct{}{
+	"official.lang.zh-tw":  {},
+	"community.lang.ko-kr": {},
+}
+
+func hiddenMarketEntry(e MarketEntry) bool {
+	_, ok := hiddenMarketPluginIDs[e.ID]
+	return ok
 }
 
 func selectChannelEntries(entries []MarketEntry, includeAlpha bool) map[string]MarketEntry {

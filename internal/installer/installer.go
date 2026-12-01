@@ -32,8 +32,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/config"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 // Client runs reims-util (and reims-ctl, for deletes) from one runtime.
@@ -57,7 +57,7 @@ func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 	}
 }
 
-// Dir is reims-ctl's installers directory under reims-go's data root:
+// Dir is reims-ctl's installers directory under Lemon-UNR's data root:
 // XDG_DATA_HOME/reims-ctl/installers (paths.rs:68-81).
 func Dir(cfg *config.Config) string {
 	return filepath.Join(cfg.XDGDataDir(), "reims-ctl", "installers")

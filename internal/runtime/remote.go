@@ -28,9 +28,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/fetch"
-	"github.com/Nwflower/reims-go/internal/netproxy"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/fetch"
+	"github.com/lemon-casino/UNR/internal/netproxy"
 )
 
 const (
@@ -67,7 +67,7 @@ func NormalizeChannel(s string) string {
 // app releases and (until pruned) daily alpha runtimes.
 const maxReleasePages = 10
 
-// Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO overrides
+// Source is where runtime releases are listed. LEMON_UNR_RELEASES_REPO overrides
 // the repository (for forks and testing).
 type Source struct {
 	APIBase string
@@ -78,7 +78,7 @@ type Source struct {
 
 // DefaultSource returns the default GitHub runtime source.
 func DefaultSource() Source {
-	repo := os.Getenv("REIMS_GO_RELEASES_REPO")
+	repo := os.Getenv("LEMON_UNR_RELEASES_REPO")
 	if repo == "" {
 		repo = DefaultReleasesRepo
 	}

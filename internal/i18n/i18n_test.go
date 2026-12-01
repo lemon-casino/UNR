@@ -68,7 +68,7 @@ func TestDetectPrecedenceAutoAndDynamicPluginMatch(t *testing.T) {
 		SetPluginCatalogs(nil)
 	})
 
-	t.Setenv("REIMS_GO_LANG", "")
+	t.Setenv("LEMON_UNR_LANG", "")
 	t.Setenv("LC_ALL", "")
 	t.Setenv("LANG", "")
 
@@ -114,9 +114,9 @@ func TestDetectPrecedenceAutoAndDynamicPluginMatch(t *testing.T) {
 	if got := Detect(); got != EnUS {
 		t.Fatalf("LANG env override -> %s, want en-US", got)
 	}
-	t.Setenv("REIMS_GO_LANG", "zh-CN")
+	t.Setenv("LEMON_UNR_LANG", "zh-CN")
 	if got := Detect(); got != ZhCN {
-		t.Fatalf("REIMS_GO_LANG override -> %s, want zh-CN", got)
+		t.Fatalf("LEMON_UNR_LANG override -> %s, want zh-CN", got)
 	}
 }
 
@@ -219,10 +219,10 @@ func TestICUSinglePassPluralsAndPseudoLocale(t *testing.T) {
 	}
 
 	// Plural rules: English 1 vs 3, Russian 1/2/5, Arabic 0/2/5/15
-	if s := M(EnUS, "tray.running", Vars{"count": 1}); s != "Reims-Go — 1 VM running" {
+	if s := M(EnUS, "tray.running", Vars{"count": 1}); s != "Lemon-UNR — 1 VM running" {
 		t.Fatalf("en plural 1 = %q", s)
 	}
-	if s := M(EnUS, "tray.running", Vars{"count": 3}); s != "Reims-Go — 3 VMs running" {
+	if s := M(EnUS, "tray.running", Vars{"count": 3}); s != "Lemon-UNR — 3 VMs running" {
 		t.Fatalf("en plural 3 = %q", s)
 	}
 	ruTmpl := "{n, plural, one {# машина} few {# машины} many {# машин} other {# машин}}"
@@ -417,7 +417,7 @@ func TestPR10ReviewHardeningRegressions(t *testing.T) {
 	}
 
 	// 5. DetectOSLocaleTag maps C.UTF-8 to en-US (not zh-CN).
-	t.Setenv("REIMS_GO_LANG", "")
+	t.Setenv("LEMON_UNR_LANG", "")
 	t.Setenv("LC_ALL", "C.UTF-8")
 	if got := DetectOSLocaleTag(); got != EnUS {
 		t.Fatalf("DetectOSLocaleTag(C.UTF-8) = %q, want en-US", got)

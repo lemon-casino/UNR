@@ -14,7 +14,7 @@ var (
 
 const attachParentProcess = ^uintptr(0) // ATTACH_PARENT_PROCESS, (DWORD)-1
 
-// attachConsole gives command-line mode somewhere to write. reims-go.exe is
+// attachConsole gives command-line mode somewhere to write. lemon-unr.exe is
 // a GUI-subsystem program, so Windows starts it without a console. Handles
 // the caller passed in (a pipe, a file: how agents and scripts run it) are
 // kept; only missing ones are pointed at the console of the terminal that

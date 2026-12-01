@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lemon-casino/UNR/internal/host"
 )
 
 // SSHProbeResult reports live reachability of a VM's forwarded SSH port.
@@ -27,14 +29,14 @@ type SSHProbeResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-const sshUserFileName = ".reims-go-ssh-user"
+const sshUserFileName = ".lemon-unr-ssh-user"
 
 var safeSSHUserRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // sshHostAlias returns a stable ~/.ssh/config Host alias for a VM.
 func sshHostAlias(vmName string) string {
 	var b strings.Builder
-	b.WriteString("reims-")
+	b.WriteString("lemon-")
 	for _, r := range strings.ToLower(strings.TrimSpace(vmName)) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
 			b.WriteRune(r)
@@ -105,7 +107,7 @@ func (a *App) OpenSSHTerminal(name, user string) error {
 	var cmd *exec.Cmd
 	if wt, err := exec.LookPath("wt.exe"); err == nil {
 		cmd = exec.Command(wt, "new-tab", "--title", name, "ssh", "-p", portStr, target)
-	} else if ps, err := exec.LookPath("powershell.exe"); err == nil {
+	} else if ps := host.FindWindowsSystemBinary("powershell.exe", filepath.Join("System32", "WindowsPowerShell", "v1.0", "powershell.exe")); ps != "" {
 		cmd = exec.Command(ps, "-NoExit", "-Command", fmt.Sprintf("ssh -p %s %s", portStr, target))
 	} else {
 		return fmt.Errorf("neither Windows Terminal (wt.exe) nor powershell.exe was found")
@@ -178,8 +180,8 @@ func (a *App) OpenVSCodeSSH(name, user string) error {
 }
 
 func upsertSSHConfigBlock(cfgPath, vmName, alias string, port int, user string) error {
-	startMark := fmt.Sprintf("# >>> reims-go:%s >>>", vmName)
-	endMark := fmt.Sprintf("# <<< reims-go:%s <<<", vmName)
+	startMark := fmt.Sprintf("# >>> lemon-unr:%s >>>", vmName)
+	endMark := fmt.Sprintf("# <<< lemon-unr:%s <<<", vmName)
 
 	var block strings.Builder
 	block.WriteString(startMark)
@@ -279,7 +281,7 @@ func sanitizeSSHBanner(raw string) string {
 }
 
 // SyncManagedSSHConfigPort updates the Port line inside an already-existing
-// `# >>> reims-go:<vm> >>>` block in ~/.ssh/config when the VM's SSH port
+// `# >>> lemon-unr:<vm> >>>` block in ~/.ssh/config when the VM's SSH port
 // changes. It is a no-op if the user has not written a managed block yet.
 func (a *App) SyncManagedSSHConfigPort(name string, newPort int) bool {
 	if newPort <= 0 || newPort > 65535 {
@@ -307,8 +309,8 @@ func syncManagedSSHConfigPortFile(cfgPath, vmName string, newPort int) (bool, er
 		return false, err
 	}
 	content := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	startMark := fmt.Sprintf("# >>> reims-go:%s >>>", vmName)
-	endMark := fmt.Sprintf("# <<< reims-go:%s <<<", vmName)
+	startMark := fmt.Sprintf("# >>> lemon-unr:%s >>>", vmName)
+	endMark := fmt.Sprintf("# <<< lemon-unr:%s <<<", vmName)
 	si := strings.Index(content, startMark)
 	if si < 0 {
 		return false, nil

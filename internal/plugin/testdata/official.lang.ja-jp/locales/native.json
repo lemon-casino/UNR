@@ -1,7 +1,7 @@
 {
   "tray.menu.show": "メインウィンドウを開く(&S)",
-  "tray.menu.quit": "Reims-Go を終了(&Q)",
-  "tray.running": "{count, plural, other {Reims-Go — # 台の仮想マシンが実行中}}",
+  "tray.menu.quit": "Lemon-UNR を終了(&Q)",
+  "tray.running": "{count, plural, other {Lemon-UNR — # 台の仮想マシンが実行中}}",
   "guide.btn.fold": "折りたたむ",
   "guide.btn.back": "戻る",
   "guide.btn.return": "戻る",
@@ -25,5 +25,5 @@
   "guide.confirm_exit.title": "リカバリモードを終了して再起動しますか？",
   "guide.confirm_exit.body": "まだインストール中の場合は戻ってお待ちください。確認するとリカバリモードを終了し、ネットワークを有効化して「{name}」を再起動します。",
   "guide.confirm_exit.btn": "終了して仮想マシンを再起動",
-  "cli.usage.header": "reims-go - Windows 向けポータブル reims-vgpu ワークベンチ"
+  "cli.usage.header": "lemon-unr - Windows 向けポータブル reims-vgpu ワークベンチ"
 }

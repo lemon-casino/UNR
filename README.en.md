@@ -1,8 +1,8 @@
 <p align="center">
-  <a href="https://github.com/Nwflower/Reims-Go">
+  <a href="https://github.com/lemon-casino/UNR">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/banner-dark.svg" />
-      <img src="./.github/readme/banner-light.svg" width="440" alt="Reims-Go" />
+      <img src="./.github/readme/banner-light.svg" width="440" alt="Lemon-UNR" />
     </picture>
   </a>
 </p>
@@ -14,22 +14,13 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
   <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
-  <a href="https://github.com/Nwflower/Reims-Go/releases"><img src="https://img.shields.io/github/v/release/Nwflower/Reims-Go?label=release&color=3b8cff" alt="release" /></a>
-  <a href="https://github.com/Nwflower/Reims-Go/stargazers"><img src="https://img.shields.io/github/stars/Nwflower/Reims-Go?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
+  <a href="https://github.com/lemon-casino/UNR/releases"><img src="https://img.shields.io/github/v/release/lemon-casino/UNR?label=release&color=3b8cff" alt="release" /></a>
+  <a href="https://github.com/lemon-casino/UNR/stargazers"><img src="https://img.shields.io/github/stars/lemon-casino/UNR?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-ff7a9a" alt="license Apache-2.0" /></a>
-  <!-- Go daily list: uncomment after making it; replace %23N with the rank
-  <a href="https://github.com/trending/go?since=daily"><img src="https://img.shields.io/badge/Trending-%23N%20Go%20Repo%20of%20the%20Day-00ADD8?logo=go&logoColor=white" alt="GitHub Trending: Go Repo of the Day" /></a>
-  -->
 </p>
 
-<!-- Official Trendshift badge: uncomment once https://trendshift.io/api/badge/repositories/385884 loads
 <p align="center">
-  <a href="https://trendshift.io/repositories/385884?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-385884" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/385884" alt="Nwflower%2FReims-Go | Trendshift" width="250" height="55"/></a>
-</p>
--->
-
-<p align="center">
-  <a href="https://github.com/Nwflower/Reims-Go/releases"><strong>Download</strong></a> ·
+  <a href="https://github.com/lemon-casino/UNR/releases"><strong>Download</strong></a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="./docs/roadmap.md">Roadmap</a>
@@ -42,12 +33,12 @@
 <br />
 
 <p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="Reims-Go main window showing the VM page in light mode and the Engine page in dark mode" />
+  <img src="./.github/readme/hero.webp" width="100%" alt="Lemon-UNR main window showing the VM page in light mode and the Engine page in dark mode" />
 </p>
 
 <br />
 
-Reims-Go is a Windows desktop app for [reims-vgpu](https://github.com/steelbrain/reims-vgpu). Installing the runtime, downloading macOS, creating VMs and using them day to day all happen in one window.
+Lemon-UNR is a Windows desktop app for [reims-vgpu](https://github.com/steelbrain/reims-vgpu). Installing the runtime, downloading macOS, creating VMs and using them day to day all happen in one window.
 
 > Early development. Features and UI will keep changing.
 
@@ -115,7 +106,7 @@ For everything else, see the [changelog](./CHANGELOG.md).
 
 ### Install and set up
 
-Download `reims-go.exe` from [Releases](https://github.com/Nwflower/Reims-Go/releases) and double-click it.
+Download `lemon-unr.exe` from [Releases](https://github.com/lemon-casino/UNR/releases) and double-click it.
 
 1. **First launch**: pick a data folder, check your PC and install the runtime. If virtualization is off, turn it on in one click and restart Windows.
 2. **Create a VM**: click **+** in the sidebar, choose **Offline installer**, and set CPU, memory and disk size.
@@ -125,18 +116,18 @@ Download `reims-go.exe` from [Releases](https://github.com/Nwflower/Reims-Go/rel
 <details>
 <summary>Command line</summary>
 
-Run `reims-go.exe` with no arguments to open the window, or with a subcommand to run it in the terminal:
+Run `lemon-unr.exe` with no arguments to open the window, or with a subcommand to run it in the terminal:
 
 ```powershell
-reims-go doctor | Out-Host                    # Check your PC
-reims-go runtime fetch | Out-Host             # Install the runtime
-reims-go installer download tahoe | Out-Host  # Download an installer (resumable)
-reims-go vm create macos-tahoe | Out-Host     # Create a VM
-reims-go vm start macos-tahoe | Out-Host      # Start the VM
-reims-go vm stop macos-tahoe | Out-Host       # Shut down the VM
+lemon-unr doctor | Out-Host                    # Check your PC
+lemon-unr runtime fetch | Out-Host             # Install the runtime
+lemon-unr installer download tahoe | Out-Host  # Download an installer (resumable)
+lemon-unr vm create macos-tahoe | Out-Host     # Create a VM
+lemon-unr vm start macos-tahoe | Out-Host      # Start the VM
+lemon-unr vm stop macos-tahoe | Out-Host       # Shut down the VM
 ```
 
-In PowerShell or cmd, add `| Out-Host` so the terminal waits for the command to finish. `reims-go help` lists every subcommand.
+In PowerShell or cmd, add `| Out-Host` so the terminal waits for the command to finish. `lemon-unr help` lists every subcommand.
 
 </details>
 
@@ -146,19 +137,19 @@ In PowerShell or cmd, add `| Out-Host` so the terminal waits for the command to 
 Requires [Go](https://go.dev/dl/), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and [Wails](https://wails.io/docs/gettingstarted/installation):
 
 ```powershell
-git clone https://github.com/Nwflower/Reims-Go
-cd Reims-Go
+git clone https://github.com/lemon-casino/UNR
+cd UNR
 wails build
 ```
 
-The binary is written to `build\bin\reims-go.exe`.
+The binary is written to `build\bin\lemon-unr.exe`.
 
 </details>
 
 ## License & Notice
 
-- Reims-Go is licensed under [Apache-2.0](./LICENSE). Runtime components such as QEMU ship as separate programs; their licenses are in [`NOTICE.md`](./NOTICE.md), and every runtime release includes the matching source.
-- Reims-Go contains no Apple system files; installers are downloaded from Apple on your machine. **The macOS license only permits virtualization on Apple hardware**, so assess your own compliance on other hardware. This project is not affiliated with Apple Inc.; macOS is a registered trademark of Apple Inc.
+- Lemon-UNR is licensed under [Apache-2.0](./LICENSE). Runtime components such as QEMU ship as separate programs; their licenses are in [`NOTICE.md`](./NOTICE.md), and every runtime release includes the matching source.
+- Lemon-UNR contains no Apple system files; installers are downloaded from Apple on your machine. **The macOS license only permits virtualization on Apple hardware**, so assess your own compliance on other hardware. This project is not affiliated with Apple Inc.; macOS is a registered trademark of Apple Inc.
 
 ## Links
 
@@ -168,10 +159,10 @@ The binary is written to `build\bin\reims-go.exe`.
 
 ## Star History
 
-<a href="https://www.star-history.com/#Nwflower/Reims-Go&Date">
+<a href="https://www.star-history.com/#lemon-casino/UNR&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Nwflower/Reims-Go&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Nwflower/Reims-Go&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Nwflower/Reims-Go&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=lemon-casino/UNR&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=lemon-casino/UNR&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=lemon-casino/UNR&type=Date" />
   </picture>
 </a>

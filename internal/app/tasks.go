@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/lemon-casino/UNR/internal/installer"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 

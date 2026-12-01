@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/installer"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
-	"github.com/Nwflower/reims-go/internal/version"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/installer"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -191,7 +191,7 @@ var appUpdateCache struct {
 	info    *version.UpdateInfo
 }
 
-// SetAppUpdateChannel picks "stable", "alpha", or "dev" for Reims-Go client
+// SetAppUpdateChannel picks "stable", "alpha", or "dev" for Lemon-UNR client
 // updates. Selecting "alpha" or "dev" also preserves old executables and
 // downloaded installers on startup so users can roll back safely.
 func (a *App) SetAppUpdateChannel(channel string) error {
@@ -218,7 +218,7 @@ func (a *App) SetAppUpdateChannel(channel string) error {
 	return nil
 }
 
-// CheckAppUpdate checks GitHub Releases for a newer Reims-Go version on the
+// CheckAppUpdate checks GitHub Releases for a newer Lemon-UNR version on the
 // configured app update channel. Results are cached for 10 minutes unless force is true.
 func (a *App) CheckAppUpdate(force bool) (version.UpdateInfo, error) {
 	a.mu.Lock()

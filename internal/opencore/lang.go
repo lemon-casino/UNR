@@ -7,13 +7,13 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 const (
 	// GuestLangSidecarFile stores the user's chosen OpenCore prev-lang:kbd value
 	// inside the VM directory so `update-opencore` rebuilds can replay it.
-	GuestLangSidecarFile = ".reims-go-guest-lang"
+	GuestLangSidecarFile = ".lemon-unr-guest-lang"
 )
 
 // Preset describes a selectable macOS boot/recovery language (`prev-lang:kbd`).

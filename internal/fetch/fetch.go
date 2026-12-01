@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// SumsAsset is the checksum file every Reims-Go release carries.
+// SumsAsset is the checksum file every Lemon-UNR release carries.
 const SumsAsset = "SHA256SUMS.txt"
 
 // Progress reports bytes downloaded so far and the total (0 when unknown).
@@ -32,7 +32,7 @@ func NewRequest(ctx context.Context, url string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "reims-go")
+	req.Header.Set("User-Agent", "lemon-unr")
 	if req.URL.Host == "api.github.com" {
 		if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
 			req.Header.Set("Authorization", "Bearer "+tok)

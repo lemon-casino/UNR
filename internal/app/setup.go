@@ -11,9 +11,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -32,17 +32,17 @@ type DataRootCheck struct {
 	FreeGB    float64 `json:"free_gb"`
 	System    bool    `json:"system"`
 	External  bool    `json:"external"`
-	HasConfig bool    `json:"has_config"` // an earlier reims-go data folder: its VMs are kept
+	HasConfig bool    `json:"has_config"` // an earlier lemon-unr data folder: its VMs are kept
 	Error     string  `json:"error,omitempty"`
 }
 
-// SuggestDataRoots offers <drive>\Data\reims-go on each fixed drive, the
+// SuggestDataRoots offers <drive>\Data\lemon-unr on each fixed drive, the
 // non-system drive with the most free space first.
 func (a *App) SuggestDataRoots() []DataRootChoice {
 	var out []DataRootChoice
 	for _, d := range host.ListDrives() {
 		out = append(out, DataRootChoice{
-			Path:     filepath.Join(d.Root, "Data", "reims-go"),
+			Path:     filepath.Join(d.Root, "Data", "lemon-unr"),
 			FreeGB:   d.FreeGB,
 			System:   d.System,
 			External: d.External,
@@ -71,7 +71,7 @@ func (a *App) SuggestDataRoots() []DataRootChoice {
 	return out
 }
 
-// CheckDataRoot reports free space and whether dir already holds reims-go data.
+// CheckDataRoot reports free space and whether dir already holds lemon-unr data.
 func (a *App) CheckDataRoot(dir string) DataRootCheck {
 	a.mu.Lock()
 	loc := a.cfg.Locale
@@ -90,14 +90,14 @@ func (a *App) CheckDataRoot(dir string) DataRootCheck {
 			c.External = d.External
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "reims-go.json")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, config.ConfigFileName)); err == nil {
 		c.HasConfig = true
 	}
 	return c
 }
 
 // CompleteSetup makes dir the data folder: creates its layout, keeps an
-// existing reims-go config there (its runtimes and VMs), records the choice for
+// existing lemon-unr config there (its runtimes and VMs), records the choice for
 // the next launch and leaves first-launch setup.
 func (a *App) CompleteSetup(dir string) error {
 	a.mu.Lock()
@@ -108,7 +108,7 @@ func (a *App) CompleteSetup(dir string) error {
 		return err
 	}
 
-	cfgPath := filepath.Join(dir, "reims-go.json")
+	cfgPath := filepath.Join(dir, config.ConfigFileName)
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", cfgPath, err)

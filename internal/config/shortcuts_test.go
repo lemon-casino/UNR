@@ -109,7 +109,7 @@ func TestNormalizeAndValidateShortcutRemap(t *testing.T) {
 
 func TestConfigShortcutRemapRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "reims-go.json")
+	path := filepath.Join(dir, ConfigFileName)
 	cfg := Default()
 	cfg.DataRoot = dir
 	sr := DefaultShortcutRemapConfig()

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 func TestPackDirectorySignAndInstallRoundTrip(t *testing.T) {
@@ -24,7 +24,7 @@ func TestPackDirectorySignAndInstallRoundTrip(t *testing.T) {
 		Version:     "1.0.0",
 		Name:        plugin.LocalizedText{ZhCN: "打包测试主题", EnUS: "Pack Test Theme"},
 		Description: plugin.LocalizedText{EnUS: "Clean theme for pack test"},
-		Publisher:   "reims-go",
+		Publisher:   "lemon-unr",
 		License:     "Apache-2.0",
 		Contributes: plugin.Contributes{
 			Themes: []plugin.ThemeContribution{{
@@ -57,7 +57,7 @@ func TestPackDirectorySignAndInstallRoundTrip(t *testing.T) {
 	// Verify round-trip install with keyring derived via EnvPluginExtraKeys.
 	extraJSON, _ := json.Marshal([]map[string]string{{
 		"key_id":     "org-official",
-		"publisher":  "reims-go",
+		"publisher":  "lemon-unr",
 		"trust":      "official",
 		"public_key": hex.EncodeToString(pub),
 	}})
@@ -65,7 +65,7 @@ func TestPackDirectorySignAndInstallRoundTrip(t *testing.T) {
 
 	keyring := plugin.DefaultKeyring()
 	if len(keyring) == 0 {
-		t.Fatal("expected DefaultKeyring to load REIMS_GO_PLUGIN_EXTRA_KEYS")
+		t.Fatal("expected DefaultKeyring to load LEMON_UNR_PLUGIN_EXTRA_KEYS")
 	}
 
 	layout := plugin.NewPluginsLayout(t.TempDir())

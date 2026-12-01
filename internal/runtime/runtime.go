@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/fetch"
-	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/fetch"
+	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/klauspost/compress/zstd"
 )
 

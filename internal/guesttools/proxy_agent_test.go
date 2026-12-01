@@ -25,26 +25,26 @@ previous_proxy_url="__unset__"
 # 1. Enable proxy sync
 sync_proxy_config '{"proxy_url":"http://10.0.2.2:19870"}'
 grep -F 'export http_proxy="http://10.0.2.2:19870"' "$APP_DIR/proxy.sh" >/dev/null
-grep -F '# >>> reims-go proxy >>>' "$HOME/.zshrc" >/dev/null
+grep -F '# >>> lemon-unr proxy >>>' "$HOME/.zshrc" >/dev/null
 grep -F 'export PATH="$HOME/bin:$PATH"' "$HOME/.zshrc" >/dev/null
 
 # 2. Idempotent repeat call does not duplicate block
 sync_proxy_config '{"proxy_url":"http://10.0.2.2:19870"}'
-count=$(grep -c '# >>> reims-go proxy >>>' "$HOME/.zshrc")
+count=$(grep -c '# >>> lemon-unr proxy >>>' "$HOME/.zshrc")
 [ "$count" = "1" ]
 
 # 3. Malicious / non-10.0.2.2 proxy_url is rejected and clears block
 sync_proxy_config '{"proxy_url":"http://evil.example:8080;touch pwned"}'
 [ ! -e "$APP_DIR/proxy.sh" ]
 [ ! -e pwned ]
-! grep -F '# >>> reims-go proxy >>>' "$HOME/.zshrc" >/dev/null
+! grep -F '# >>> lemon-unr proxy >>>' "$HOME/.zshrc" >/dev/null
 
 # 4. Re-enable then clean clear
 sync_proxy_config '{"proxy_url":"http://10.0.2.2:19871"}'
 grep -F '19871' "$APP_DIR/proxy.sh" >/dev/null
 sync_proxy_config '{"proxy_url":""}'
 [ ! -e "$APP_DIR/proxy.sh" ]
-! grep -F '# >>> reims-go proxy >>>' "$HOME/.zshrc" >/dev/null
+! grep -F '# >>> lemon-unr proxy >>>' "$HOME/.zshrc" >/dev/null
 grep -F 'export PATH="$HOME/bin:$PATH"' "$HOME/.zshrc" >/dev/null
 `
 	cmd := exec.Command(sh, "-s")

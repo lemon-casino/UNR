@@ -19,7 +19,7 @@ func Launch(exe string, args []string) error {
 		return err
 	}
 	if cmd.Process == nil {
-		return errors.New("new Reims-Go did not start")
+		return errors.New("new Lemon-UNR did not start")
 	}
 	return cmd.Process.Release()
 }

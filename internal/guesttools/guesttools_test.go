@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/lemon-casino/UNR/internal/installer"
 )
 
 type memClipboard struct {

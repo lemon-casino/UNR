@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 var reRuntimeKind = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)

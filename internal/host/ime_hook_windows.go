@@ -69,7 +69,7 @@ func getIMEHookCallback() uintptr {
 }
 
 // imeLowLevelKeyboardProc intercepts ONLY VK_PACKET (SendInput KEYEVENTF_UNICODE)
-// events targeted at a running Reims-Go QEMU VM window. Physical keyboard events
+// events targeted at a running Lemon-UNR QEMU VM window. Physical keyboard events
 // return immediately via CallNextHookEx with zero latency or interference.
 //
 // lParam is declared as the KBDLLHOOKSTRUCT pointer Windows passes, so no

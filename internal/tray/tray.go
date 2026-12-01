@@ -6,7 +6,7 @@ import (
 	"image/draw"
 	"image/png"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 // VMItem is a lightweight summary shown inside the system tray menu.

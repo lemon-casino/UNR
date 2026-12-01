@@ -9,6 +9,14 @@ import (
 	"runtime"
 )
 
+// FindWindowsSystemBinary is a no-op stub on non-Windows hosts.
+func FindWindowsSystemBinary(name string, _ ...string) string {
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	return ""
+}
+
 // OpenFolder shows dir in the platform file manager (dev/preview hosts only).
 func OpenFolder(dir string) error {
 	info, err := os.Stat(dir)

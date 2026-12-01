@@ -8,10 +8,10 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 // runtime available [--alpha]: published runtimes.

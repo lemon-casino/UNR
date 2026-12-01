@@ -40,7 +40,7 @@ type copyDataStruct struct {
 	lpData uintptr
 }
 
-// findWindow returns the running Reims-Go window's message window, or 0.
+// findWindow returns the running Lemon-UNR window's message window, or 0.
 func findWindow() uintptr {
 	id := "wails-app-" + InstanceID
 	class, err := syscall.UTF16PtrFromString(id + "-sic")
@@ -56,7 +56,7 @@ func findWindow() uintptr {
 }
 
 // sendToWindow delivers args to the running window as if a second
-// `reims-go.exe <args>` had been launched.
+// `lemon-unr.exe <args>` had been launched.
 func sendToWindow(hwnd uintptr, args []string) error {
 	wd, _ := os.Getwd()
 	payload, err := json.Marshal(options.SecondInstanceData{Args: args, WorkingDirectory: wd})
@@ -79,7 +79,7 @@ func sendToWindow(hwnd uintptr, args []string) error {
 
 // spawnWindow launches this executable as the desktop window, detached from
 // the caller's console and Ctrl+C, with no handles of the caller's: a pipe an
-// agent reads from must close when this command exits, not when Reims-Go does.
+// agent reads from must close when this command exits, not when Lemon-UNR does.
 func spawnWindow(args []string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -91,7 +91,7 @@ func spawnWindow(args []string) error {
 		return err
 	}
 	if cmd.Process == nil {
-		return errors.New("reims-go window did not start")
+		return errors.New("lemon-unr window did not start")
 	}
 	return cmd.Process.Release()
 }

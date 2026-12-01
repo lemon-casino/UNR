@@ -13,7 +13,7 @@ import (
 // EnvPluginExtraKeys optionally points to a JSON file or inline JSON array of
 // extra ed25519 public signing keys (useful for local/enterprise verification
 // and integration tests without recompiling the binary).
-const EnvPluginExtraKeys = "REIMS_GO_PLUGIN_EXTRA_KEYS"
+const EnvPluginExtraKeys = "LEMON_UNR_PLUGIN_EXTRA_KEYS"
 
 type rawSigningKey struct {
 	KeyID     string     `json:"key_id"`
@@ -28,7 +28,7 @@ type rawSigningKey struct {
 var builtinTrustedKeys = []rawSigningKey{}
 
 // DefaultKeyring returns the trusted ed25519 signing keyring built into the
-// host binary plus any optional extra keys configured via REIMS_GO_PLUGIN_EXTRA_KEYS.
+// host binary plus any optional extra keys configured via LEMON_UNR_PLUGIN_EXTRA_KEYS.
 func DefaultKeyring() []SigningKey {
 	var out []SigningKey
 	for _, rk := range builtinTrustedKeys {

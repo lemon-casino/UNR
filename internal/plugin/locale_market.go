@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 // MarketEntryLocales returns the canonical UI language tags a locale pack
@@ -65,7 +65,7 @@ func (c *MarketClient) SuggestLocalePack(ctx context.Context, installed []Plugin
 	if !ok {
 		return nil
 	}
-	res := c.Browse(ctx, installed, MarketBrowseOptions{Kind: "locale"})
+	res := c.Browse(ctx, installed, MarketBrowseOptions{Kind: "locale", IncludeHidden: true})
 	var best *MarketCatalogItem
 	bestScore := 0
 	// Items arrive most-trusted first, so a tie keeps the earlier one.

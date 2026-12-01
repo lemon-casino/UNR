@@ -9,10 +9,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/lemon-casino/UNR/internal/installer"
 )
 
-const vmNoteFileName = ".reims-go-note"
+const vmNoteFileName = ".lemon-unr-note"
 
 // VMStorageItem is one VM's disk footprint under DataRoot.
 type VMStorageItem struct {
@@ -21,7 +21,7 @@ type VMStorageItem struct {
 }
 
 // StorageBreakdown summarizes how DataRoot space is distributed across VM files,
-// cached macOS installers, and all other Reims-Go data.
+// cached macOS installers, and all other Lemon-UNR data.
 type StorageBreakdown struct {
 	VMsBytes        int64           `json:"vms_bytes"`
 	InstallersBytes int64           `json:"installers_bytes"`
@@ -115,7 +115,7 @@ func computeStorageBreakdown(dataRoot, vmsDir, installersDir, imagesDir string) 
 	})
 	out.InstallersBytes = dirSizeBytes(installersDir)
 	// Keep the existing JSON field for frontend compatibility, but attribute all
-	// remaining DataRoot usage (runtimes, config, cache, releases, etc.) to Reims-Go.
+	// remaining DataRoot usage (runtimes, config, cache, releases, etc.) to Lemon-UNR.
 	out.RuntimesBytes = dirSizeBytes(dataRoot) - out.VMsBytes - out.InstallersBytes
 	if out.RuntimesBytes < 0 {
 		out.RuntimesBytes = 0

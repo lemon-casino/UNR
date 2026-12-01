@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 func cmdInstaller(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: reims-go installer <list|download|cached|delete>")
+		return errors.New("usage: lemon-unr installer <list|download|cached|delete>")
 	}
 	active, err := rt.ResolveActive(cfg)
 	if err != nil {
@@ -43,7 +43,7 @@ func cmdInstaller(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 	case "download":
 		if len(args) < 2 {
-			return errors.New("usage: reims-go installer download <version|build|name|latest>")
+			return errors.New("usage: lemon-unr installer download <version|build|name|latest>")
 		}
 		bar := newProgressLine()
 		res, err := c.DownloadOffline(ctx, args[1], bar.update)
@@ -81,7 +81,7 @@ func cmdInstaller(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 	case "delete":
 		if len(args) < 2 {
-			return errors.New("usage: reims-go installer delete <name>")
+			return errors.New("usage: lemon-unr installer delete <name>")
 		}
 		return c.DeleteCached(ctx, args[1], os.Stdout)
 

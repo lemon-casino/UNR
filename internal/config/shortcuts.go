@@ -20,7 +20,7 @@ type ShortcutBinding struct {
 }
 
 // ShortcutRemapConfig stores the global Windows-to-macOS shortcut translation
-// settings in reims-go.json.
+// settings in lemon-unr.json.
 type ShortcutRemapConfig struct {
 	Enabled  bool              `json:"enabled"`
 	Bindings []ShortcutBinding `json:"bindings,omitempty"`

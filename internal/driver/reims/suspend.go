@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 const (

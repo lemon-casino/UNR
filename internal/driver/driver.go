@@ -13,14 +13,14 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 const (
 	// BuiltinReimsMacOSDriverID is the default driver for all unmarked/existing VMs.
 	BuiltinReimsMacOSDriverID = "builtin.driver.reims-macos"
 	// OwnerMarkerFile persists the owning driver ID inside a VM directory.
-	OwnerMarkerFile = ".reims-go-driver"
+	OwnerMarkerFile = ".lemon-unr-driver"
 )
 
 // Standard VM capability bits (§5.3). UI and CLI gate actions by these bits.
@@ -131,7 +131,7 @@ func CanonicalDriverID(id string) string {
 	return id
 }
 
-// ReadOwnerDriver returns the owning driver ID recorded in `<vmDir>/.reims-go-driver`.
+// ReadOwnerDriver returns the owning driver ID recorded in `<vmDir>/.lemon-unr-driver`.
 // Unmarked legacy VMs automatically belong to builtin.driver.reims-macos (§5.3).
 func ReadOwnerDriver(vmDir string) string {
 	if strings.TrimSpace(vmDir) == "" {
@@ -148,7 +148,7 @@ func ReadOwnerDriver(vmDir string) string {
 	return CanonicalDriverID(id)
 }
 
-// WriteOwnerDriver records driverID in `<vmDir>/.reims-go-driver`.
+// WriteOwnerDriver records driverID in `<vmDir>/.lemon-unr-driver`.
 func WriteOwnerDriver(vmDir, driverID string) error {
 	if strings.TrimSpace(vmDir) == "" || strings.TrimSpace(driverID) == "" {
 		return nil

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 const sampleConfigPlist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -375,9 +375,9 @@ func TestPatchRawAndQcow2Images(t *testing.T) {
 }
 
 func TestPatchRealOpenCoreCopy(t *testing.T) {
-	src := os.Getenv("REIMS_GO_TEST_OPENCORE")
+	src := os.Getenv("LEMON_UNR_TEST_OPENCORE")
 	if src == "" {
-		t.Skip("set REIMS_GO_TEST_OPENCORE to test against a temporary copy of a real opencore.qcow2")
+		t.Skip("set LEMON_UNR_TEST_OPENCORE to test against a temporary copy of a real opencore.qcow2")
 	}
 	raw, err := os.ReadFile(src)
 	if err != nil {
@@ -394,7 +394,7 @@ func TestPatchRealOpenCoreCopy(t *testing.T) {
 	t.Logf("original prev-lang:kbd = %q", origLang)
 
 	for _, target := range []string{"zh-Hans:0", "zh-Hans:252", "en-US:0"} {
-		changed, err := PatchImagePrevLang(context.Background(), cp, target, os.Getenv("REIMS_GO_TEST_QEMU_IMG"), nil)
+		changed, err := PatchImagePrevLang(context.Background(), cp, target, os.Getenv("LEMON_UNR_TEST_QEMU_IMG"), nil)
 		if err != nil {
 			t.Fatalf("PatchImagePrevLang(%s): %v", target, err)
 		}

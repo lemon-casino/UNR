@@ -52,7 +52,7 @@ func TestExpectedSum(t *testing.T) {
 }
 
 func TestResumeContinuesPartialAndVerifies(t *testing.T) {
-	body := []byte(strings.Repeat("reims-go update payload ", 4096))
+	body := []byte(strings.Repeat("lemon-unr update payload ", 4096))
 	srv := rangeServer(t, "app.exe", body, "")
 	dir := t.TempDir()
 	final := filepath.Join(dir, "app.exe")

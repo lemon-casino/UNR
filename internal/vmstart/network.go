@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/qmp"
 )
 
 const (
-	PortForwardFileName = ".reims-go-portfwd.json"
-	ProxyShareFileName  = ".reims-go-proxy.json"
+	PortForwardFileName = ".lemon-unr-portfwd.json"
+	ProxyShareFileName  = ".lemon-unr-proxy.json"
 	DefaultSSHPort      = 2222
 	MaxPortForwardRules = 32
 	guestToolsPortMin   = 19847
@@ -338,7 +338,7 @@ func ProbeHostPortAvailable(proto, bindAddr string, port int) bool {
 	return true
 }
 
-// IsReservedLocalPort reports whether port falls in Reims-Go's own loopback
+// IsReservedLocalPort reports whether port falls in Lemon-UNR's own loopback
 // bridge ranges (Guest Tools or Proxy Relay) or explicit reservedPorts map.
 func IsReservedLocalPort(port int, reservedPorts map[int]string) (string, bool) {
 	if label, ok := reservedPorts[port]; ok {
@@ -354,7 +354,7 @@ func IsReservedLocalPort(port int, reservedPorts map[int]string) (string, bool) 
 }
 
 // SuggestFreeSSHPort picks an unused host TCP port starting at startPort
-// (default 2222), skipping usedTCP, Reims-Go reserved service ranges, and
+// (default 2222), skipping usedTCP, Lemon-UNR reserved service ranges, and
 // optionally probing live host TCP bind availability on 127.0.0.1.
 func SuggestFreeSSHPort(usedTCP map[int]bool, startPort int, probeHost bool) int {
 	if startPort < 1024 || startPort > 65000 {
@@ -377,7 +377,7 @@ func SuggestFreeSSHPort(usedTCP map[int]bool, startPort int, probeHost bool) int
 
 // CheckPortConflict checks whether (proto, bindAddr, hostPort) collides with
 // this VM's SSH port, another rule on this VM, another VM's SSH/port-forward
-// config, Reims-Go's reserved loopback ports, or a live host process.
+// config, Lemon-UNR's reserved loopback ports, or a live host process.
 // Set activeSelf=true when the current VM itself is already forwarding this exact port.
 func CheckPortConflict(
 	proto, bindAddr string,

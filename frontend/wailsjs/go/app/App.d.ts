@@ -26,8 +26,6 @@ export function AttachInstaller(arg1:string,arg2:string):Promise<string>;
 
 export function BrowsePluginMarket(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<plugin.MarketBrowseResult>;
 
-export function CanOpenQQGroup():Promise<boolean>;
-
 export function CancelTask(arg1:string):Promise<void>;
 
 export function CheckAppUpdate(arg1:boolean):Promise<version.UpdateInfo>;
@@ -134,7 +132,11 @@ export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
 
+export function ImportVMFolder(arg1:string,arg2:string):Promise<string>;
+
 export function InspectPluginArchive(arg1:string):Promise<plugin.ScanReport>;
+
+export function InspectVMFolder(arg1:string):Promise<reims.VMFolderInfo>;
 
 export function InstallAppUpdate():Promise<void>;
 
@@ -165,8 +167,6 @@ export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
 export function ListSnapshots(arg1:string):Promise<Array<reims.DiskSnapshot>>;
 
 export function OpenProcessorScheduling():Promise<void>;
-
-export function OpenQQGroup():Promise<void>;
 
 export function OpenSSHTerminal(arg1:string,arg2:string):Promise<void>;
 

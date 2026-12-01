@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 

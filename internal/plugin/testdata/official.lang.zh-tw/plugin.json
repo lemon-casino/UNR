@@ -9,11 +9,11 @@
     "zh-HK": "繁體中文語言套件"
   },
   "description": {
-    "zh-CN": "为 Reims-Go 提供繁体中文界面、Win32 安装引导、系统托盘与命令行本地化",
+    "zh-CN": "为 Lemon-UNR 提供繁体中文界面、Win32 安装引导、系统托盘与命令行本地化",
     "en-US": "Provides Traditional Chinese UI, Win32 install guide, system tray, and CLI localization",
-    "zh-TW": "為 Reims-Go 提供繁體中文介面、Win32 安裝引導、系統匣與命令列本地化"
+    "zh-TW": "為 Lemon-UNR 提供繁體中文介面、Win32 安裝引導、系統匣與命令列本地化"
   },
-  "publisher": "Reims-Go",
+  "publisher": "Lemon-UNR",
   "license": "Apache-2.0",
   "engines": {
     "pluginApi": "^1.0.0"
@@ -33,7 +33,7 @@
         "pluginOverrides": {
           "builtin.core": {
             "manifest": {
-              "name": "Reims-Go 核心",
+              "name": "Lemon-UNR 核心",
               "description": "macOS 虛擬機驅動程式、預設主題、啟動準備與宿主机相容性補償",
               "fields": {
                 "setting.whpx_fallback.title": "自動降級 WHPX 巢狀虛擬化",

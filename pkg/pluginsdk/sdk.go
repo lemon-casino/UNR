@@ -1,5 +1,5 @@
 // Package pluginsdk provides a lightweight, zero-dependency Go SDK for writing
-// external L3 Sidecar plugins (and guest VM drivers such as Linux) for Reims-Go.
+// external L3 Sidecar plugins (and guest VM drivers such as Linux) for Lemon-UNR.
 // Communication uses Content-Length framed JSON-RPC 2.0 over stdin/stdout while
 // diagnostics/logs write to stderr (docs/plugin-architecture.md §8, §12 Phase 3).
 package pluginsdk
@@ -21,7 +21,7 @@ import (
 // PluginAPIVersion is the protocol version spoken by this SDK.
 const PluginAPIVersion = "1.0.0"
 
-// Handler handles one inbound JSON-RPC method from the Reims-Go host.
+// Handler handles one inbound JSON-RPC method from the Lemon-UNR host.
 type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 
 // InitInfo contains initialization data received from the host during handshake.
@@ -35,7 +35,7 @@ type InitInfo struct {
 }
 
 // LocaleChangedEvent is delivered via the `plugin/localeChanged` notification
-// whenever the user changes the Reims-Go interface language at runtime.
+// whenever the user changes the Lemon-UNR interface language at runtime.
 type LocaleChangedEvent struct {
 	Locale        string            `json:"locale"`
 	FallbackChain []string          `json:"fallbackChain,omitempty"`
@@ -57,7 +57,7 @@ type envelope struct {
 }
 
 // Server runs inside a Sidecar executable, serving host requests over stdin/stdout
-// and issuing reverse Host API calls back to Reims-Go.
+// and issuing reverse Host API calls back to Lemon-UNR.
 type Server struct {
 	in  *bufio.Reader
 	out io.Writer
@@ -168,7 +168,7 @@ func (s *Server) FallbackChain() []string {
 }
 
 // T formats a plugin-private localization key using the merged L10nBundle pushed
-// by Reims-Go (combining the plugin's own `<l10n>/<tag>.json` with any active
+// by Lemon-UNR (combining the plugin's own `<l10n>/<tag>.json` with any active
 // Language Pack `pluginOverrides`), substituting `{var}` placeholders from vars.
 func (s *Server) T(key string, vars map[string]any) string {
 	s.mu.Lock()
@@ -279,7 +279,7 @@ func (s *Server) Handle(method string, h Handler) {
 	s.mu.Unlock()
 }
 
-// CallHost invokes a reverse Host API method on Reims-Go (e.g. "host/notify",
+// CallHost invokes a reverse Host API method on Lemon-UNR (e.g. "host/notify",
 // "host/vm.spawn", "host/vm.stop", "host/audit").
 func (s *Server) CallHost(ctx context.Context, method string, params any, out any) error {
 	idStr := strconv.FormatUint(s.nextID.Add(1), 10)
@@ -323,7 +323,7 @@ func (s *Server) CallHost(ctx context.Context, method string, params any, out an
 	}
 }
 
-// SpawnVMProcess requests Reims-Go to spawn a VM process outside the Sidecar's Job Object.
+// SpawnVMProcess requests Lemon-UNR to spawn a VM process outside the Sidecar's Job Object.
 func (s *Server) SpawnVMProcess(ctx context.Context, vmName, exePath string, args []string, workDir string, env []string) (int, error) {
 	var resp struct {
 		PID int `json:"pid"`
@@ -338,7 +338,7 @@ func (s *Server) SpawnVMProcess(ctx context.Context, vmName, exePath string, arg
 	return resp.PID, err
 }
 
-// StopVMProcess requests Reims-Go to terminate a host-managed VM process.
+// StopVMProcess requests Lemon-UNR to terminate a host-managed VM process.
 func (s *Server) StopVMProcess(ctx context.Context, pid int) error {
 	return s.CallHost(ctx, "host/vm.stop", map[string]any{"pid": pid}, nil)
 }

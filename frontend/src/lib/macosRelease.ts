@@ -1,5 +1,5 @@
 // Which macOS major version a VM runs, for its icon. The release comes from
-// GetVMMacOS (.reims-go-macos, written at creation: "26.7.3" or "tahoe");
+// GetVMMacOS (.lemon-unr-macos, written at creation: "26.7.3" or "tahoe");
 // VMs without one are guessed from their name or display name.
 
 const CODENAMES: [string, number][] = [

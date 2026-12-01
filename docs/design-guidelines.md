@@ -1,12 +1,12 @@
 # 产品与界面设计规范（Design Guidelines）
 
-> 本文定义 Reims-Go 桌面外壳的交互原语、配置模型、视觉规则与文案约束。设计令牌的具体数值以 [`frontend/src/styles/tokens.css`](../frontend/src/styles/tokens.css) 为准，本文只记录长期生效的设计原则。
+> 本文定义 Lemon-UNR 桌面外壳的交互原语、配置模型、视觉规则与文案约束。设计令牌的具体数值以 [`frontend/src/styles/tokens.css`](../frontend/src/styles/tokens.css) 为准，本文只记录长期生效的设计原则。
 
 ---
 
 ## 1. 设计定位
 
-Reims-Go 的桌面外壳遵循「**macOS 的结构与词表，Windows 的平台工艺**」：
+Lemon-UNR 的桌面外壳遵循「**macOS 的结构与词表，Windows 的平台工艺**」：
 
 - **结构与概念对齐 macOS**：配置分类与命名参考 Apple [Virtualization.framework](https://developer.apple.com/documentation/virtualization) 的 `VZVirtualMachineConfiguration`（平台、引导、CPU、内存、存储、网络、图形与显示器、音频、键盘与指针、串口）；交互结构参考 macOS 人机界面规范（侧栏选实例、右侧看详情、分步新建向导、分页式设置面板）。
 - **渲染与系统行为对齐 Windows**：适配 Windows DirectWrite 字体渲染与多档 DPI 缩放（100% / 125% / 150%），窗口控件位于右上角，支持浅色、深色与跟随系统外观。
@@ -33,7 +33,7 @@ Reims-Go 的桌面外壳遵循「**macOS 的结构与词表，Windows 的平台�
 | **平台** | Mac 机型、序列号、MLB、UUID、ROM | 只读 | 界面仅展示是否已配置，不展示原始敏感值；日志与排障包一律脱敏 |
 | **引导** | 系统语言（`prev-lang:kbd`）、重建 OpenCore、恢复模式切换 | 停机时 / 下次启动 | 预设语言会在重建 OpenCore 与启动前自动重放 |
 | **系统来源** | Apple 离线安装包、本地安装器、导入 VMDK / RAW | 仅创建时 | 安装完成后引导弹出安装盘（`eject`）并恢复网络 |
-| **CPU** | 核心数、CPU 亲和性策略（自动/全部/性能核/避开低功耗核/自定义） | 核心数下次启动；亲和性立即生效 | 亲和性由 Reims-Go 在宿主机侧实时绑定 |
+| **CPU** | 核心数、CPU 亲和性策略（自动/全部/性能核/避开低功耗核/自定义） | 核心数下次启动；亲和性立即生效 | 亲和性由 Lemon-UNR 在宿主机侧实时绑定 |
 | **内存** | 客体内存大小 | 下次启动 | 按宿主机可用提交内存推荐安全档位，启动前拦截超额配置 |
 | **存储** | 磁盘控制器（NVMe / VirtIO / SATA）、停机扩容、空间回收、恢复点 | 停机时 / 下次启动 | 切换控制器前须先弹出安装盘；扩容与空间回收仅在停机状态执行 |
 | **网络** | 网络开关、SSH 端口转发、MAC 地址 | 下次启动 | MAC 属于敏感字段，默认隐藏 |
@@ -41,14 +41,14 @@ Reims-Go 的桌面外壳遵循「**macOS 的结构与词表，Windows 的平台�
 | **音频** | 音频开关、音频后端 | 下次启动 | 展示宿主播放/录音设备可用状态 |
 | **键盘与指针** | 点击窗口捕获键鼠 | 下次启动 | 按实际图形后端展示准确的快捷键提示 |
 | **串口与日志** | 日志开关与级别 | 下次启动 | 原始输出与串口日志统一收在底部日志抽屉 |
-| **高级** | 关机等待时间、额外 QEMU 参数、环境变量 | 下次启动 | Reims-Go 内部注入参数与用户自定义 `--extra-args` 隔离合并，互不覆盖 |
+| **高级** | 关机等待时间、额外 QEMU 参数、环境变量 | 下次启动 | Lemon-UNR 内部注入参数与用户自定义 `--extra-args` 隔离合并，互不覆盖 |
 | **宿客协作** | Guest Tools 剪贴板、共享文件夹、Windows 盘符只读共享、防休眠 | 立即生效 | 仅本机回环鉴权；盘符共享默认全部关闭，系统盘展示隐私提示 |
 
 ---
 
 ## 4. 虚拟机状态模型
 
-在上游 `reims-ctl list --json` 的三种基础状态（`stopped`、`running`、`broken`）之上，补充 Reims-Go 发起操作时的过渡态：
+在上游 `reims-ctl list --json` 的三种基础状态（`stopped`、`running`、`broken`）之上，补充 Lemon-UNR 发起操作时的过渡态：
 
 | 显示状态 | 触发来源 | 页头主操作（每视图至多 1 个） | 允许的次要操作 |
 | :--- | :--- | :--- | :--- |

@@ -65,7 +65,7 @@ const LogRow = React.memo(({ line }: { line: LogLine }) => (
 ))
 LogRow.displayName = 'LogRow'
 
-const LOG_HEIGHT_KEY = 'reims-go-log-height'
+const LOG_HEIGHT_KEY = 'lemon-unr-log-height'
 const DEFAULT_LOG_HEIGHT = 240
 const MIN_LOG_HEIGHT = 120
 const MAX_LOG_HEIGHT = 520
@@ -120,7 +120,7 @@ export const LogPanel: React.FC<Props> = ({
   const usedMemGB = host && host.total_ram_gb > 0 ? Math.max(0, host.total_ram_gb - host.avail_ram_gb) : 0
   const memTone = memPct >= 90 ? ' high' : memPct >= 80 ? ' warn' : ''
   const lowDisk = !!host && host.free_disk_gb > 0 && host.free_disk_gb < 30
-  // "D:\Data\reims-go" → "D:": the drive VM disks and snapshots grow on.
+  // "D:\Data\lemon-unr" → "D:": the drive VM disks and snapshots grow on.
   const dataDrive = /^([A-Za-z]:)/.exec(host?.data_root ?? '')?.[1]?.toUpperCase() ?? ''
 
   const [height, setHeight] = useState<number>(() => {

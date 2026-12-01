@@ -1,4 +1,4 @@
-module github.com/Nwflower/reims-go
+module github.com/lemon-casino/UNR
 
 go 1.26.0
 

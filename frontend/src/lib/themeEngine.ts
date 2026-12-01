@@ -9,8 +9,8 @@
 import { UI_CONTRACT_TOKENS } from '../styles/ui-contract'
 import type { ActiveThemePayload, ThemeDecoration, ThemeDecorationState, TokenDeriveRule } from '../types'
 
-const LEGACY_CACHE_KEY = 'reims-go-theme-tokens-v1'
-const THEME_CACHE_KEY = 'reims-go-theme-tokens-v2'
+const LEGACY_CACHE_KEY = 'lemon-unr-theme-tokens-v1'
+const THEME_CACHE_KEY = 'lemon-unr-theme-tokens-v2'
 const PREPAINT_EL_ID = 'rg-theme-prepaint'
 const STYLE_EL_ID = 'rg-active-theme-style'
 const FONT_EL_ID = 'rg-active-theme-fonts'
@@ -160,7 +160,7 @@ export function isBalancedThemeCSS(css: string): boolean {
 
 function resolveInitialAppearance(): 'light' | 'dark' {
   try {
-    const saved = localStorage.getItem('reims-go-theme')
+    const saved = localStorage.getItem('lemon-unr-theme')
     if (saved === 'dark' || saved === 'light') return saved
   } catch {
     // ignore storage errors

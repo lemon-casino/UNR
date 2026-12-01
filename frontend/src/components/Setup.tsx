@@ -144,7 +144,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
               className="input mono"
               aria-label={tr('setupOther')}
               value={custom}
-              placeholder="D:\VMs\reims-go"
+              placeholder="D:\VMs\lemon-unr"
               spellCheck={false}
               autoComplete="off"
               autoFocus

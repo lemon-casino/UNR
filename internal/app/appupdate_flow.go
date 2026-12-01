@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/cli"
-	"github.com/Nwflower/reims-go/internal/fetch"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/netproxy"
-	"github.com/Nwflower/reims-go/internal/selfupdate"
-	"github.com/Nwflower/reims-go/internal/version"
+	"github.com/lemon-casino/UNR/internal/cli"
+	"github.com/lemon-casino/UNR/internal/fetch"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
+	"github.com/lemon-casino/UNR/internal/netproxy"
+	"github.com/lemon-casino/UNR/internal/selfupdate"
+	"github.com/lemon-casino/UNR/internal/version"
 )
 
 // appUpdateTaskKind is the task kind the frontend watches for update progress.
@@ -186,7 +186,7 @@ func (a *App) InstallAppUpdate() error {
 	a.uiHealth.mu.Unlock()
 	args := cli.WindowArgs{Background: hidden, WaitPID: uint32(os.Getpid())}.Args()
 	if err := selfupdate.Launch(target, args); err != nil {
-		a.emitLog("app", "Could not start the updated Reims-Go: "+err.Error())
+		a.emitLog("app", "Could not start the updated Lemon-UNR: "+err.Error())
 		return a.updateErr("err.update_relaunch")
 	}
 	// Return to the frontend first, then quit for real (not to the tray).
@@ -232,8 +232,8 @@ func (a *App) finishAppUpdateWithExe(exe string) {
 		_ = os.RemoveAll(appUpdateDir(dataRoot))
 	}
 	if keepOld {
-		a.emitLog("app", fmt.Sprintf("Reims-Go updated to %s (%s channel; previous executable and downloaded installers preserved)", version.Version, channel))
+		a.emitLog("app", fmt.Sprintf("Lemon-UNR updated to %s (%s channel; previous executable and downloaded installers preserved)", version.Version, channel))
 	} else {
-		a.emitLog("app", "Reims-Go updated to "+version.Version)
+		a.emitLog("app", "Lemon-UNR updated to "+version.Version)
 	}
 }

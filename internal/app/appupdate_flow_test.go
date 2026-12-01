@@ -12,22 +12,22 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/cli"
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/version"
+	"github.com/lemon-casino/UNR/internal/cli"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/version"
 )
 
 func TestDownloadAppUpdateVerifiesAgainstSums(t *testing.T) {
-	body := []byte("reims-go v9.9.9 build")
+	body := []byte("lemon-unr v9.9.9 build")
 	h := sha256.Sum256(body)
 	good := hex.EncodeToString(h[:])
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/SHA256SUMS.txt":
-			fmt.Fprintf(w, "%s  reims-go-v9.9.9-windows-amd64.exe\n", good)
+			fmt.Fprintf(w, "%s  lemon-unr-v9.9.9-windows-amd64.exe\n", good)
 		case "/bad/SHA256SUMS.txt":
-			fmt.Fprintf(w, "%s  reims-go-v9.9.9-windows-amd64.exe\n", strings.Repeat("0", 64))
+			fmt.Fprintf(w, "%s  lemon-unr-v9.9.9-windows-amd64.exe\n", strings.Repeat("0", 64))
 		case "/app.exe":
 			_, _ = w.Write(body)
 		default:
@@ -37,7 +37,7 @@ func TestDownloadAppUpdateVerifiesAgainstSums(t *testing.T) {
 	defer srv.Close()
 	info := version.UpdateInfo{
 		Latest: "v9.9.9", HasUpdate: true,
-		AssetName: "reims-go-v9.9.9-windows-amd64.exe", AssetSize: int64(len(body)),
+		AssetName: "lemon-unr-v9.9.9-windows-amd64.exe", AssetSize: int64(len(body)),
 		DownloadURL: srv.URL + "/app.exe", SumsURL: srv.URL + "/SHA256SUMS.txt",
 	}
 
@@ -69,7 +69,7 @@ func TestInstallAppUpdateGuards(t *testing.T) {
 	}
 
 	// A file that no longer matches its verified hash is refused before any swap.
-	f := filepath.Join(t.TempDir(), "reims-go-v9.9.9-windows-amd64.exe")
+	f := filepath.Join(t.TempDir(), "lemon-unr-v9.9.9-windows-amd64.exe")
 	if err := os.WriteFile(f, []byte("swapped after download"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +99,11 @@ func TestFinishAppUpdatePreservesOldOnAlphaAndDev(t *testing.T) {
 		t.Run(tc.channel, func(t *testing.T) {
 			binDir := t.TempDir()
 			dataRoot := t.TempDir()
-			exe := filepath.Join(binDir, "reims-go.exe")
+			exe := filepath.Join(binDir, "lemon-unr.exe")
 			oldExe := exe + ".old"
 			newStaged := exe + ".new"
 			dlDir := appUpdateDir(dataRoot)
-			dlFile := filepath.Join(dlDir, "reims-go-v0.2.9-alpha.1-windows-amd64.exe")
+			dlFile := filepath.Join(dlDir, "lemon-unr-v0.2.9-alpha.1-windows-amd64.exe")
 
 			for _, p := range []string{exe, oldExe, newStaged} {
 				if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {

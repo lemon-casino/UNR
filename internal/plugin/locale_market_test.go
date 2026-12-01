@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 // Entries shaped like the live index: no explicit locales, the language shows

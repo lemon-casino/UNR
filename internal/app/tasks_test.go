@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/lemon-casino/UNR/internal/installer"
 )
 
 func newTestTasks(t *testing.T) *[]Task {

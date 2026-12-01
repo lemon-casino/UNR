@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleAlert, CircleCheck, CloudDownload, Copy, Disc3, HardDrive, LucideIcon, Package } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, CircleCheck, CloudDownload, Copy, Disc3, FolderInput, HardDrive, LucideIcon, Package } from 'lucide-react'
 import React, { Suspense, lazy, useEffect, useState } from 'react'
 import '../i18n/domains/wizard.gen'
 import '../i18n/domains/settings.gen'
@@ -10,6 +10,7 @@ import {
   controllerLabel,
   defaultGuestLang,
   findGPU,
+  formatDiskUsage,
   formatMemory,
   gpuCompatHint,
   gpuLabel,
@@ -30,7 +31,7 @@ import {
   splitLangLabel,
   sshCommand,
 } from '../lib/format'
-import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, Release, Task, ValidationIssue } from '../types'
+import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, Release, Task, ValidationIssue, VMFolderInfo } from '../types'
 import { findActiveOfflineTask, taskInstallerPhase } from '../lib/tasks'
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, PopupSelect, RangeField, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
@@ -39,6 +40,7 @@ import { api } from '../wails'
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 const BUILTIN_MACOS_DRIVER = 'builtin.driver.reims-macos'
+const VM_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 /** Reopen the wizard where the user left it (e.g. after a failed create). */
 export interface WizardDraft {
@@ -50,10 +52,13 @@ interface Props {
   locale: Locale
   host: HostReport
   tasks?: Task[]
+  existingVMNames?: string[]
   draft?: WizardDraft | null
   onClose: () => void
   /** Called with the cleaned payload; the caller runs the create in the background. */
   onSubmit: (payload: CreateOpts, draft: WizardDraft) => void
+  /** Called once an existing VM folder has been registered in place. */
+  onImported?: (name: string, startAfter: boolean) => void
 }
 
 const REVIEW_STEP = 5
@@ -75,7 +80,7 @@ const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideI
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft, onClose, onSubmit }) => {
+export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], existingVMNames = [], draft, onClose, onSubmit, onImported }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [step, setStep] = useState(draft?.step ?? 1)
   // Once the user has reached the review step, keep validating so step markers stay current.
@@ -88,6 +93,13 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
   const [driverID, setDriverID] = useState(BUILTIN_MACOS_DRIVER)
   const [driverOpts, setDriverOpts] = useState<Record<string, unknown>>({})
   const [driverCreating, setDriverCreating] = useState(false)
+  const [importMode, setImportMode] = useState(false)
+  const [importDir, setImportDir] = useState('')
+  const [importInfo, setImportInfo] = useState<VMFolderInfo | null>(null)
+  const [importInspecting, setImportInspecting] = useState(false)
+  const [importName, setImportName] = useState('')
+  const [importStart, setImportStart] = useState(false)
+  const [importing, setImporting] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -206,6 +218,50 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
     if (f) set({ [field]: f })
   }
 
+  const pickImportFolder = async () => {
+    const dir = await api.PickDirectory(tr('importFolderPickTitle'))
+    if (!dir) return
+    setImportDir(dir)
+    setImportInspecting(true)
+    setErr('')
+    try {
+      const info = await api.InspectVMFolder(dir)
+      setImportInfo(info)
+      setImportName(info.available_name || info.suggested_name || '')
+    } catch (e) {
+      setImportInfo(null)
+      setErr(parseAppError(e).summary)
+    } finally {
+      setImportInspecting(false)
+    }
+  }
+
+  const existingLower = new Set(existingVMNames.map((n) => n.trim().toLowerCase()))
+  const trimmedImportName = importName.trim()
+  const importNameErr = !importInfo?.valid || importInfo.already_imported
+    ? ''
+    : !trimmedImportName || !VM_NAME_RE.test(trimmedImportName)
+      ? tr('importNameInvalid')
+      : existingLower.has(trimmedImportName.toLowerCase())
+        ? tr('importNameExists', { name: trimmedImportName })
+        : ''
+  const canImport = importMode && !importInspecting && !importing && !!importInfo?.valid && !importInfo.already_imported && !importNameErr
+
+  const handleImport = async () => {
+    if (!canImport || !importDir) return
+    setImporting(true)
+    setErr('')
+    try {
+      const finalName = await api.ImportVMFolder(importDir, trimmedImportName)
+      if (onImported) onImported(finalName, importStart)
+      else onClose()
+    } catch (e) {
+      setErr(parseAppError(e).summary)
+    } finally {
+      setImporting(false)
+    }
+  }
+
   const handleCreate = () => onSubmit(buildPayload(), { opts, step: REVIEW_STEP })
   const issueSteps = new Set(reviewed ? issues.map(stepOfIssue) : [])
 
@@ -223,25 +279,27 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
 
   return (
     <Modal className="wizard-dialog" title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
-      <nav className="wizard-steps" aria-label={tr('wizardTitle')}>
-        {steps.map((key, idx) => {
-          const n = idx + 1
-          const bad = issueSteps.has(n) && n !== REVIEW_STEP
-          const done = !bad && (step > n || (reviewed && n < REVIEW_STEP))
-          return (
-            <button
-              key={key}
-              type="button"
-              className={`wizard-step${done ? ' done' : ''}${bad ? ' has-issue' : ''}`}
-              aria-current={step === n ? 'step' : undefined}
-              onClick={() => setStep(n)}
-            >
-              {bad ? <CircleAlert size={12} /> : done && <Check size={12} />}
-              {tr(key)}
-            </button>
-          )
-        })}
-      </nav>
+      {!importMode && !isCustomDriver && (
+        <nav className="wizard-steps" aria-label={tr('wizardTitle')}>
+          {steps.map((key, idx) => {
+            const n = idx + 1
+            const bad = issueSteps.has(n) && n !== REVIEW_STEP
+            const done = !bad && (step > n || (reviewed && n < REVIEW_STEP))
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`wizard-step${done ? ' done' : ''}${bad ? ' has-issue' : ''}`}
+                aria-current={step === n ? 'step' : undefined}
+                onClick={() => setStep(n)}
+              >
+                {bad ? <CircleAlert size={12} /> : done && <Check size={12} />}
+                {tr(key)}
+              </button>
+            )
+          })}
+        </nav>
+      )}
 
       <div className="dialog-body">
         {err && <div className="notice notice-error">{err}</div>}
@@ -291,20 +349,24 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
             <div className="source-cards" role="radiogroup" aria-label={tr('step1')}>
               {SOURCES.map((s) => {
                 const Icon = s.icon
-                const on = opts.source_mode === s.mode
+                const on = !importMode && opts.source_mode === s.mode
                 return (
                   <label key={s.mode} className="source-card" data-selected={on || undefined}>
                     <input
                       type="radio"
                       name="source"
                       checked={on}
-                      onChange={() => set({
-                        source_mode: s.mode,
-                        network: s.mode !== 'offline',
-                        ...(s.mode === 'offline' ? { ssh_port: 0 } : {}),
-                        ...(s.mode === 'apple' ? { macos: 'tahoe' } : {}),
-                        ...(s.mode === 'offline' ? { macos: releases?.[0]?.version ?? '' } : {}),
-                      })}
+                      onChange={() => {
+                        setImportMode(false)
+                        setErr('')
+                        set({
+                          source_mode: s.mode,
+                          network: s.mode !== 'offline',
+                          ...(s.mode === 'offline' ? { ssh_port: 0 } : {}),
+                          ...(s.mode === 'apple' ? { macos: 'tahoe' } : {}),
+                          ...(s.mode === 'offline' ? { macos: releases?.[0]?.version ?? '' } : {}),
+                        })
+                      }}
                     />
                     <span className={`source-icon source-icon-${s.mode}`} aria-hidden="true"><Icon size={20} /></span>
                     <span className="source-title">
@@ -315,8 +377,151 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
                   </label>
                 )
               })}
+              <label className="source-card source-card-wide" data-selected={importMode || undefined}>
+                <input
+                  type="radio"
+                  name="source"
+                  checked={importMode}
+                  onChange={() => { setImportMode(true); setErr('') }}
+                />
+                <span className="source-icon source-icon-import" aria-hidden="true"><FolderInput size={20} /></span>
+                <span className="source-title">{tr('srcImportTitle')}</span>
+                <span className="source-sub">{tr('srcImportSub')}</span>
+              </label>
             </div>
 
+            {importMode ? (
+              <div className="stack-3">
+                <SetGroup>
+                  <SetRow
+                    title={tr('importFolderTitle')}
+                    desc={importDir ? <span className="mono path-text" title={importDir}>{importDir}</span> : tr('importFolderEmpty')}
+                    control={
+                      <Button busy={importInspecting} onClick={() => void pickImportFolder()}>
+                        {tr('importFolderChoose')}
+                      </Button>
+                    }
+                  />
+                  {importInfo?.valid && !importInfo.already_imported && (
+                    <>
+                      <SetRow
+                        title={tr('vmName')}
+                        desc={importInfo.name_taken && trimmedImportName === importInfo.available_name
+                          ? tr('importNameConflict', { name: importInfo.suggested_name ?? '' })
+                          : undefined}
+                        error={importNameErr || undefined}
+                        control={
+                          <input
+                            className="input name-input"
+                            aria-label={tr('vmName')}
+                            value={importName}
+                            onChange={(e) => setImportName(e.target.value)}
+                            spellCheck={false}
+                          />
+                        }
+                      />
+                      <SetRow
+                        title={tr('importStartAfter')}
+                        control={<Switch label={tr('importStartAfter')} checked={importStart} onChange={setImportStart} />}
+                      />
+                    </>
+                  )}
+                </SetGroup>
+
+                {importInspecting && <div className="review-status">{tr('importChecking')}</div>}
+
+                {importInfo && !importInfo.valid && (
+                  <div className="notice notice-error import-notice-row">
+                    <span>{importInfo.error}</span>
+                    {importInfo.error_code === 'missing_vm_toml_has_disk' && importInfo.detected_disk_file && (
+                      <Button
+                        onClick={() => {
+                          setImportMode(false)
+                          setErr('')
+                          set({
+                            source_mode: 'disk',
+                            disk: importInfo.detected_disk_file,
+                            disk_mode: 'in-place',
+                            network: true,
+                          })
+                        }}
+                      >
+                        {tr('importSwitchToDisk')}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {importInfo?.valid && importInfo.already_imported && (
+                  <div className="notice notice-warn">
+                    <CircleAlert size={15} className="notice-icon" aria-hidden="true" />
+                    <span>{tr('importAlreadyRegistered', { name: importInfo.existing_name ?? '' })}</span>
+                  </div>
+                )}
+
+                {importInfo?.valid && !importInfo.already_imported && (
+                  <>
+                    {importInfo.has_legacy_sidecars && (
+                      <div className="notice notice-info">
+                        <CircleCheck size={15} className="notice-icon" aria-hidden="true" />
+                        <span>{tr('importLegacyNote')}</span>
+                      </div>
+                    )}
+                    <section className="review-group" aria-label={tr('importDetectedConfig')}>
+                      <header className="review-head">
+                        <span className="review-title">{tr('importDetectedConfig')}</span>
+                      </header>
+                      <dl className="review-rows">
+                        {importInfo.macos_release && (
+                          <>
+                            <dt>{tr('macosVersion')}</dt>
+                            <dd>macOS {importInfo.macos_release}</dd>
+                          </>
+                        )}
+                        {(importInfo.cpus ?? 0) > 0 && (
+                          <>
+                            <dt>{tr('factCPU')}</dt>
+                            <dd>{tr('cores', { n: importInfo.cpus ?? 0 })}</dd>
+                          </>
+                        )}
+                        {importInfo.memory && (
+                          <>
+                            <dt>{tr('factMemory')}</dt>
+                            <dd>{formatMemory(importInfo.memory, locale)}</dd>
+                          </>
+                        )}
+                        {importInfo.disk && (
+                          <>
+                            <dt>{tr('step3')}</dt>
+                            <dd>
+                              {importInfo.disk}
+                              {importInfo.disk_virtual_bytes
+                                ? ` · ${formatDiskUsage(importInfo.disk_actual_bytes ?? 0, importInfo.disk_virtual_bytes, locale)}`
+                                : ''}
+                              {importInfo.disk_controller ? ` · ${controllerLabel(importInfo.disk_controller)}` : ''}
+                            </dd>
+                          </>
+                        )}
+                        <dt>{tr('factGraphics')}</dt>
+                        <dd>
+                          {importInfo.graphics === 'vmware-svga'
+                            ? `${tr('softwareGraphics')} · vmware-svga`
+                            : `reims-vgpu${importInfo.resolution ? ` · ${importInfo.resolution.replace(/x/i, ' × ')}` : ''}`}
+                        </dd>
+                        <dt>OpenCore</dt>
+                        <dd>{tr(importInfo.has_opencore ? 'importOpenCoreReady' : 'importOpenCoreMissing')}</dd>
+                        <dt>{tr('fieldNetwork')}</dt>
+                        <dd>
+                          {importInfo.network
+                            ? (importInfo.ssh_port ? `${tr('summaryOn')} · SSH ${importInfo.ssh_port}` : tr('summaryOn'))
+                            : tr('off')}
+                        </dd>
+                      </dl>
+                    </section>
+                  </>
+                )}
+              </div>
+            ) : (
             <SetGroup>
               {opts.source_mode === 'apple' && (
                 <SetRow
@@ -389,6 +594,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
                 }
               />
             </SetGroup>
+            )}
             </>
             )}
           </>
@@ -678,8 +884,17 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
       </div>
 
       <div className="dialog-foot">
-        <Button variant="ghost" disabled={step === 1 || isCustomDriver} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
-        {isCustomDriver ? (
+        <Button variant="ghost" disabled={step === 1 || isCustomDriver || importMode} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
+        {importMode ? (
+          <Button
+            variant="primary"
+            busy={importing}
+            disabled={!canImport}
+            onClick={() => void handleImport()}
+          >
+            {tr('importNow')}
+          </Button>
+        ) : isCustomDriver ? (
           <Button
             variant="primary"
             busy={driverCreating}

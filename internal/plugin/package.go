@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 var (
@@ -75,7 +75,7 @@ type InstalledPackage struct {
 	EntryHash  string     `json:"entry_hash,omitempty"`
 }
 
-// DoctorFinding is one diagnostic item produced by `reims-go plugin doctor`.
+// DoctorFinding is one diagnostic item produced by `lemon-unr plugin doctor`.
 type DoctorFinding struct {
 	Severity string `json:"severity"` // "error" | "warn" | "ok"
 	Check    string `json:"check"`
@@ -146,9 +146,9 @@ func ValidateManifest(m Manifest, hostVersion string, isBuiltinOrBundled bool) e
 			return fmt.Errorf("incompatible uiApi: plugin requires %s, host provides %s", reqUI, UIAPIVersion)
 		}
 	}
-	if reqHost := strings.TrimSpace(m.Engines.ReimsGo); reqHost != "" && hostVersion != "" && hostVersion != "dev" {
+	if reqHost := m.Engines.HostRange(); reqHost != "" && hostVersion != "" && hostVersion != "dev" {
 		if !MatchesRange(hostVersion, reqHost) {
-			return fmt.Errorf("incompatible reims-go version: plugin requires %s, host is %s", reqHost, hostVersion)
+			return fmt.Errorf("incompatible lemon-unr version: plugin requires %s, host is %s", reqHost, hostVersion)
 		}
 	}
 	if len(m.Platforms) > 0 {

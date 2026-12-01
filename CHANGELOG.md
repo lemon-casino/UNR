@@ -1,6 +1,6 @@
 # 更新日志
 
-本文件只记录 Reims-Go 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/Nwflower/Reims-Go/releases)。
+本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/lemon-casino/UNR/releases)。
 
 ## v0.2.10 — 2026-11-30
 

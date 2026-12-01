@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/host"
 )
 
 func TestNormalizeDriveSelectionRejectsUnavailableAndExternalDrives(t *testing.T) {

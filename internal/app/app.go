@@ -14,22 +14,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/cli"
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installguide"
-	"github.com/Nwflower/reims-go/internal/netproxy"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/qmp"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
-	"github.com/Nwflower/reims-go/internal/tray"
-	"github.com/Nwflower/reims-go/internal/version"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/lemon-casino/UNR/internal/cli"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/guesttools"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installguide"
+	"github.com/lemon-casino/UNR/internal/netproxy"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin/builtin"
+	"github.com/lemon-casino/UNR/internal/qmp"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/tray"
+	"github.com/lemon-casino/UNR/internal/version"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -84,6 +84,7 @@ type App struct {
 	resolveFolderVolume   func(string) (host.DirectoryVolume, error)
 	imeBridge             *host.IMEBridge
 	shortcutBridge        *host.ShortcutBridge
+	dragDropBridge        *host.DragDropBridge
 	trayMgr               *tray.Manager
 	allowQuit             bool
 	lastVMs               []reims.VMListItem
@@ -153,6 +154,7 @@ func (a *App) startup(ctx context.Context) {
 	a.startTray()
 	a.initPlugins()
 	a.initShortcutBridge()
+	a.initDragDropBridge()
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
 	// With one, their plugins own them, and a plugin switched off stays off.
 	a.mu.Lock()
@@ -211,9 +213,11 @@ func (a *App) shutdown(ctx context.Context) {
 	gt := a.guestTools
 	ib := a.imeBridge
 	sb := a.shortcutBridge
+	db := a.dragDropBridge
 	tm := a.trayMgr
 	a.imeBridge = nil
 	a.shortcutBridge = nil
+	a.dragDropBridge = nil
 	a.trayMgr = nil
 	a.mu.Unlock()
 	if ib != nil {
@@ -221,6 +225,9 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 	if sb != nil {
 		sb.Close()
+	}
+	if db != nil {
+		db.Close()
 	}
 	if tm != nil {
 		tm.Close()
@@ -402,12 +409,13 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		a.syncInputTargets(imeTargets)
 		a.syncShortcutTargets(imeTargets)
+		a.syncDragDropTargets(imeTargets)
 		if tm != nil {
 			effLoc := i18n.EffectiveLocale(loc)
 			if runningCount >= 1 {
 				tm.UpdateTooltip(i18n.M(effLoc, "tray.running", i18n.Vars{"count": runningCount}))
 			} else {
-				tm.UpdateTooltip("Reims-Go")
+				tm.UpdateTooltip("Lemon-UNR")
 			}
 		}
 		shownDetails := make(map[string]reims.VMDetail, len(toPin))
@@ -789,7 +797,7 @@ func (a *App) RequestClose() {
 	a.QuitApp()
 }
 
-// QuitApp exits Reims-Go completely (bypassing minimize-to-tray).
+// QuitApp exits Lemon-UNR completely (bypassing minimize-to-tray).
 func (a *App) QuitApp() {
 	a.mu.Lock()
 	a.allowQuit = true
@@ -800,7 +808,7 @@ func (a *App) QuitApp() {
 }
 
 func (a *App) startTray() {
-	mgr, err := tray.Start(a.trayIcon, "Reims-Go", tray.Callbacks{
+	mgr, err := tray.Start(a.trayIcon, "Lemon-UNR", tray.Callbacks{
 		OnShow: func() {
 			a.ShowMainWindow()
 		},
@@ -970,7 +978,7 @@ func (a *App) SetDataRoot(dir string) error {
 		return err
 	}
 
-	cfgPath := filepath.Join(dir, "reims-go.json")
+	cfgPath := filepath.Join(dir, config.ConfigFileName)
 	nextCfg, err := config.Load(cfgPath)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", cfgPath, err)
@@ -1418,7 +1426,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 	}()
 }
 
-// stripLegacyManagedExtraArgs removes reims-go internally managed QEMU arg
+// stripLegacyManagedExtraArgs removes lemon-unr internally managed QEMU arg
 // fragments (reimstools, reimshelp, and legacy managed Win10 QMP targets)
 // before ledger reconciliation so pre-plugin VMs and out-of-band helpers never
 // produce duplicate QEMU device IDs on upgrade.

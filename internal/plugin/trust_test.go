@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/fetch"
-	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/fetch"
+	"github.com/lemon-casino/UNR/internal/plugin"
 )
 
 // marketFixture serves one plugin package and an index that lists it with the
@@ -22,7 +22,7 @@ func marketFixture(t *testing.T, id string, trust plugin.TrustLevel, perms []str
 		ID:          id,
 		Version:     "1.0.0",
 		Name:        plugin.LocalizedText{EnUS: id},
-		Publisher:   "Reims-Go",
+		Publisher:   "Lemon-UNR",
 		License:     "MIT",
 		Engines:     plugin.Engines{PluginAPI: "^1.0.0"},
 		Permissions: perms,

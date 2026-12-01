@@ -1,28 +1,25 @@
 import React, { useEffect, useId, useRef } from 'react'
 
-// Strokes of the Reims-Go wordmark (scripts/brand/wordmark.py), in pen order.
-// Coordinates sit in the generator's baseline frame (translate 4 107).
-type Stroke =
-  | { kind: 'path'; d: string; ink: 'ink' | 'dash' | 'brand' }
-  | { kind: 'dot'; cx: number; cy: number; r: number }
+// Strokes of the Lemon-UNR wordmark, in pen order.
+// Coordinates sit in the wordmark's drawing frame
+// (translate(59.524123 21.582968) scale(0.773392)).
+type Stroke = { d: string; ink: 'ink' | 'dash' | 'brand' }
 
 const STROKES: Stroke[] = [
-  { kind: 'path', ink: 'ink', d: 'M7.5 -7.5V-36A24 28.5 0 0 1 31.5 -64.5' },
-  { kind: 'path', ink: 'ink', d: 'M50.5 -36H107.5A28.5 28.5 0 1 0 100.18 -16.93' },
-  { kind: 'path', ink: 'ink', d: 'M133.5 -64.5V-7.5' },
-  { kind: 'dot', cx: 133.5, cy: -94, r: 9 },
-  { kind: 'path', ink: 'ink', d: 'M159.5 -7.5V-36A22 28.5 0 0 1 203.5 -36V-7.5M203.5 -36A22 28.5 0 0 1 247.5 -36V-7.5' },
-  { kind: 'path', ink: 'ink', d: 'M311.05 -59.02A21 14.25 0 0 0 273.5 -50.25A21 14.25 0 0 0 294.5 -36A21 14.25 0 0 1 315.5 -21.75A21 14.25 0 0 1 277.95 -12.98' },
-  { kind: 'path', ink: 'dash', d: 'M340.5 -36H358.5' },
-  { kind: 'path', ink: 'brand', d: 'M440.5 -36A28.5 28.5 0 1 1 440.5 -36.01' },
-  { kind: 'path', ink: 'brand', d: 'M440.5 -64.5V0A28.5 22.5 0 0 1 387.32 11.25' },
-  { kind: 'path', ink: 'brand', d: 'M523.5 -36A28.5 28.5 0 1 1 523.5 -36.01' },
+  { ink: 'ink', d: 'M-63 27V89.5Q-63 99.5 -52 99.5H-12' },
+  { ink: 'ink', d: 'M12 71H69A28.5 28.5 0 1 0 61.68 90.07' },
+  { ink: 'ink', d: 'M92 99.5V71A22 28.5 0 0 1 136 71V99.5M136 71A22 28.5 0 0 1 180 71V99.5' },
+  { ink: 'ink', d: 'M259 71A28.5 28.5 0 1 1 202 71A28.5 28.5 0 1 1 259 71Z' },
+  { ink: 'ink', d: 'M282 99.5V71A24 28.5 0 0 1 330 71V99.5' },
+  { ink: 'dash', d: 'M352 71H370' },
+  { ink: 'brand', d: 'M393 27V72C393 89 404.5 99.5 421.5 99.5C438.5 99.5 450 89 450 72V27' },
+  { ink: 'brand', d: 'M474 99.5V27L528 99.5V27' },
+  { ink: 'brand', d: 'M552 99.5V27H575C593 27 605 34 605 48.5C605 63 593 70 575 70H552M575 70L606 99.5' },
 ]
 
 // Pen timing, in ms. Writing speed is constant, so long strokes take longer.
 const PX_PER_MS = 0.62
 const LIFT_MS = 70 // pen lift between strokes
-const DOT_MS = 140
 const HOLD_MS = 900 // finished word stays on screen
 const FADE_MS = 420
 const REST_MS = 260
@@ -37,7 +34,7 @@ interface Props {
 }
 
 /**
- * The Reims-Go wordmark written stroke by stroke, on a loop. Used while
+ * The Lemon-UNR wordmark written stroke by stroke, on a loop. Used while
  * waiting on network I/O. With reduced motion it shows the finished word
  * with a slow pulse instead.
  */
@@ -52,7 +49,6 @@ export const WordmarkLoader: React.FC<Props> = ({ width = 168, label, className 
 
     const els = Array.from(svg.querySelectorAll<SVGGeometryElement>('[data-stroke]'))
     const spans = els.map((el) => {
-      if (el.tagName.toLowerCase() === 'circle') return DOT_MS
       const len = typeof el.getTotalLength === 'function' ? el.getTotalLength() : 60
       return Math.max(90, len / PX_PER_MS)
     })
@@ -67,26 +63,16 @@ export const WordmarkLoader: React.FC<Props> = ({ width = 168, label, className 
       const s = at(t)
       const e = at(t + spans[i])
       t += spans[i] + LIFT_MS
-      const isDot = el.tagName.toLowerCase() === 'circle'
       // Opacity hides the round cap that a fully-offset dash still paints.
-      const frames: Keyframe[] = isDot
-        ? [
-            { offset: 0, opacity: 0, transform: 'scale(0.2)' },
-            { offset: s, opacity: 0, transform: 'scale(0.2)', easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' },
-            { offset: e, opacity: 1, transform: 'scale(1)' },
-            { offset: holdEnd, opacity: 1, transform: 'scale(1)' },
-            { offset: fadeEnd, opacity: 0, transform: 'scale(1)' },
-            { offset: 1, opacity: 0, transform: 'scale(0.2)' },
-          ]
-        : [
-            { offset: 0, opacity: 0, strokeDashoffset: 1 },
-            { offset: s, opacity: 0, strokeDashoffset: 1 },
-            { offset: Math.min(e, s + 0.0005), opacity: 1, strokeDashoffset: 1, easing: STROKE_EASE },
-            { offset: e, opacity: 1, strokeDashoffset: 0 },
-            { offset: holdEnd, opacity: 1, strokeDashoffset: 0 },
-            { offset: fadeEnd, opacity: 0, strokeDashoffset: 0 },
-            { offset: 1, opacity: 0, strokeDashoffset: 1 },
-          ]
+      const frames: Keyframe[] = [
+        { offset: 0, opacity: 0, strokeDashoffset: 1 },
+        { offset: s, opacity: 0, strokeDashoffset: 1 },
+        { offset: Math.min(e, s + 0.0005), opacity: 1, strokeDashoffset: 1, easing: STROKE_EASE },
+        { offset: e, opacity: 1, strokeDashoffset: 0 },
+        { offset: holdEnd, opacity: 1, strokeDashoffset: 0 },
+        { offset: fadeEnd, opacity: 0, strokeDashoffset: 0 },
+        { offset: 1, opacity: 0, strokeDashoffset: 1 },
+      ]
       return el.animate(frames, { duration: total, iterations: Infinity, fill: 'both' })
     })
     svg.dataset.animated = 'true'
@@ -107,24 +93,20 @@ export const WordmarkLoader: React.FC<Props> = ({ width = 168, label, className 
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={gid} gradientUnits="userSpaceOnUse" x1="376" y1="0" x2="531" y2="0">
+          <linearGradient id={gid} gradientUnits="userSpaceOnUse" x1="385.5" y1="0" x2="613.5" y2="0">
             <stop offset="0" stopColor="#3b8cff" />
             <stop offset="0.5" stopColor="#6d5dfc" />
             <stop offset="1" stopColor="#ff7a9a" />
           </linearGradient>
         </defs>
-        <g transform="translate(4 107)" fill="none" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round">
-          {STROKES.map((s, i) => s.kind === 'dot' ? (
-            <circle
-              key={i}
-              data-stroke=""
-              className="wordmark-loader-dot"
-              cx={s.cx}
-              cy={s.cy}
-              r={s.r}
-              style={{ transformOrigin: 'center', transformBox: 'fill-box' }}
-            />
-          ) : (
+        <g
+          transform="translate(59.524123 21.582968) scale(0.773392)"
+          fill="none"
+          strokeWidth="15"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {STROKES.map((s, i) => (
             <path
               key={i}
               data-stroke=""

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
 )
 
 func TestPolledVMsReusesFreshPoll(t *testing.T) {

@@ -1616,6 +1616,7 @@ export namespace plugin {
 	    }
 	}
 	export class Engines {
+	    "lemon-unr"?: string;
 	    "reims-go"?: string;
 	    pluginApi?: string;
 	    uiApi?: string;
@@ -1626,6 +1627,7 @@ export namespace plugin {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this["lemon-unr"] = source["lemon-unr"];
 	        this["reims-go"] = source["reims-go"];
 	        this.pluginApi = source["pluginApi"];
 	        this.uiApi = source["uiApi"];
@@ -2837,6 +2839,74 @@ export namespace reims {
 		    }
 		    return a;
 		}
+	}
+	export class VMFolderInfo {
+	    dir: string;
+	    valid: boolean;
+	    error_code?: string;
+	    error?: string;
+	    config_name?: string;
+	    suggested_name?: string;
+	    available_name?: string;
+	    profile?: string;
+	    cpus?: number;
+	    memory_mib?: number;
+	    memory?: string;
+	    disk?: string;
+	    disk_path?: string;
+	    disk_format?: string;
+	    disk_controller?: string;
+	    disk_virtual_bytes?: number;
+	    disk_actual_bytes?: number;
+	    graphics?: string;
+	    resolution?: string;
+	    network: boolean;
+	    ssh_port?: number;
+	    has_opencore: boolean;
+	    has_firmware: boolean;
+	    macos_release?: string;
+	    has_legacy_sidecars: boolean;
+	    already_imported: boolean;
+	    existing_name?: string;
+	    name_taken: boolean;
+	    detected_disk_file?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMFolderInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.dir = source["dir"];
+	        this.valid = source["valid"];
+	        this.error_code = source["error_code"];
+	        this.error = source["error"];
+	        this.config_name = source["config_name"];
+	        this.suggested_name = source["suggested_name"];
+	        this.available_name = source["available_name"];
+	        this.profile = source["profile"];
+	        this.cpus = source["cpus"];
+	        this.memory_mib = source["memory_mib"];
+	        this.memory = source["memory"];
+	        this.disk = source["disk"];
+	        this.disk_path = source["disk_path"];
+	        this.disk_format = source["disk_format"];
+	        this.disk_controller = source["disk_controller"];
+	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
+	        this.disk_actual_bytes = source["disk_actual_bytes"];
+	        this.graphics = source["graphics"];
+	        this.resolution = source["resolution"];
+	        this.network = source["network"];
+	        this.ssh_port = source["ssh_port"];
+	        this.has_opencore = source["has_opencore"];
+	        this.has_firmware = source["has_firmware"];
+	        this.macos_release = source["macos_release"];
+	        this.has_legacy_sidecars = source["has_legacy_sidecars"];
+	        this.already_imported = source["already_imported"];
+	        this.existing_name = source["existing_name"];
+	        this.name_taken = source["name_taken"];
+	        this.detected_disk_file = source["detected_disk_file"];
+	    }
 	}
 	export class VMListItem {
 	    name: string;

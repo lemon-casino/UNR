@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 // SidecarDriverFactory builds a guest driver proxy from a Sidecar contribution
@@ -133,7 +133,7 @@ func (m *Manager) DesiredFor(id string, defaultEnabled bool) bool {
 	return defaultEnabled
 }
 
-// LoadBundled registers official L1 plugins embedded inside reims-go.exe (§9).
+// LoadBundled registers official L1 plugins embedded inside lemon-unr.exe (§9).
 func (m *Manager) LoadBundled(manifests []Manifest) error {
 	for _, man := range manifests {
 		if err := ValidateManifest(man, m.opts.HostVersion, true); err != nil {
@@ -1019,7 +1019,7 @@ func (m *Manager) ActiveThemePayload() ActiveThemePayload {
 					break
 				}
 			}
-			// Only code shipped inside reims-go.exe is pre-approved.
+			// Only code shipped inside lemon-unr.exe is pre-approved.
 			approved := info.Source == SourceBuiltin || info.Source == SourceBundled
 			if !approved && !info.NeedsApproval {
 				for _, ap := range info.ApprovedPermissions {

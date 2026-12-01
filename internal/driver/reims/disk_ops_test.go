@@ -74,9 +74,9 @@ func TestParseShowAudioBackend(t *testing.T) {
 }
 
 func TestResizeAndCompactRealQemuImg(t *testing.T) {
-	qemuImg := os.Getenv("REIMS_GO_TEST_QEMU_IMG")
+	qemuImg := os.Getenv("LEMON_UNR_TEST_QEMU_IMG")
 	if qemuImg == "" {
-		t.Skip("set REIMS_GO_TEST_QEMU_IMG to test ResizeDisk and CompactDisk with real qemu-img")
+		t.Skip("set LEMON_UNR_TEST_QEMU_IMG to test ResizeDisk and CompactDisk with real qemu-img")
 	}
 	dir := t.TempDir()
 	disk := filepath.Join(dir, "test.qcow2")

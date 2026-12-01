@@ -1,68 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 743 180" width="743" height="180" role="img" aria-label="Reims-Go"><svg x="0" y="0" width="180" height="180" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 743 180" width="743" height="180" role="img" aria-label="Lemon-UNR"><svg x="0" y="0" width="180" height="180" viewBox="0 0 200 200">
+  <title id="lemon-unr-title">Lemon-UNR</title>
+  <rect x="10" y="10" width="180" height="180" rx="48" fill="#F4FAFF"/>
+  <rect x="11" y="11" width="178" height="178" rx="47" fill="none" stroke="#D6E7F5" stroke-width="2"/>
+
+  <g fill="none" stroke="#2771BD" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="35" y="47" width="130" height="104" rx="17" stroke-width="7"/>
+    <path d="M37 70H163" stroke-width="5.5"/>
+    <path d="M51 87L60 96L51 104M68 104H80" stroke-width="7"/>
+    <path d="M52 133H63M76 133H124M137 133H148" stroke-width="7"/>
+  </g>
+  <g fill="#2771BD">
+    <circle cx="52" cy="59" r="3.7"/>
+    <circle cx="65" cy="59" r="3.7"/>
+    <path d="M120 86C120 78 126 74 138 74C137 82 131 87 120 86Z"/>
+    <path fill-rule="evenodd" d="M120 91C126 91 131 87 138 87C146 87 151 92 151 100C151 111 145 120 137 122C130 124 125 120 120 120C115 120 110 124 103 122C95 120 89 111 89 100C89 92 94 87 102 87C109 87 114 91 120 91ZM120 101C115 96 112 94 108 94C102 94 97 98 97 104C97 110 102 114 108 114C112 114 115 112 120 107C125 112 128 114 132 114C138 114 143 110 143 104C143 98 138 94 132 94C128 94 125 96 120 101ZM116.5 104C112.5 100.5 110.5 99.5 108 99.5C105.2 99.5 103 101.5 103 104C103 106.5 105.2 108.5 108 108.5C110.5 108.5 112.5 107.5 116.5 104ZM123.5 104C127.5 100.5 129.5 99.5 132 99.5C134.8 99.5 137 101.5 137 104C137 106.5 134.8 108.5 132 108.5C129.5 108.5 127.5 107.5 123.5 104Z"/>
+  </g>
+</svg><svg x="206" y="20.5" width="531" height="139" viewBox="0 0 539 141" role="img" aria-label="Lemon-UNR">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="Lemon-UNR-dark-suffix" gradientUnits="userSpaceOnUse" x1="385.5" y1="0" x2="613.5" y2="0">
       <stop offset="0" stop-color="#3b8cff"/>
-      <stop offset="0.55" stop-color="#2f5bea"/>
-      <stop offset="1" stop-color="#3b1fb8"/>
+      <stop offset="0.5" stop-color="#6d5dfc"/>
+      <stop offset="1" stop-color="#ff7a9a"/>
     </linearGradient>
-    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
-      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#6d5dfc"/>
-      <stop offset="0.45" stop-color="#ff7a9a"/>
-      <stop offset="0.8" stop-color="#ffb86b"/>
-    </linearGradient>
-    <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2f6bff"/>
-      <stop offset="1" stop-color="#1a2a8f"/>
-    </linearGradient>
-    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffe14d"/>
-      <stop offset="1" stop-color="#ff9f0a"/>
-    </linearGradient>
-    <clipPath id="screen">
-      <rect x="252" y="372" width="520" height="318" rx="26"/>
-    </clipPath>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#0b0d3a" flood-opacity="0.35"/>
-    </filter>
-    <filter id="iconShadow" x="-10%" y="-10%" width="120%" height="125%">
-      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.22"/>
-    </filter>
   </defs>
-
-  <!-- squircle base -->
-  <g filter="url(#iconShadow)">
-    <rect x="80" y="80" width="864" height="864" rx="200" fill="url(#bg)"/>
-    <rect x="80" y="80" width="864" height="864" rx="200" fill="url(#gloss)"/>
+  <g transform="translate(59.524123 21.582968) scale(0.773392)" fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#f4f5fa">
+      <path d="M-63 27V89.5Q-63 99.5 -52 99.5H-12"/>
+      <path d="M12 71H69A28.5 28.5 0 1 0 61.68 90.07"/>
+      <path d="M92 99.5V71A22 28.5 0 0 1 136 71V99.5M136 71A22 28.5 0 0 1 180 71V99.5"/>
+      <path d="M259 71A28.5 28.5 0 1 1 202 71A28.5 28.5 0 1 1 259 71Z"/>
+      <path d="M282 99.5V71A24 28.5 0 0 1 330 71V99.5"/>
+    </g>
+    <path d="M352 71H370" stroke="#5d6382"/>
+    <g stroke="url(#Lemon-UNR-dark-suffix)">
+      <path d="M393 27V72C393 89 404.5 99.5 421.5 99.5C438.5 99.5 450 89 450 72V27"/>
+      <path d="M474 99.5V27L528 99.5V27"/>
+      <path d="M552 99.5V27H575C593 27 605 34 605 48.5C605 63 593 70 575 70H552M575 70L606 99.5"/>
+    </g>
   </g>
-
-  <!-- VM window -->
-  <g filter="url(#shadow)">
-    <rect x="220" y="268" width="584" height="454" rx="52" fill="#f7f8fc"/>
-  </g>
-  <circle cx="280" cy="322" r="17" fill="#ff5f57"/>
-  <circle cx="332" cy="322" r="17" fill="#febc2e"/>
-  <circle cx="384" cy="322" r="17" fill="#28c840"/>
-
-  <!-- guest display: a lake at dusk -->
-  <g clip-path="url(#screen)">
-    <rect x="252" y="372" width="520" height="318" fill="url(#sky)"/>
-    <circle cx="600" cy="540" r="44" fill="#fff3d6" opacity="0.9"/>
-    <path d="M252 560 L340 470 L400 520 L480 430 L560 505 L620 465 L700 530 L772 480 L772 600 L252 600 Z" fill="#2b2d7a"/>
-    <path d="M252 585 L330 530 L420 575 L500 520 L590 570 L672 535 L772 580 L772 610 L252 610 Z" fill="#1c1f5e"/>
-    <rect x="252" y="598" width="520" height="92" fill="url(#lake)"/>
-    <rect x="560" y="616" width="80" height="6" rx="3" fill="#fff3d6" opacity="0.7"/>
-    <rect x="574" y="636" width="52" height="6" rx="3" fill="#fff3d6" opacity="0.5"/>
-    <rect x="586" y="656" width="28" height="6" rx="3" fill="#fff3d6" opacity="0.35"/>
-  </g>
-
-  <!-- GPU acceleration badge -->
-  <g filter="url(#shadow)">
-    <circle cx="776" cy="724" r="128" fill="#16182e"/>
-  </g>
-  <circle cx="776" cy="724" r="128" fill="none" stroke="#ffffff" stroke-opacity="0.92" stroke-width="16"/>
-  <path d="M800 628 L708 744 L768 744 L748 822 L846 700 L784 700 Z" fill="url(#bolt)" stroke="#ffcf3a" stroke-width="6" stroke-linejoin="round"/>
-</svg><g transform="translate(206 126)"><defs><linearGradient id="wm" gradientUnits="userSpaceOnUse" x1="376" y1="0" x2="531" y2="0"><stop offset="0" stop-color="#3b8cff"/><stop offset="0.5" stop-color="#6d5dfc"/><stop offset="1" stop-color="#ff7a9a"/></linearGradient><linearGradient id="wmb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd43b"/><stop offset="1" stop-color="#ff9f0a"/></linearGradient></defs><g fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 -7.5V-36A24 28.5 0 0 1 31.5 -64.5" stroke="#f4f5fa"/><path d="M50.5 -36H107.5A28.5 28.5 0 1 0 100.18 -16.93" stroke="#f4f5fa"/><path d="M133.5 -64.5V-7.5" stroke="#f4f5fa"/><circle cx="133.5" cy="-94" r="9" fill="#ff7a9a"/><path d="M159.5 -7.5V-36A22 28.5 0 0 1 203.5 -36V-7.5M203.5 -36A22 28.5 0 0 1 247.5 -36V-7.5" stroke="#f4f5fa"/><path d="M311.05 -59.02A21 14.25 0 0 0 273.5 -50.25A21 14.25 0 0 0 294.5 -36A21 14.25 0 0 1 315.5 -21.75A21 14.25 0 0 1 277.95 -12.98" stroke="#f4f5fa"/><path d="M340.5 -36H358.5" stroke="#5d6382"/><path d="M440.5 -36A28.5 28.5 0 1 1 440.5 -36.01" stroke="url(#wm)"/><path d="M440.5 -64.5V0A28.5 22.5 0 0 1 387.32 11.25" stroke="url(#wm)"/><path d="M523.5 -36A28.5 28.5 0 1 1 523.5 -36.01" stroke="url(#wm)"/></g></g></svg>
+</svg></svg>

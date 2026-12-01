@@ -2,7 +2,7 @@
 
 package host
 
-import "github.com/Nwflower/reims-go/internal/i18n"
+import "github.com/lemon-casino/UNR/internal/i18n"
 
 func CheckMissingLocaleFonts(locale string) string {
 	return ""

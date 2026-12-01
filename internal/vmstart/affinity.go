@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
-const affinityConfigFile = ".reims-go-affinity.json"
+const affinityConfigFile = ".lemon-unr-affinity.json"
 
 // AffinityMode selects how a VM's QEMU process maps onto host logical CPUs.
 type AffinityMode string
@@ -26,7 +26,7 @@ const (
 	AffinityCustom AffinityMode = "custom"
 )
 
-// VMAffinityConfig is persisted per VM in <vmDir>/.reims-go-affinity.json
+// VMAffinityConfig is persisted per VM in <vmDir>/.lemon-unr-affinity.json
 // without modifying upstream vm.toml.
 type VMAffinityConfig struct {
 	Mode          AffinityMode `json:"mode"`
@@ -68,7 +68,7 @@ func DefaultVMAffinityConfig() VMAffinityConfig {
 	}
 }
 
-// ReadVMAffinity loads <vmDir>/.reims-go-affinity.json, returning defaults when
+// ReadVMAffinity loads <vmDir>/.lemon-unr-affinity.json, returning defaults when
 // absent or unreadable.
 func ReadVMAffinity(vmDir string) VMAffinityConfig {
 	def := DefaultVMAffinityConfig()
@@ -96,7 +96,7 @@ func ReadVMAffinity(vmDir string) VMAffinityConfig {
 	return cfg
 }
 
-// HasSavedVMAffinity reports whether <vmDir>/.reims-go-affinity.json exists.
+// HasSavedVMAffinity reports whether <vmDir>/.lemon-unr-affinity.json exists.
 func HasSavedVMAffinity(vmDir string) bool {
 	if strings.TrimSpace(vmDir) == "" {
 		return false
@@ -105,7 +105,7 @@ func HasSavedVMAffinity(vmDir string) bool {
 	return err == nil
 }
 
-// SaveVMAffinity validates and atomically writes <vmDir>/.reims-go-affinity.json.
+// SaveVMAffinity validates and atomically writes <vmDir>/.lemon-unr-affinity.json.
 func SaveVMAffinity(vmDir string, cfg VMAffinityConfig, maxCPUs int) (VMAffinityConfig, error) {
 	if strings.TrimSpace(vmDir) == "" {
 		return VMAffinityConfig{}, errors.New("VM directory is empty")

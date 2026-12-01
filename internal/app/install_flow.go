@@ -10,14 +10,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/installer"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // recoveryPickerMarkerFile tracks OpenCore ShowPicker state managed by
-// reims-go's recovery-mode toggle inside the VM directory:
+// Lemon-UNR's recovery-mode toggle inside the VM directory:
 //   - "want":    EnterRecovery ran while VM was running; apply --boot-selection=true before next start.
 //   - "on":      --boot-selection=true is active on opencore.qcow2.
 //   - "restore": FinishInstall ran while VM was running; apply --boot-selection=false before next start.

@@ -9,13 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/version"
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/plugin/builtin"
+	"github.com/lemon-casino/UNR/internal/version"
 )
 
 func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *driver.Router, error) {
@@ -83,7 +83,7 @@ func openCLIMarketClient(cfg *config.Config) *plugin.MarketClient {
 
 func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go plugin <list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run>")
+		return fmt.Errorf("usage: lemon-unr plugin <list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run>")
 	}
 	ctx := context.Background()
 	switch args[0] {
@@ -190,7 +190,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return err
 		}
 		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: reims-go plugin install [--alpha] [--refresh] <archive.zip|plugin-id>")
+			return fmt.Errorf("usage: lemon-unr plugin install [--alpha] [--refresh] <archive.zip|plugin-id>")
 		}
 		target := fs.Arg(0)
 		mgr, _, err := openCLIPluginManager(cfg, false)
@@ -289,7 +289,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return err
 		}
 		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: reims-go plugin pack [--out file.zip] [--contract ui-contract.json] [--sign-key key] [--json] <dir>")
+			return fmt.Errorf("usage: lemon-unr plugin pack [--out file.zip] [--contract ui-contract.json] [--sign-key key] [--json] <dir>")
 		}
 		var contract *plugin.UIContract
 		if *contractPath != "" {
@@ -334,7 +334,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 	case "link":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go plugin link <dir>")
+			return fmt.Errorf("usage: lemon-unr plugin link <dir>")
 		}
 		mgr, _, err := openCLIPluginManager(cfg, false)
 		if err != nil {
@@ -355,7 +355,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return err
 		}
 		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: reims-go plugin enable [--approve-high-risk] <id>")
+			return fmt.Errorf("usage: lemon-unr plugin enable [--approve-high-risk] <id>")
 		}
 		mgr, _, err := openCLIPluginManager(cfg, false)
 		if err != nil {
@@ -370,7 +370,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 	case "disable":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go plugin disable <id>")
+			return fmt.Errorf("usage: lemon-unr plugin disable <id>")
 		}
 		// Load in safeMode so a broken external plugin never prevents disabling it (M9).
 		mgr, _, err := openCLIPluginManager(cfg, true)
@@ -391,7 +391,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return err
 		}
 		if fs.NArg() != 1 {
-			return fmt.Errorf("usage: reims-go plugin remove [--purge] <id>")
+			return fmt.Errorf("usage: lemon-unr plugin remove [--purge] <id>")
 		}
 		mgr, _, err := openCLIPluginManager(cfg, true)
 		if err != nil {
@@ -406,7 +406,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 	case "info":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go plugin info <id>")
+			return fmt.Errorf("usage: lemon-unr plugin info <id>")
 		}
 		mgr, _, err := openCLIPluginManager(cfg, true)
 		if err != nil {
@@ -519,7 +519,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 	case "run":
 		if len(args) < 3 {
-			return fmt.Errorf("usage: reims-go plugin run <id> <command> [key=value...]")
+			return fmt.Errorf("usage: lemon-unr plugin run <id> <command> [key=value...]")
 		}
 		mgr, _, err := openCLIPluginManager(cfg, false)
 		if err != nil {
@@ -599,7 +599,7 @@ func printDoctorFindings(loc i18n.Locale, findings []plugin.DoctorFinding) error
 
 func cmdPluginLocale(loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go plugin locale <init|check> ...")
+		return fmt.Errorf("usage: lemon-unr plugin locale <init|check> ...")
 	}
 	switch args[0] {
 	case "init":
@@ -627,7 +627,7 @@ func cmdPluginLocale(loc i18n.Locale, args []string) error {
 		}
 		posArgs = append(posArgs, fs.Args()...)
 		if len(posArgs) < 1 || strings.TrimSpace(*outDir) == "" {
-			return fmt.Errorf("usage: reims-go plugin locale init <bcp47-locale> --out <dir> [--id <plugin.id>] [--for <target.plugin>]")
+			return fmt.Errorf("usage: lemon-unr plugin locale init <bcp47-locale> --out <dir> [--id <plugin.id>] [--for <target.plugin>]")
 		}
 		if err := plugin.InitLocalePack(plugin.LocaleInitOptions{
 			Locale:    posArgs[0],
@@ -656,7 +656,7 @@ func cmdPluginLocale(loc i18n.Locale, args []string) error {
 		}
 		posArgs = append(posArgs, fs.Args()...)
 		if len(posArgs) < 1 {
-			return fmt.Errorf("usage: reims-go plugin locale check [--json] <dir>")
+			return fmt.Errorf("usage: lemon-unr plugin locale check [--json] <dir>")
 		}
 		reports, findings, err := plugin.CheckLocalePack(posArgs[0])
 		if err != nil {

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/qmp"
 )
 
 func TestForceStopDoesNotWaitForVMInspectionOrLock(t *testing.T) {

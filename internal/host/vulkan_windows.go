@@ -68,7 +68,7 @@ func probeVulkanDevices() ([]VulkanDeviceProbe, error) {
 		}
 	}
 
-	appName := append([]byte("reims-go"), 0)
+	appName := append([]byte("lemon-unr"), 0)
 	appInfo := vkApplicationInfo{
 		sType:            vkStructureTypeAppInfo,
 		pApplicationName: uintptr(unsafe.Pointer(&appName[0])),

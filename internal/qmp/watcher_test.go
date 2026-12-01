@@ -11,7 +11,7 @@ import (
 )
 
 func TestHasWin10RebootUnixArgs(t *testing.T) {
-	sock := "D:\\VM data\\group,1\\reims-go-reboot.sock"
+	sock := "D:\\VM data\\group,1\\lemon-unr-reboot.sock"
 	args := MergeWin10RebootUnixArgs("-machine q35", sock)
 	if !HasWin10RebootUnixArgs(args, sock) {
 		t.Fatal("saved socket with escaped comma and quoted path was not recognized")
@@ -19,7 +19,7 @@ func TestHasWin10RebootUnixArgs(t *testing.T) {
 	if HasWin10RebootUnixArgs(strings.ReplaceAll(args, "-no-reboot", ""), sock) {
 		t.Fatal("recognized a monitor without the cold-reboot flag")
 	}
-	if HasWin10RebootUnixArgs(args, "D:/other/reims-go-reboot.sock") {
+	if HasWin10RebootUnixArgs(args, "D:/other/lemon-unr-reboot.sock") {
 		t.Fatal("recognized a different monitor")
 	}
 	if HasWin10RebootUnixArgs("-no-reboot -qmp tcp:127.0.0.1:45555,server=on,wait=off", sock) {
@@ -28,26 +28,26 @@ func TestHasWin10RebootUnixArgs(t *testing.T) {
 }
 
 func TestMergeWin10RebootUnixArgs(t *testing.T) {
-	got := MergeWin10RebootUnixArgs("", `D:\Data\reims-go\vms\m0\reims-go-reboot.sock`)
-	want := "-no-reboot -qmp unix:D:/Data/reims-go/vms/m0/reims-go-reboot.sock,server=on,wait=off"
+	got := MergeWin10RebootUnixArgs("", `D:\Data\lemon-unr\vms\m0\lemon-unr-reboot.sock`)
+	want := "-no-reboot -qmp unix:D:/Data/lemon-unr/vms/m0/lemon-unr-reboot.sock,server=on,wait=off"
 	if got != want {
 		t.Fatalf("empty merge: got %q, want %q", got, want)
 	}
 
 	// Migrates legacy insecure TCP QMP args and preserves unrelated flags.
-	got = MergeWin10RebootUnixArgs("-boot menu=on -qmp 'tcp:127.0.0.1:58557,server=on,wait=off' -no-reboot -d guest_errors", `D:\Data\vms\m0\reims-go-reboot.sock`)
-	want = "-boot menu=on -d guest_errors -no-reboot -qmp unix:D:/Data/vms/m0/reims-go-reboot.sock,server=on,wait=off"
+	got = MergeWin10RebootUnixArgs("-boot menu=on -qmp 'tcp:127.0.0.1:58557,server=on,wait=off' -no-reboot -d guest_errors", `D:\Data\vms\m0\lemon-unr-reboot.sock`)
+	want = "-boot menu=on -d guest_errors -no-reboot -qmp unix:D:/Data/vms/m0/lemon-unr-reboot.sock,server=on,wait=off"
 	if got != want {
 		t.Fatalf("legacy tcp migration: got %q, want %q", got, want)
 	}
 
 	// Idempotent replacement with spaces and commas in path.
-	got = MergeWin10RebootUnixArgs(got, `D:\My Data\vm,1\reims-go-reboot.sock`)
-	want = `-boot menu=on -d guest_errors -no-reboot -qmp "unix:D:/My Data/vm,,1/reims-go-reboot.sock,server=on,wait=off"`
+	got = MergeWin10RebootUnixArgs(got, `D:\My Data\vm,1\lemon-unr-reboot.sock`)
+	want = `-boot menu=on -d guest_errors -no-reboot -qmp "unix:D:/My Data/vm,,1/lemon-unr-reboot.sock,server=on,wait=off"`
 	if got != want {
 		t.Fatalf("space/comma path merge: got %q, want %q", got, want)
 	}
-	got2 := MergeWin10RebootUnixArgs(got, `D:\Data\vms\m0\reims-go-reboot.sock`)
+	got2 := MergeWin10RebootUnixArgs(got, `D:\Data\vms\m0\lemon-unr-reboot.sock`)
 	if strings.Count(got2, "-qmp ") != 1 {
 		t.Fatalf("expected single -qmp after replace, got %q", got2)
 	}
@@ -55,7 +55,7 @@ func TestMergeWin10RebootUnixArgs(t *testing.T) {
 
 func TestRebootSocketPathFallback(t *testing.T) {
 	shortDir := filepath.Join("D:", "Data", "vms", "m0")
-	if p := RebootSocketPath(shortDir, filepath.Join("D:", "Data", "tmp"), "m0"); !strings.HasSuffix(p, "reims-go-reboot.sock") {
+	if p := RebootSocketPath(shortDir, filepath.Join("D:", "Data", "tmp"), "m0"); !strings.HasSuffix(p, "lemon-unr-reboot.sock") {
 		t.Fatalf("short path unexpected: %q", p)
 	}
 	longDir := filepath.Join("D:", strings.Repeat("verylongdir/", 10), "m0")
@@ -68,7 +68,7 @@ func TestRebootSocketPathFallback(t *testing.T) {
 
 func runMockQMPUnix(t *testing.T, eventJSON string) (bool, error) {
 	t.Helper()
-	sockPath := filepath.Join(t.TempDir(), "reims-go-reboot.sock")
+	sockPath := filepath.Join(t.TempDir(), "lemon-unr-reboot.sock")
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
 		t.Fatal(err)

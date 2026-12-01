@@ -1,12 +1,12 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "reims-go",
-  "outputfilename": "reims-go",
+  "name": "lemon-unr",
+  "outputfilename": "lemon-unr",
   "frontend:install": "pnpm install",
   "frontend:build": "pnpm run build",
   "frontend:dev:watcher": "pnpm run dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "reims-go"
+    "name": "Lemon-UNR"
   }
 }

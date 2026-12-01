@@ -1,7 +1,7 @@
 package app
 
 // What the desktop window does with cli.WindowArgs: from its own launch
-// (`reims-go --background --start-vm=…`) or from a later `reims-go` run
+// (`lemon-unr --background --start-vm=…`) or from a later `lemon-unr` run
 // (Wails OnSecondInstanceLaunch). See internal/cli/window_args.go.
 
 import (
@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/cli"
+	"github.com/lemon-casino/UNR/internal/cli"
 	"github.com/wailsapp/wails/v2/pkg/options"
 )
 
@@ -26,7 +26,7 @@ func (a *App) afterStartup() {
 	a.handleWindowArgs(launch, false)
 }
 
-// onSecondInstance handles another `reims-go.exe` started while this one runs.
+// onSecondInstance handles another `lemon-unr.exe` started while this one runs.
 func (a *App) onSecondInstance(data options.SecondInstanceData) {
 	w, ok := cli.ParseWindowArgs(data.Args)
 	if !ok {
@@ -50,7 +50,7 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 	name := w.StartVM
 	result := a.startResultPath(w.StartResult)
 	if w.StartResult != "" && result == "" {
-		a.emitLog(name, "Ignored a start result path outside the Reims-Go temp folder: "+w.StartResult)
+		a.emitLog(name, "Ignored a start result path outside the Lemon-UNR temp folder: "+w.StartResult)
 	}
 	a.emitLog(name, "Start requested from the command line")
 	go func() {
@@ -116,7 +116,7 @@ func (a *App) releaseLogs(source string, c *logCapture) []string {
 
 // startResultPath accepts only a result file directly in this data root's
 // temp folder named like the ones `vm start` makes, so a launch argument
-// can't make Reims-Go overwrite an arbitrary file.
+// can't make Lemon-UNR overwrite an arbitrary file.
 func (a *App) startResultPath(p string) string {
 	if p == "" {
 		return ""

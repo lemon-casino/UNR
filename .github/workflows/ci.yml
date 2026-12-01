@@ -58,11 +58,11 @@ jobs:
           go test ./...
           go vet ./...
 
-      - name: Build reims-go.exe (window + command-line mode)
+      - name: Build lemon-unr.exe (window + command-line mode)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build/bin | Out-Null
-          go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o build/bin/reims-go.exe .
+          go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o build/bin/lemon-unr.exe .
           # Command-line mode must still answer through a pipe from the GUI-subsystem build.
-          $out = & build/bin/reims-go.exe version | Out-String
-          if ($LASTEXITCODE -ne 0 -or $out -notmatch '^reims-go ') { throw "reims-go.exe version failed: $out" }
+          $out = & build/bin/lemon-unr.exe version | Out-String
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch '^lemon-unr ') { throw "lemon-unr.exe version failed: $out" }

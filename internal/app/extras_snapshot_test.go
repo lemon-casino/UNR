@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
 )
 
 func TestParseDiskSnapshotsJSON(t *testing.T) {
@@ -55,7 +55,7 @@ func TestSanitizeVMNoteAndStorageBreakdown(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(inst, "tahoe.img"), make([]byte, 1000), 0o644)
 	_ = os.WriteFile(filepath.Join(rtDir, "qemu.exe"), make([]byte, 300), 0o644)
 	_ = os.WriteFile(filepath.Join(root, "cache", "download.tmp"), make([]byte, 75), 0o644)
-	_ = os.WriteFile(filepath.Join(root, "reims-go.json"), make([]byte, 25), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "lemon-unr.json"), make([]byte, 25), 0o644)
 
 	bd := computeStorageBreakdown(root, vms, inst, "")
 	if bd.VMsBytes != 700 || bd.InstallersBytes != 1000 || bd.RuntimesBytes != 400 || bd.TotalBytes != 2100 {

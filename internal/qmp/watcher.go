@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const rebootSocketName = "reims-go-reboot.sock"
+const rebootSocketName = "lemon-unr-reboot.sock"
 
 type qmpEvent struct {
 	Event string `json:"event"`
@@ -42,7 +42,7 @@ func RebootSocketPath(vmDir, tmpDir, vmName string) string {
 	return filepath.Join(vmDir, "q-"+short+".sock")
 }
 
-// StripLegacyWin10RebootArgs removes reims-go managed Win10 cold-reboot args
+// StripLegacyWin10RebootArgs removes lemon-unr managed Win10 cold-reboot args
 // (`-no-reboot` + `-qmp <managed>`) ONLY when a managed QMP target is present,
 // preserving any user hand-written `-no-reboot` on hosts without managed QMP.
 func StripLegacyWin10RebootArgs(existing string) string {
@@ -103,7 +103,7 @@ func win10RebootUnixTarget(sockPath string) string {
 	return "unix:" + escaped + ",server=on,wait=off"
 }
 
-// HasWin10RebootUnixArgs checks for the private socket Reims-Go configured,
+// HasWin10RebootUnixArgs checks for the private socket Lemon-UNR configured,
 // without accepting other monitors declared in extra-args.
 func HasWin10RebootUnixArgs(extraArgs, sockPath string) bool {
 	tokens := splitShellTokens(extraArgs)

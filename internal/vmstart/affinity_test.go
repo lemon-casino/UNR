@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/lemon-casino/UNR/internal/host"
 )
 
 func TestVMAffinityRoundTripAndResolve(t *testing.T) {

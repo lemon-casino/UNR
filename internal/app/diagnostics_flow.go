@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 type diagnosticsBundle struct {
@@ -164,7 +164,7 @@ func (a *App) ExportDiagnostics(name string) (string, error) {
 	}
 
 	reportsDir := filepath.Join(cfgCopy.DataRoot, "reports")
-	zipName := fmt.Sprintf("reims-go-diag-%s-%s.zip", label, time.Now().Format("20060102-150405"))
+	zipName := fmt.Sprintf("lemon-unr-diag-%s-%s.zip", label, time.Now().Format("20060102-150405"))
 	zipPath := filepath.Join(reportsDir, zipName)
 	if err := writeDiagnosticsZip(zipPath, bundle); err != nil {
 		return "", err

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/netproxy"
+	"github.com/lemon-casino/UNR/internal/netproxy"
 )
 
 // PinnedAsset describes a file that upstream `reims-util` caches under
@@ -77,7 +77,7 @@ func EnsureCachedAsset(ctx context.Context, xdgCacheDir string, asset PinnedAsse
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "reims-go")
+	req.Header.Set("User-Agent", "lemon-unr")
 
 	resp, err := client.Do(req)
 	if err != nil {

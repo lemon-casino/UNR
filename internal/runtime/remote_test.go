@@ -29,7 +29,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 	g.sums = hex.EncodeToString(sum[:]) + "  reims-runtime-win-x64-abc1234.tar.zst\n"
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repos/o/r/releases", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("User-Agent") != "reims-go" {
+		if r.Header.Get("User-Agent") != "lemon-unr" {
 			t.Errorf("User-Agent = %q", r.Header.Get("User-Agent"))
 		}
 		base := g.srv.URL
@@ -67,11 +67,11 @@ func (g *fakeGitHub) source() Source {
 }
 
 func TestDefaultSourceUsesRuntimeFork(t *testing.T) {
-	t.Setenv("REIMS_GO_RELEASES_REPO", "")
+	t.Setenv("LEMON_UNR_RELEASES_REPO", "")
 	if got := DefaultSource().Repo; got != "yxc0915/reims-vgpu" {
 		t.Fatalf("default runtime repository = %q", got)
 	}
-	t.Setenv("REIMS_GO_RELEASES_REPO", "example/runtime")
+	t.Setenv("LEMON_UNR_RELEASES_REPO", "example/runtime")
 	if got := DefaultSource().Repo; got != "example/runtime" {
 		t.Fatalf("overridden runtime repository = %q", got)
 	}
@@ -266,7 +266,7 @@ func TestListRemoteFallsBackToWebOnRateLimit(t *testing.T) {
     <link rel="alternate" href="https://github.com/o/r/releases/tag/runtime-3731afd"/>
   </entry>
   <entry>
-    <title>Reims-Go v0.2.4</title>
+    <title>Lemon-UNR v0.2.4</title>
     <updated>2026-11-29T07:00:00Z</updated>
     <link rel="alternate" href="https://github.com/o/r/releases/tag/v0.2.4"/>
   </entry>

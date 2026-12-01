@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 // Activator runs when a plugin transitions to active; all side effects must be
@@ -39,7 +39,7 @@ type PluginDef struct {
 	ApprovedPermissions []string
 	// NeedsApproval indicates high-risk permissions or community L3 awaiting approval.
 	NeedsApproval bool
-	// System marks a builtin that Reims-Go cannot work without: it is always
+	// System marks a builtin that Lemon-UNR cannot work without: it is always
 	// desired and cannot be disabled or removed.
 	System bool
 }
@@ -260,7 +260,7 @@ func (r *Registry) SetDesired(ctx context.Context, id string, enabled bool) erro
 		system := ok && e.def.System
 		r.mu.RUnlock()
 		if system {
-			return fmt.Errorf("plugin %q is part of Reims-Go core and cannot be disabled", id)
+			return fmt.Errorf("plugin %q is part of Lemon-UNR core and cannot be disabled", id)
 		}
 		if err := r.checkNotInUse(id); err != nil {
 			return err

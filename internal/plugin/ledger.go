@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const ArgLedgerFileName = ".reims-go-arg-ledger.json"
+const ArgLedgerFileName = ".lemon-unr-arg-ledger.json"
 
 // AllowedQEMUOptionFamilies lists the QEMU argument families external plugins
 // are allowed to contribute via StartIntent (§4.4, M1). File/socket/host-memory
@@ -118,7 +118,7 @@ type ArgLedger struct {
 	Owners  map[string][]ArgFragment `json:"owners"` // pluginID -> fragments
 }
 
-// LoadArgLedger reads `<vmDir>/.reims-go-arg-ledger.json`. Missing file returns empty ledger.
+// LoadArgLedger reads `<vmDir>/.lemon-unr-arg-ledger.json`. Missing file returns empty ledger.
 func LoadArgLedger(vmDir string) (*ArgLedger, error) {
 	if strings.TrimSpace(vmDir) == "" {
 		return &ArgLedger{Version: 1, Owners: map[string][]ArgFragment{}}, nil
@@ -144,7 +144,7 @@ func LoadArgLedger(vmDir string) (*ArgLedger, error) {
 	return &ledger, nil
 }
 
-// SaveArgLedger atomically writes `<vmDir>/.reims-go-arg-ledger.json`.
+// SaveArgLedger atomically writes `<vmDir>/.lemon-unr-arg-ledger.json`.
 func SaveArgLedger(vmDir string, ledger *ArgLedger) error {
 	if strings.TrimSpace(vmDir) == "" || ledger == nil {
 		return nil

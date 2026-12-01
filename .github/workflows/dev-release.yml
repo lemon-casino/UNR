@@ -163,11 +163,11 @@ jobs:
           $ver = $env:DEV_VERSION
           $dist = 'dist-release'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          $verPkg = 'github.com/Nwflower/reims-go/internal/version'
-          $guiOut = Join-Path $dist "reims-go-$ver-windows-amd64.exe"
-          wails build -s -trimpath -ldflags "-s -w -X $verPkg.Version=$ver" -o "reims-go-$ver-windows-amd64.exe"
+          $verPkg = 'github.com/lemon-casino/UNR/internal/version'
+          $guiOut = Join-Path $dist "lemon-unr-$ver-windows-amd64.exe"
+          wails build -s -trimpath -ldflags "-s -w -X $verPkg.Version=$ver" -o "lemon-unr-$ver-windows-amd64.exe"
           if ($LASTEXITCODE) { throw "wails build failed ($LASTEXITCODE)" }
-          Copy-Item (Join-Path 'build\bin' "reims-go-$ver-windows-amd64.exe") $guiOut
+          Copy-Item (Join-Path 'build\bin' "lemon-unr-$ver-windows-amd64.exe") $guiOut
           $zipOut = [IO.Path]::ChangeExtension($guiOut, '.zip')
           Compress-Archive -LiteralPath @($guiOut, 'LICENSE', 'NOTICE.md') -DestinationPath $zipOut -CompressionLevel Optimal -Force
           $lines = @(Get-Item -LiteralPath $guiOut, $zipOut | ForEach-Object {
@@ -189,7 +189,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $notesFile) -or (Get-Item -LiteralPath $notesFile).Length -eq 0) {
             throw "Release notes file is missing or empty: $notesFile"
           }
-          $title = "Reims-Go Dev ($ver)"
+          $title = "Lemon-UNR Dev ($ver)"
           $files = @(Get-ChildItem -LiteralPath 'dist-release' -File | Select-Object -ExpandProperty FullName)
           $keepNames = @($files | ForEach-Object { [IO.Path]::GetFileName($_) })
 

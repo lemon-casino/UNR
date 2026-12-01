@@ -38,11 +38,11 @@ body:
     id: env
     attributes:
       label: Host & Runtime Environment / 宿主机与运行时环境
-      description: Paste `reims-go doctor` output or fill in the summary below (redact any sensitive info) / 建议粘贴 `reims-go doctor` 输出或填写以下信息
+      description: Paste `lemon-unr doctor` output or fill in the summary below (redact any sensitive info) / 建议粘贴 `lemon-unr doctor` 输出或填写以下信息
       placeholder: |
         - Windows: e.g. Windows 11 24H2 / Windows 10 22H2 (Build 19045)
         - CPU / GPU: e.g. i7-12700K / RTX 4070 Ti (Driver version)
-        - Reims-Go: e.g. v0.2.8
+        - Lemon-UNR: e.g. v0.2.8
         - Runtime: e.g. runtime-3731afd (stable / alpha)
         - macOS guest: e.g. macOS 26.x
     validations:

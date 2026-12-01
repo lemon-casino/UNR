@@ -1,6 +1,6 @@
 {
   "doctor.gpu.probe_failed": "Vulkan probe failed ({detail}). Run vulkaninfo --summary to check the driver.",
-  "doctor.title": "Reims-Go Host Environment Check",
+  "doctor.title": "Lemon-UNR Host Environment Check",
   "doctor.os": "Operating System",
   "doctor.cpu": "CPU & Core Topology",
   "doctor.pcores": "P-Cores (Performance)",
@@ -82,7 +82,7 @@
     ]
   },
   "doctor.runtime": "Portable Runtime",
-  "doctor.runtime.none": "Not installed (run `reims-go runtime install <archive>`)",
+  "doctor.runtime.none": "Not installed (run `lemon-unr runtime install <archive>`)",
   "doctor.runtime.active": {
     "message": "Active: {commit} ({dir})",
     "$params": [
@@ -193,12 +193,12 @@
   "vm.install_guide.step1": "1. Open 'Disk Utility', select 'QEMU HARDDISK Media', and Erase as APFS.",
   "vm.install_guide.step2": "2. Back in the Recovery window, choose 'Reinstall macOS' and install onto the disk you erased (it restarts a few times).",
   "vm.install_guide.step3": {
-    "message": "3. When Setup Assistant appears, run `reims-go vm eject {name}` (or click 'Exit recovery mode') to remove the installer at next start.",
+    "message": "3. When Setup Assistant appears, run `lemon-unr vm eject {name}` (or click 'Exit recovery mode') to remove the installer at next start.",
     "$params": [
       "name"
     ]
   },
-  "err.runtime_not_installed": "no active portable runtime found; run `reims-go runtime install <archive>` first",
+  "err.runtime_not_installed": "no active portable runtime found; run `lemon-unr runtime install <archive>` first",
   "err.vm_not_running": "VM {name} is not running",
   "err.fullscreen_vmware_svga": "Press Ctrl+Alt+F in the QEMU window for {name} to toggle full screen",
   "err.vm_window_not_found": "Couldn’t find the display window for {name}",
@@ -211,12 +211,12 @@
   "err.update_not_ready": "Download the update first",
   "err.update_changed": "The downloaded update changed on disk; download it again",
   "err.update_not_writable": {
-    "message": "Can't write to the folder Reims-Go runs from ({dir}); move it somewhere writable, or update from the release page",
+    "message": "Can't write to the folder Lemon-UNR runs from ({dir}); move it somewhere writable, or update from the release page",
     "$params": [
       "dir"
     ]
   },
-  "err.update_relaunch": "The new version is installed but didn't reopen; start Reims-Go again",
+  "err.update_relaunch": "The new version is installed but didn't reopen; start Lemon-UNR again",
   "err.commit_memory": {
     "message": "Not enough memory to start: this VM needs {need, number, .0} GB and Windows can commit only {avail, number, .1} GB more. Close some programs, or set its memory to {rec, number, .0} GB",
     "$params": [
@@ -229,7 +229,7 @@
   "err.whpx_no_hypervisor": "Windows Hypervisor is not active (unrelated to disk space). Ensure Intel VT-x / AMD SVM is enabled in BIOS, enable WHPX on the Host page, run `bcdedit /set hypervisorlaunchtype auto` as Administrator, and restart Windows",
   "err.whpx_unsupported": "Windows Hypervisor Platform (WHPX) is not supported on this OS; Windows 10 1803 or newer is required",
   "installer.paused": {
-    "message": "Paused. Run `reims-go installer download {ver}` again to continue where it stopped.",
+    "message": "Paused. Run `lemon-unr installer download {ver}` again to continue where it stopped.",
     "$params": [
       "ver"
     ]
@@ -270,7 +270,7 @@
     ]
   },
   "plugin.needs_approval": {
-    "message": "Note: plugin requires high-risk permission approval; run: reims-go plugin enable --approve-high-risk {id}",
+    "message": "Note: plugin requires high-risk permission approval; run: lemon-unr plugin enable --approve-high-risk {id}",
     "$params": [
       "id"
     ]
@@ -388,25 +388,25 @@
       "backend"
     ]
   },
-  "tray.running.one": "Reims-Go — 1 VM running",
+  "tray.running.one": "Lemon-UNR — 1 VM running",
   "tray.running.many": {
-    "message": "Reims-Go — {count} VMs running",
+    "message": "Lemon-UNR — {count} VMs running",
     "$params": [
       "count"
     ]
   },
   "tray.running": {
-    "message": "{count, plural, one {Reims-Go — # VM running} other {Reims-Go — # VMs running}}",
+    "message": "{count, plural, one {Lemon-UNR — # VM running} other {Lemon-UNR — # VMs running}}",
     "$params": [
       "count"
     ]
   },
   "tray.menu.show": {
-    "message": "&Show Reims-Go",
+    "message": "&Show Lemon-UNR",
     "$comment": "系统托盘默认菜单项：东亚使用括号后置助记键，西文使用前置 &"
   },
   "tray.menu.new_vm": "&New Virtual Machine…",
-  "tray.menu.quit": "&Quit Reims-Go",
+  "tray.menu.quit": "&Quit Lemon-UNR",
   "tray.menu.start": "&Start",
   "tray.menu.suspend": "Sus&pend",
   "tray.menu.resume": "Res&ume",
@@ -419,7 +419,7 @@
   "tray.menu.toggle_fullscreen": "Toggle full screen",
   "tray.menu.screenshot": "&Copy Screenshot",
   "tray.menu.shared_folder": "Open S&hared Folder",
-  "tray.menu.open_in_app": "Show in &Reims-Go",
+  "tray.menu.open_in_app": "Show in &Lemon-UNR",
   "tray.state.running": "Running",
   "tray.state.stopped": "Stopped",
   "tray.state.suspended": "Suspended",
@@ -826,10 +826,10 @@
     ]
   },
   "affinity.summary.all": "all",
-  "cli.usage.header": "reims-go - Portable one-stop reims-vgpu launcher for Windows",
+  "cli.usage.header": "lemon-unr - Portable one-stop reims-vgpu launcher for Windows",
   "cli.usage.section_usage": "Usage:",
-  "cli.usage.line_gui": "  reims-go                   Open the window (--background: tray only, no window)",
-  "cli.usage.line_cmd": "  reims-go [--lang <BCP-47|auto|en-XA>] [--data-root DIR] <command> [args]",
+  "cli.usage.line_gui": "  lemon-unr                   Open the window (--background: tray only, no window)",
+  "cli.usage.line_cmd": "  lemon-unr [--lang <BCP-47|auto|en-XA>] [--data-root DIR] <command> [args]",
   "cli.usage.ps_hint": "  Interactive PowerShell / cmd return to the prompt early; pipe the output (e.g. | Out-Host)\n  to wait for the command and get its exit code.",
   "cli.usage.section_commands": "Commands:",
   "cli.usage.cmd_doctor": "  doctor                     Inspect host (WHPX / Vulkan GPUs / P-E cores / disk / runtime)",
@@ -841,10 +841,11 @@
   "cli.usage.cmd_rt_remove": "  runtime remove <commit>    Remove an inactive installed runtime version",
   "cli.usage.cmd_vm_list": "  vm list                    List virtual machines",
   "cli.usage.cmd_vm_create": "  vm create [options] <name> Create a macOS VM (custom dir, CPUs, RAM, disk size, GPU)",
+  "cli.usage.cmd_vm_import": "  vm import [--name N] <dir> Import an existing VM folder in place (requires vm.toml)",
   "cli.usage.cmd_vm_set": "  vm set [options] <name>    Update VM settings (applies on next start)",
   "cli.usage.cmd_vm_resize": "  vm resize <name> <size>    Expand stopped VM disk (e.g. 256G or +64G)",
   "cli.usage.cmd_vm_compact": "  vm compact <name>          Compact stopped .qcow2 disk to reclaim unused space",
-  "cli.usage.cmd_vm_start": "  vm start <name>            Start a VM in the Reims-Go window process (launched in the tray if needed),\n                             with clipboard and shared folders; with --data-root it starts in this process",
+  "cli.usage.cmd_vm_start": "  vm start <name>            Start a VM in the Lemon-UNR window process (launched in the tray if needed),\n                             with clipboard and shared folders; with --data-root it starts in this process",
   "cli.usage.cmd_vm_stop": "  vm stop|eject <name>       Stop / eject installer",
   "cli.usage.cmd_vm_suspend": "  vm suspend <name>          Suspend a running VM to disk for fast resume across restarts",
   "cli.usage.cmd_vm_resume": "  vm resume <name>           Resume a suspended VM from disk",
@@ -857,38 +858,38 @@
   "cli.usage.cmd_plugin": "  plugin list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run\n                             Manage built-in extensions, language packs, market, packaging and security checks",
   "cli.usage.cmd_version": "  version                    Show current version",
   "cli.start.running_in_tray": {
-    "message": "{name} is starting (Reims-Go is running in the tray).",
+    "message": "{name} is starting (Lemon-UNR is running in the tray).",
     "$params": [
       "name"
     ]
   },
   "cli.start.handing_to_window": {
-    "message": "Handing {name} to the running Reims-Go...",
+    "message": "Handing {name} to the running Lemon-UNR...",
     "$params": [
       "name"
     ]
   },
   "cli.start.spawning_tray": {
-    "message": "Starting Reims-Go in the tray to run {name}...",
+    "message": "Starting Lemon-UNR in the tray to run {name}...",
     "$params": [
       "name"
     ]
   },
   "cli.start.canceled": {
-    "message": "stopped waiting; Reims-Go keeps starting {name}",
+    "message": "stopped waiting; Lemon-UNR keeps starting {name}",
     "$params": [
       "name"
     ]
   },
   "cli.start.timeout": {
-    "message": "Reims-Go did not report starting {name} within {timeout}; check its log panel (quit it first if it is an older version)",
+    "message": "Lemon-UNR did not report starting {name} within {timeout}; check its log panel (quit it first if it is an older version)",
     "$params": [
       "name",
       "timeout"
     ]
   },
   "cli.start.managed_ok": {
-    "message": "{name} is running, looked after by the Reims-Go window process; once macOS is up, a guest with Guest Tools installed gets clipboard and shared folders",
+    "message": "{name} is running, looked after by the Lemon-UNR window process; once macOS is up, a guest with Guest Tools installed gets clipboard and shared folders",
     "$params": [
       "name"
     ]
@@ -1081,7 +1082,7 @@
     ]
   },
   "validate.port_conflict_reserved": {
-    "message": "Host port {port} is reserved for Reims-Go's internal {detail} service",
+    "message": "Host port {port} is reserved for Lemon-UNR's internal {detail} service",
     "$params": [
       "port",
       "detail"
@@ -1091,6 +1092,47 @@
     "message": "Host port {port} is currently in use by another process on this PC",
     "$params": [
       "port"
+    ]
+  },
+  "import.err.not_found": "Folder does not exist or cannot be accessed",
+  "import.err.not_dir": "Selected path is not a folder",
+  "import.err.missing_vm_toml": "No vm.toml found in this folder — choose a VM folder containing vm.toml",
+  "import.err.missing_vm_toml_has_disk": {
+    "message": "No vm.toml found; detected disk image {file} — use Existing disk mode instead",
+    "$params": [
+      "file"
+    ]
+  },
+  "import.err.invalid_vm_toml": "vm.toml is missing a required disk entry",
+  "import.err.missing_disk": {
+    "message": "Disk file referenced by vm.toml was not found: {disk}",
+    "$params": [
+      "disk"
+    ]
+  },
+  "import.err.already_imported": {
+    "message": "This folder is already in your VM list (as “{name}”)",
+    "$params": [
+      "name"
+    ]
+  },
+  "import.err.verify_failed": {
+    "message": "reims-ctl failed to verify the VM config: {detail}",
+    "$params": [
+      "detail"
+    ]
+  },
+  "import.err.wrap": {
+    "message": "{detail}",
+    "$params": [
+      "detail"
+    ]
+  },
+  "vm.imported": {
+    "message": "Imported VM {name} ({dir})",
+    "$params": [
+      "name",
+      "dir"
     ]
   }
 }

@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/locales"
+	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/locales"
 )
 
 type localeDomainSpec struct {
@@ -32,7 +32,7 @@ var canonicalLocaleDomains = []localeDomainSpec{
 	{Key: "macosGlossary", FileName: "macos-glossary.json", IsUI: true, IsNative: true},
 }
 
-// LocaleInitOptions configures scaffolding for `reims-go plugin locale init`.
+// LocaleInitOptions configures scaffolding for `lemon-unr plugin locale init`.
 type LocaleInitOptions struct {
 	Locale    string
 	OutDir    string
@@ -63,7 +63,7 @@ type LocaleCheckReport struct {
 }
 
 // InitLocalePack scaffolds a v2 L1 Language Pack directory (or cross-plugin
-// override template when opts.ForPlugin is set) from Reims-Go's embedded catalogs.
+// override template when opts.ForPlugin is set) from Lemon-UNR's embedded catalogs.
 func InitLocalePack(opts LocaleInitOptions) error {
 	canon, ok := i18n.ParseLocale(opts.Locale)
 	if !ok {
@@ -171,8 +171,8 @@ func InitLocalePack(opts LocaleInitOptions) error {
 			Extra: map[string]string{string(canon): lc.Label},
 		},
 		Description: LocalizedText{
-			ZhCN: fmt.Sprintf("为 Reims-Go 提供 %s 界面与命令行本地化支持", lc.Label),
-			EnUS: fmt.Sprintf("Provides %s UI and CLI localization for Reims-Go", lc.Label),
+			ZhCN: fmt.Sprintf("为 Lemon-UNR 提供 %s 界面与命令行本地化支持", lc.Label),
+			EnUS: fmt.Sprintf("Provides %s UI and CLI localization for Lemon-UNR", lc.Label),
 		},
 		License: "Apache-2.0",
 		Engines: Engines{

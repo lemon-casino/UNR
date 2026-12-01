@@ -22,8 +22,8 @@ func TestGuestAgentClipboardScript(t *testing.T) {
 	if start < 0 || end <= start {
 		t.Fatal("missing generated clipboard code")
 	}
-	if !strings.Contains(agent, `"agent_version\":9}`) {
-		t.Fatal("missing agent version 9")
+	if !strings.Contains(agent, `"agent_version\":10}`) {
+		t.Fatal("missing agent version 10")
 	}
 	if !strings.Contains(agent[start:end], `-H "Content-Type: $ct" ${1+"$@"}`) {
 		t.Fatal("POST must guard empty positional arguments under Bash 3.2 set -u")

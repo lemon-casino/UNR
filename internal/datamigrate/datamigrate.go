@@ -6,7 +6,7 @@
 // one. A release that has dropped the steps for very old layouts can tell
 // from the stamp that an intermediate release is needed.
 //
-// The stamp lives in its own file, not in reims-go.json, because
+// The stamp lives in its own file, not in lemon-unr.json, because
 // config.Save rewrites that file from its struct and an older release
 // would drop a field it does not know.
 package datamigrate
@@ -21,7 +21,7 @@ import (
 )
 
 // StampFile sits at the root of the data folder.
-const StampFile = ".reims-go-data.json"
+const StampFile = ".lemon-unr-data.json"
 
 // CurrentVersion is the data layout this build writes. Bump it together
 // with a new Step.

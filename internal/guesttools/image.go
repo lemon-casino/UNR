@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/lemon-casino/UNR/internal/installer"
 )
 
 const (
@@ -20,10 +20,10 @@ const (
 var guestFileSync string
 
 // BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, Guest Tools 9 POSIX agent script
+// containing the per-VM Bearer token config, Guest Tools 10 POSIX agent script
 // (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
-// sync, caffeinate prevent-sleep daemon, and optional host proxy shell sync),
-// plus install/uninstall/pmset scripts.
+// sync, caffeinate prevent-sleep daemon, optional host proxy shell sync, and
+// bidirectional drag-and-drop), plus install/uninstall/pmset scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
@@ -70,17 +70,18 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the Guest Tools 9 stock-macOS POSIX shell daemon
+// GuestAgentScript returns the Guest Tools 10 stock-macOS POSIX shell daemon
 // (no Xcode or Python required):
 //   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
 //   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
 //   - Host-controlled read-only Windows fixed-drive mounts with automatic unmount
 //   - Host-controlled custom shared folder mounts
 //   - Host-controlled optional shell proxy env sync (one-click enable/clear)
+//   - Bidirectional file & folder drag-and-drop (Windows <-> macOS Desktop)
 //   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools 9: clipboard, WebDAV shares, read-only Windows drives, proxy sync, prevent-sleep.
+# Reims Guest Tools 10: clipboard, WebDAV shares, Windows drives, proxy sync, bidirectional DnD, prevent-sleep.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -106,6 +107,8 @@ rm -f "$INJECT_LOCK" 2>/dev/null || true
 
 CAFFEINATE_PID=""
 TEXT_INPUT_PID=""
+DND_INBOX_PID=""
+DND_OUT_PID=""
 
 cleanup() {
     if [ -n "$CAFFEINATE_PID" ]; then
@@ -113,6 +116,12 @@ cleanup() {
     fi
     if [ -n "$TEXT_INPUT_PID" ]; then
         kill "$TEXT_INPUT_PID" 2>/dev/null || true
+    fi
+    if [ -n "$DND_INBOX_PID" ]; then
+        kill "$DND_INBOX_PID" 2>/dev/null || true
+    fi
+    if [ -n "$DND_OUT_PID" ]; then
+        kill "$DND_OUT_PID" 2>/dev/null || true
     fi
     rm -f "$INJECT_LOCK" 2>/dev/null || true
 }
@@ -195,7 +204,7 @@ drive_mount_failures=""
 previous_desired_drives=""
 previous_proxy_url="__unset__"
 
-` + folderMountHelpers + proxyShellHelpers + `
+` + folderMountHelpers + proxyShellHelpers + dndShellHelpers + `
 
 mount_authenticated_webdav() (
     token_length=${#REIMS_TOKEN}
@@ -423,7 +432,7 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":9}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":10}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -640,6 +649,10 @@ text_input_loop() {
 
 text_input_loop &
 TEXT_INPUT_PID=$!
+dnd_inbox_loop &
+DND_INBOX_PID=$!
+dnd_out_loop &
+DND_OUT_PID=$!
 
 while :; do
     if [ $((tick % 5)) -eq 0 ]; then
@@ -669,7 +682,8 @@ set -e
 
 SRC="/Volumes/REIMSTOOLS"
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
-PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
+PLIST="$HOME/Library/LaunchAgents/com.lemonunr.guest-tools.plist"
+LEGACY_PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
 SHARE_SYNC="$HOME/ReimsShare"
 SHARE_MOUNT="$HOME/ReimsShareMount"
 DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
@@ -716,7 +730,7 @@ cat >"$PLIST" <<EOF
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.reimsgo.guest-tools</string>
+  <string>com.lemonunr.guest-tools</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>LANG</key>
@@ -743,18 +757,21 @@ cat >"$PLIST" <<EOF
 </plist>
 EOF
 
+launchctl bootout "gui/$uid" "$LEGACY_PLIST" 2>/dev/null || launchctl unload "$LEGACY_PLIST" 2>/dev/null || true
+rm -f "$LEGACY_PLIST"
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
 launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
 
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools 9 installed and connected!"
+    echo "Reims Guest Tools 10 installed and connected!"
     echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
-    echo "Prevent-sleep: controlled live from Reims-Go host UI"
+    echo "Drag & drop: files and folders between Windows and macOS Desktop"
+    echo "Prevent-sleep: controlled live from Lemon-UNR host UI"
 else
-    echo "Reims Guest Tools 9 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools 10 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
 `)
 }
@@ -765,7 +782,8 @@ func GuestUninstallScript() []byte {
 set -e
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 CONF="$APP_DIR/config"
-PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
+PLIST="$HOME/Library/LaunchAgents/com.lemonunr.guest-tools.plist"
+LEGACY_PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
 SHARE_MOUNT="$HOME/ReimsShareMount"
 DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 FOLDER_MOUNT_ROOT="$HOME/ReimsSharedFolders"
@@ -774,6 +792,7 @@ FOLDER_DESKTOP_LINK="$HOME/Desktop/ReimsSharedFolders"
 [ ! -f "$CONF" ] || . "$CONF"
 ` + guestURLencode + folderMountHelpers + proxyShellHelpers + shareUnmountScript + `
 uid=$(id -u)
+launchctl bootout "gui/$uid" "$LEGACY_PLIST" 2>/dev/null || launchctl unload "$LEGACY_PLIST" 2>/dev/null || true
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
 if ! unmount_reims_shares; then
     echo "Reims Guest Tools shares are busy. Close files using the shares and retry uninstalling." >&2
@@ -783,7 +802,7 @@ remove_proxy_shell_blocks
 if owns_folder_link; then
     rm -f "$FOLDER_DESKTOP_LINK"
 fi
-rm -f "$PLIST"
+rm -f "$PLIST" "$LEGACY_PLIST"
 rm -rf "$APP_DIR"
 echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."
 `)
@@ -951,8 +970,8 @@ owns_folder_link() {
 `
 
 const proxyShellHelpers = `
-PROXY_START_MARK="# >>> reims-go proxy >>>"
-PROXY_END_MARK="# <<< reims-go proxy <<<"
+PROXY_START_MARK="# >>> lemon-unr proxy >>>"
+PROXY_END_MARK="# <<< lemon-unr proxy <<<"
 
 strip_proxy_block_from_file() {
     rc_file="$1"
@@ -1022,6 +1041,198 @@ EOF
     if [ -f "$HOME/.bash_profile" ]; then
         ensure_proxy_block_in_file "$HOME/.bash_profile"
     fi
+}
+`
+
+const dndShellHelpers = `
+unique_desktop_dest() {
+    base="$1"
+    is_dir="$2"
+    dest="$HOME/Desktop/$base"
+    if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+        printf '%s' "$dest"
+        return 0
+    fi
+    ext=""
+    stem="$base"
+    if [ "$is_dir" != "1" ]; then
+        case "$base" in
+            ?*.*)
+                ext=".${base##*.}"
+                stem="${base%.*}"
+                ;;
+        esac
+    fi
+    n=2
+    while [ "$n" -lt 10000 ]; do
+        cand="$HOME/Desktop/$stem ($n)$ext"
+        if [ ! -e "$cand" ] && [ ! -L "$cand" ]; then
+            printf '%s' "$cand"
+            return 0
+        fi
+        n=$((n + 1))
+    done
+    printf '%s' "$HOME/Desktop/$stem-$$$ext"
+}
+
+dnd_inbox_loop() {
+    hdr="$TMP_DIR/dnd_in_hdr"
+    while :; do
+        load_conf
+        if [ -z "$REIMS_HOST_URL" ] || [ -z "$REIMS_TOKEN" ]; then
+            sleep 2
+            continue
+        fi
+        code=$(curl -sS -m 30 -D "$hdr" -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $REIMS_TOKEN" \
+            "$REIMS_HOST_URL/v1/dnd/inbox?wait=25" 2>/dev/null || echo "000")
+        if [ "$code" = "200" ]; then
+            drop_id=$(awk 'tolower($1)=="x-drop-id:" {gsub(/\r/,"",$2); print $2; exit}' "$hdr")
+            if [ -n "$drop_id" ]; then
+                stage="$TMP_DIR/drop_$drop_id"
+                rm -rf "$stage" 2>/dev/null || true
+                mkdir -p "$stage" "$HOME/Desktop" 2>/dev/null || true
+                status="ok"
+                if curl -fsS -m 300 -H "Authorization: Bearer $REIMS_TOKEN" \
+                    "$REIMS_HOST_URL/v1/dnd/inbox/archive?id=$drop_id" 2>/dev/null | tar -xf - -C "$stage" 2>/dev/null; then
+                    moved=0
+                    for entry in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
+                        [ -e "$entry" ] || [ -L "$entry" ] || continue
+                        base=${entry##*/}
+                        is_dir=0
+                        [ -d "$entry" ] && [ ! -L "$entry" ] && is_dir=1
+                        dest=$(unique_desktop_dest "$base" "$is_dir")
+                        if mv "$entry" "$dest" 2>/dev/null; then
+                            moved=$((moved + 1))
+                        else
+                            status="move_failed"
+                        fi
+                    done
+                    if [ "$moved" -eq 0 ] && [ "$status" = "ok" ]; then
+                        status="empty"
+                    fi
+                else
+                    status="extract_failed"
+                fi
+                rm -rf "$stage" 2>/dev/null || true
+                curl -fsS -m 8 -X POST \
+                    -H "Authorization: Bearer $REIMS_TOKEN" \
+                    "$REIMS_HOST_URL/v1/dnd/inbox/ack?id=$drop_id&status=$status" >/dev/null 2>&1 || true
+            fi
+        elif [ "$code" != "204" ]; then
+            sleep 1
+        fi
+    done
+}
+
+read_mac_drag_pasteboard() {
+    command -v osascript >/dev/null 2>&1 || return 0
+    osascript -l JavaScript <<'JXA' 2>/dev/null || true
+ObjC.import('AppKit');
+var pbName = $.NSPasteboardNameDrag || $.NSDragPboard || $("Apple CFPasteboard drag");
+var pb = $.NSPasteboard.pasteboardWithName(pbName);
+var cc = pb ? Number(pb.changeCount) : -1;
+var out = [String(cc)];
+var seen = {};
+function addPath(p) {
+    if (!p || seen[p]) return;
+    seen[p] = true;
+    out.push(p);
+}
+if (pb) {
+    var items = pb.pasteboardItems;
+    if (items && items.count > 0) {
+        for (var i = 0; i < items.count; i++) {
+            var it = items.objectAtIndex(i);
+            var raw = it.stringForType("public.file-url");
+            if (!raw) continue;
+            var url = $.NSURL.URLWithString(raw);
+            if (url && url.isFileURL) {
+                var resolved = url.filePathURL;
+                if (resolved && resolved.path) {
+                    addPath(ObjC.unwrap(resolved.path));
+                }
+            }
+        }
+    }
+    if (out.length === 1) {
+        var legacy = pb.propertyListForType("NSFilenamesPboardType");
+        if (legacy) {
+            var arr = ObjC.deepUnwrap(legacy);
+            if (Array.isArray(arr)) {
+                for (var j = 0; j < arr.length; j++) {
+                    if (typeof arr[j] === "string") addPath(arr[j]);
+                }
+            }
+        }
+    }
+}
+out.join("\n");
+JXA
+}
+
+dnd_out_loop() {
+    hdr="$TMP_DIR/dnd_out_hdr"
+    pb_out="$TMP_DIR/dnd_out_pb"
+    last_drag_cc=$(read_mac_drag_pasteboard | head -n 1)
+    while :; do
+        load_conf
+        if [ -z "$REIMS_HOST_URL" ] || [ -z "$REIMS_TOKEN" ]; then
+            sleep 2
+            continue
+        fi
+        code=$(curl -sS -m 30 -D "$hdr" -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $REIMS_TOKEN" \
+            "$REIMS_HOST_URL/v1/dnd/drag-out?wait=25" 2>/dev/null || echo "000")
+        if [ "$code" = "200" ]; then
+            drag_id=$(awk 'tolower($1)=="x-drag-id:" {gsub(/\r/,"",$2); print $2; exit}' "$hdr")
+            drag_mode=$(awk 'tolower($1)=="x-drag-mode:" {gsub(/\r/,"",$2); print $2; exit}' "$hdr")
+            if [ -n "$drag_id" ]; then
+                read_mac_drag_pasteboard >"$pb_out" 2>/dev/null || : >"$pb_out"
+                cur_cc=$(head -n 1 "$pb_out" 2>/dev/null || true)
+                if [ "$drag_mode" = "baseline" ]; then
+                    [ -n "$cur_cc" ] && last_drag_cc="$cur_cc"
+                    curl -fsS -m 5 -X POST \
+                        -H "Authorization: Bearer $REIMS_TOKEN" \
+                        "$REIMS_HOST_URL/v1/dnd/drag-out/result?id=$drag_id&status=baseline" >/dev/null 2>&1 || true
+                elif [ -z "$cur_cc" ] || [ "$cur_cc" = "$last_drag_cc" ]; then
+                    curl -fsS -m 5 -X POST \
+                        -H "Authorization: Bearer $REIMS_TOKEN" \
+                        "$REIMS_HOST_URL/v1/dnd/drag-out/result?id=$drag_id&status=empty" >/dev/null 2>&1 || true
+                else
+                    last_drag_cc="$cur_cc"
+                    set --
+                    line_no=0
+                    while IFS= read -r p || [ -n "$p" ]; do
+                        line_no=$((line_no + 1))
+                        [ "$line_no" -le 1 ] && continue
+                        [ -n "$p" ] && [ "$p" != "/" ] && [ -e "$p" ] || continue
+                        dir=$(dirname "$p")
+                        base=$(basename "$p")
+                        [ -n "$base" ] && [ "$base" != "." ] && [ "$base" != ".." ] && [ "$base" != "/" ] || continue
+                        set -- "$@" -C "$dir" "$base"
+                    done <"$pb_out"
+                    if [ "$#" -eq 0 ]; then
+                        curl -fsS -m 5 -X POST \
+                            -H "Authorization: Bearer $REIMS_TOKEN" \
+                            "$REIMS_HOST_URL/v1/dnd/drag-out/result?id=$drag_id&status=empty" >/dev/null 2>&1 || true
+                    else
+                        if ! COPYFILE_DISABLE=1 tar -cf - "$@" 2>/dev/null | curl -fsS -m 300 -X POST \
+                            -H "Authorization: Bearer $REIMS_TOKEN" \
+                            -H "Content-Type: application/x-tar" \
+                            --data-binary @- \
+                            "$REIMS_HOST_URL/v1/dnd/drag-out/upload?id=$drag_id" >/dev/null 2>&1; then
+                            curl -fsS -m 5 -X POST \
+                                -H "Authorization: Bearer $REIMS_TOKEN" \
+                                "$REIMS_HOST_URL/v1/dnd/drag-out/result?id=$drag_id&status=error" >/dev/null 2>&1 || true
+                        fi
+                    fi
+                fi
+            fi
+        elif [ "$code" != "204" ]; then
+            sleep 1
+        fi
+    done
 }
 `
 

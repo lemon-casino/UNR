@@ -1,4 +1,4 @@
-// Package plugin implements the Reims-Go plugin kernel: unified extension
+// Package plugin implements the Lemon-UNR plugin kernel: unified extension
 // registry, reversible scopes, dependency-driven reconciliation, hook dispatch,
 // start-intent argument ownership ledger, package lifecycle, security broker,
 // L1 declarative rules, and L3 Sidecar supervision.
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 const (
@@ -88,7 +88,7 @@ func (lt LocalizedText) HasAny() bool {
 	return false
 }
 
-// Get returns the best localized string for locale using Reims-Go's multi-hop
+// Get returns the best localized string for locale using Lemon-UNR's multi-hop
 // fallback chain (e.g. zh-HK -> zh-TW -> zh-CN -> en-US) and en-XA pseudo-locale.
 func (lt LocalizedText) Get(locale string) string {
 	chain := i18n.FallbackChain(i18n.ResolveLocale(locale))
@@ -216,10 +216,21 @@ func (lt *LocalizedText) UnmarshalJSON(data []byte) error {
 }
 
 // Engines specifies host compatibility ranges checked before install (§6.2).
+// Both "lemon-unr" and legacy "reims-go" keys are accepted for compatibility.
 type Engines struct {
+	LemonUNR  string `json:"lemon-unr,omitempty"`
 	ReimsGo   string `json:"reims-go,omitempty"`
 	PluginAPI string `json:"pluginApi,omitempty"`
 	UIAPI     string `json:"uiApi,omitempty"`
+}
+
+// HostRange returns the required host version range, preferring "lemon-unr"
+// and falling back to the legacy "reims-go" key.
+func (e Engines) HostRange() string {
+	if s := strings.TrimSpace(e.LemonUNR); s != "" {
+		return s
+	}
+	return strings.TrimSpace(e.ReimsGo)
 }
 
 // Entry declares executable/script/panel entrypoints. Tier is inferred from this (§6.2).
@@ -591,7 +602,7 @@ type DiagnosticsContribution struct {
 	PluginID string        `json:"pluginId,omitempty"`
 }
 
-// SettingsSchema is a JSON Schema subset with Reims-Go extensions (§6.2).
+// SettingsSchema is a JSON Schema subset with Lemon-UNR extensions (§6.2).
 type SettingsSchema struct {
 	Title      LocalizedText               `json:"title,omitempty"`
 	Group      string                      `json:"x-group,omitempty"` // e.g. "keyboard", "collaboration"

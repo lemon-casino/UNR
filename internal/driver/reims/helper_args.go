@@ -11,7 +11,7 @@ func IsOfflineInstallerPath(path string) bool {
 	return strings.Contains(strings.ToLower(path), "offline-installer")
 }
 
-// StripOfflineHelperArgs removes any reims-go managed offline helper USB disk
+// StripOfflineHelperArgs removes any lemon-unr managed offline helper USB disk
 // arguments from QEMU extra-args while leaving all other arguments intact.
 func StripOfflineHelperArgs(existing string) string {
 	tokens := splitShellTokens(existing)
@@ -55,7 +55,7 @@ func HasGuestToolsArgs(existing string) bool {
 	return strings.Contains(existing, "id=reimstools,")
 }
 
-// StripGuestToolsArgs removes any reims-go managed REIMSTOOLS USB disk args.
+// StripGuestToolsArgs removes any lemon-unr managed REIMSTOOLS USB disk args.
 func StripGuestToolsArgs(existing string) string {
 	tokens := splitShellTokens(existing)
 	cleaned := make([]string, 0, len(tokens))

@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/installer"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/installer"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
 func (a *App) installerClient() (*installer.Client, error) {

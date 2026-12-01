@@ -20,14 +20,14 @@
 
 | 约束 | 要求 |
 | :--- | :--- |
-| **第三方代码不进主进程** | 除编译期内置扩展外，任何插件代码都不在 `reims-go.exe` 进程内执行；插件崩溃、死循环或内存失控不得拖垮主窗口与运行中的 VM |
+| **第三方代码不进主进程** | 除编译期内置扩展外，任何插件代码都不在 `lemon-unr.exe` 进程内执行；插件崩溃、死循环或内存失控不得拖垮主窗口与运行中的 VM |
 | **零外部运行时依赖** | 用户无需安装 Node.js / Bun / Python / MSYS2 即可使用任一官方插件层级 |
 | **数据目录隔离** | 插件包、私有数据、日志与第三方运行时全部位于 `<DataRoot>` 下 |
 | **许可证防火墙** | Apache-2.0 本体与 GPL/LGPL 组件只经独立子进程 + 协议通信协作，禁止静态链接或进程内耦合 |
 | **配置写入铁律** | 对 `reims-ctl` 管理的 VM，插件只能提交「意图」，由宿主统一经 `reims-ctl set` 落盘，严禁直改 `vm.toml` |
 | **人工确认红线** | UAC 提权、重启 Windows、macOS 图形安装向导等不提供任何插件权限，插件只能请求宿主弹出确认 |
 | **敏感字段零外泄** | 序列号、MLB、UUID、ROM、MAC 不进入任何插件可读的数据面；插件贡献的排障内容必经宿主脱敏 |
-| **GUI 与 CLI 同源** | 插件管理、驱动路由、Hook 管线位于 `internal/`，桌面与 `reims-go <subcommand>` 行为一致 |
+| **GUI 与 CLI 同源** | 插件管理、驱动路由、Hook 管线位于 `internal/`，桌面与 `lemon-unr <subcommand>` 行为一致 |
 
 ### 1.3 非目标
 
@@ -41,10 +41,10 @@
 
 ## 2. 参考系统与取舍
 
-| 维度 | Magpie（Go 宿主 + Bun 插件宿主） | DSH（Cordis「万物皆插件」） | Reims-Go 取舍 |
+| 维度 | Magpie（Go 宿主 + Bun 插件宿主） | DSH（Cordis「万物皆插件」） | Lemon-UNR 取舍 |
 | :--- | :--- | :--- | :--- |
 | 内核 | 编译期内置插件注册表（`Requires/Provides/Apply/OnDispose`）+ 社区插件管理器，两者在扩展点交汇 | 极小 DI 内核，所有功能皆插件，依赖就绪自动激活、缺失级联卸载 | 取 Magpie 的**单注册表、两种来源**；取 DSH 的**可逆副作用**与依赖驱动激活；不做全动态微内核 |
-| 执行隔离 | 按能力分层：进程内 JS（µs 级热路径，无 I/O，严格时限）/ 共享 Bun 子进程 / 沙箱 iframe | 全部进程内同权限，`node:vm` 与同源 iframe 明确声明非安全边界 | Reims-Go **无微秒级热路径**，进程内脚本收益不足以抵消风险 → 所有插件代码进程外执行，且**每插件独立进程** |
+| 执行隔离 | 按能力分层：进程内 JS（µs 级热路径，无 I/O，严格时限）/ 共享 Bun 子进程 / 沙箱 iframe | 全部进程内同权限，`node:vm` 与同源 iframe 明确声明非安全边界 | Lemon-UNR **无微秒级热路径**，进程内脚本收益不足以抵消风险 → 所有插件代码进程外执行，且**每插件独立进程** |
 | 失败策略 | 每个扩展点显式 fail-open / fail-closed | 可选插件失败继续、必需清单失败退出；UI 单元格错误边界 | 扩展点契约中写明分发模式与失败策略 |
 | UI | `sandbox=allow-scripts` iframe + `connect-src 'none'` + bridge + 服务端二次校验 + 主题变量 | 类型化 Slot（声明即占有）+ 主题令牌 + SVG 校验；共享 React 实例随宿主升级易碎 | 声明式贡献由宿主原生渲染为主；iframe 面板为逃生舱；不共享前端依赖 |
 | 分发 | npm/git/本地 + 带 sha512 的兜底分发分支；远端索引 + 内嵌副本 | 事务安装（快照回滚、包名版本核对、下载前兼容预检）、安全模式恢复；无签名 | 事务安装 + 下载前预检 + SHA-256 + 签名分级 + 远端索引与内嵌兜底 |
@@ -58,7 +58,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Exe["reims-go.exe（可信核心）"]
+    subgraph Exe["lemon-unr.exe（可信核心）"]
         Reg["扩展点注册表\n依赖解析 · 可逆副作用 · Reconcile"]
         Builtin["内置扩展（编译期注册）\n核心：reims 驱动 · 默认主题 · 启动准备 · 兼容补偿\n可选：宿客桥接 · 剪贴板 · 输入服务 · 窗口安装引导 · reims-vgpu 运行时种类"]
         Mgr["插件管理器\n清单校验 · 事务安装 · 状态 · 安全模式"]
@@ -73,7 +73,7 @@ flowchart TB
         R1["仅由驱动以子进程调用"]
     end
     subgraph L2["L2 脚本宿主（预留）"]
-        S1["reims-go 隐藏子命令进程\n内嵌 JS 引擎 · 进程级内存/CPU 上限"]
+        S1["lemon-unr 隐藏子命令进程\n内嵌 JS 引擎 · 进程级内存/CPU 上限"]
     end
     subgraph L3["L3 Sidecar（任意语言 exe）"]
         X1["Linux 驱动 · 代码 Hook · 命令 · 排障采集"]
@@ -94,11 +94,11 @@ flowchart TB
 | **Builtin** | Go 代码，编译期注册到同一注册表 | 可信 | 全部 | reims 驱动、宿客桥接、兼容补偿、默认主题 |
 | **L1 声明层** | JSON + 静态资源，由宿主解析 | 无代码 | 全部（Schema 白名单） | 主题、图标、语言、VM 模板、运行时源、规则 Hook |
 | **运行时包** | 原生二进制，**只被驱动以子进程调用**，自身不注册扩展点 | 进程级 | 来源、哈希、签名 | `reims-vgpu` 变体、Linux 用 QEMU/OVMF |
-| **L2 脚本宿主（预留）** | 由 `reims-go.exe` 以隐藏子命令拉起的独立进程，内嵌纯 Go JS 引擎运行单文件脚本；无文件/网络能力，仅宿主注入的 API | 进程级 + 引擎沙箱 | 全部；Job Object 限制内存与 CPU | 轻量 Hook、体检规则、日志告警 |
+| **L2 脚本宿主（预留）** | 由 `lemon-unr.exe` 以隐藏子命令拉起的独立进程，内嵌纯 Go JS 引擎运行单文件脚本；无文件/网络能力，仅宿主注入的 API | 进程级 + 引擎沙箱 | 全部；Job Object 限制内存与 CPU | 轻量 Hook、体检规则、日志告警 |
 | **L3 Sidecar** | 独立 exe，每插件一个进程，双向 JSON-RPC 2.0 | 进程级；**OS 权限等同当前用户** | 仅 Host API 访问面 | Linux 驱动、代码 Hook、CLI 命令、排障采集 |
 | **L4 UI** | 声明式贡献由宿主原生组件渲染；复杂交互用沙箱 iframe | 强 | 全部 | 驱动专属表单、菜单项、状态卡片、自定义面板 |
 
-**L2 的定位**：Hook 发生在秒级的 VM 生命周期上，没有 Magpie 那样的微秒级热路径，因此不把脚本引擎嵌入主进程。若出现「低信任 + 需要逻辑」的刚需，复用同一个 `reims-go.exe` 以隐藏子命令拉起脚本宿主进程：既不增加分发物、不要求用户装运行时，又获得进程级崩溃隔离与 Job Object 内存上限（纯 Go JS 引擎本身没有堆上限）。在此之前，L1 规则 Hook 与 L3 Sidecar 覆盖需求。
+**L2 的定位**：Hook 发生在秒级的 VM 生命周期上，没有 Magpie 那样的微秒级热路径，因此不把脚本引擎嵌入主进程。若出现「低信任 + 需要逻辑」的刚需，复用同一个 `lemon-unr.exe` 以隐藏子命令拉起脚本宿主进程：既不增加分发物、不要求用户装运行时，又获得进程级崩溃隔离与 Job Object 内存上限（纯 Go JS 引擎本身没有堆上限）。在此之前，L1 规则 Hook 与 L3 Sidecar 覆盖需求。
 
 **多合一包**：一个插件可在 `contributes` 中同时声明多种能力，例如 Linux 插件同时提供 L3 驱动、运行时源、规则 Hook 与创建向导 Schema。
 
@@ -106,7 +106,7 @@ flowchart TB
 
 扩展点先由内置功能使用一遍再对外开放。内置功能分两类，判断标准是用户关掉它之后，是「少了一项功能」还是「已有功能坏掉」：
 
-- **核心** `builtin.core`：Reims-Go 离开它就无法运行 macOS 虚拟机的部分，包括 reims 驱动（驱动 id 仍为 `builtin.driver.reims-macos`）、默认主题（主题 id 仍为 `builtin.theme.default`）、启动准备（离线辅助盘、恢复模式引导切换、引导语言重放）与宿主兼容补偿（WHPX 降级、Win10 冷重启）。它是**系统插件**：始终启用，不能停用或卸载，插件页显示为一行「始终启用」，不参与「使用中」检查。两项兼容补偿作为核心的应用级设置保留开关，仅供排障。启动准备在同一个 `vm.beforeStart` 处理器里按固定顺序执行，引导语言重放必须在恢复模式切换（可能重建 OpenCore）之后。
+- **核心** `builtin.core`：Lemon-UNR 离开它就无法运行 macOS 虚拟机的部分，包括 reims 驱动（驱动 id 仍为 `builtin.driver.reims-macos`）、默认主题（主题 id 仍为 `builtin.theme.default`）、启动准备（离线辅助盘、恢复模式引导切换、引导语言重放）与宿主兼容补偿（WHPX 降级、Win10 冷重启）。它是**系统插件**：始终启用，不能停用或卸载，插件页显示为一行「始终启用」，不参与「使用中」检查。两项兼容补偿作为核心的应用级设置保留开关，仅供排障。启动准备在同一个 `vm.beforeStart` 处理器里按固定顺序执行，引导语言重放必须在恢复模式切换（可能重建 OpenCore）之后。
 - **可选内置扩展**：Guest Tools 传输服务、剪贴板互通、宿主输入服务、虚拟机窗口安装引导。经同一注册表注册、可独立启停、停用后零残留，停用即真正停止（不被其他调用方重新拉起）。首批示例为默认开启的剪贴板互通（见 §5.4）。
 
 核心由曾经拆开的七个内置插件合并而来（`builtin.RetiredIDs`）。启动时删除 `state.json` 中这些旧 ID 的记录，关闭过的兼容补偿转为对应的核心设置；启动 VM 时，参数归属账本中旧 ID 名下的片段移交给核心，继续沿用而不是被当作已卸载插件的残留剥离。
@@ -178,7 +178,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 ### 5.1 主题与美化（宿主只提供接口）
 
-除内置浅色/深色外，Reims-Go 不发布主题包，但主题扩展接口按能承载 dsh-claude-style 级复杂主题设计。该主题在 DSH 上的实践表明：宿主没有稳定契约时，主题只能依附带哈希的类名、自建页面观察总线与帧管线、按结构写覆盖层，宿主改版即失效，样式匹配性能也受拖累。Reims-Go 由宿主主动提供这些契约。
+除内置浅色/深色外，Lemon-UNR 不发布主题包，但主题扩展接口按能承载 dsh-claude-style 级复杂主题设计。该主题在 DSH 上的实践表明：宿主没有稳定契约时，主题只能依附带哈希的类名、自建页面观察总线与帧管线、按结构写覆盖层，宿主改版即失效，样式匹配性能也受拖累。Lemon-UNR 由宿主主动提供这些契约。
 
 **UI 契约（`uiApi`，随 `pluginApi` 版本化，由前端构建生成 `ui-contract.json` 供主题作者校验）**
 
@@ -216,7 +216,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 - 首帧前按当前主题内联令牌防闪烁；无边框窗口的标题栏由前端绘制，可随主题变化。
 - 主题只改视觉与交互呈现，不改文案、信息层级与操作入口（[`design-guidelines.md`](design-guidelines.md) 的主操作与破坏性操作约束由宿主守住）。
 - 需要读写用户文件或常驻服务的主题，以同包 L3 Sidecar 实现。
-- 开发支持：`reims-go plugin link` 链接本地目录并热重载；`reims-go plugin doctor` 校验样式只使用契约内的部件、状态属性与令牌。
+- 开发支持：`lemon-unr plugin link` 链接本地目录并热重载；`lemon-unr plugin doctor` 校验样式只使用契约内的部件、状态属性与令牌。
 
 ### 5.2 运行时（运行时种类 + 运行时包）
 
@@ -237,7 +237,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | 能力位 | `snapshot`、`cow_clone`、`resize`、`qmp`、`ssh`、`guest_tools`、`affinity`、`opencore`、`recovery`、`cloud_init`、`uefi_iso` 等；UI 与 CLI 按能力位显隐操作 |
 | 驱动动作 | `List / Show / ValidateCreate / Create / ValidateSet / Set / Start / Stop / Delete`，可选快照、派生、扩容与通用 `InvokeAction` |
 
-- **VM 归属**：VM 目录内的标记文件 `.reims-go-driver` 记录驱动 id；无标记的存量 VM 归属 `builtin.driver.reims-macos`，并由数据迁移补写标记（[architecture.md](architecture.md) §4.7）。有标记的 VM 在其驱动缺席时仍以「驱动不可用」列出。驱动迁到另一个插件、id 随之改变时（市场插件不能使用 `builtin.` 前缀），在 `driver.RenamedDriverIDs` 登记旧 id 到新 id 的映射；标记文件不改写，降级后旧版本仍能识别。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
+- **VM 归属**：VM 目录内的标记文件 `.lemon-unr-driver` 记录驱动 id；无标记的存量 VM 归属 `builtin.driver.reims-macos`，并由数据迁移补写标记（[architecture.md](architecture.md) §4.7）。有标记的 VM 在其驱动缺席时仍以「驱动不可用」列出。驱动迁到另一个插件、id 随之改变时（市场插件不能使用 `builtin.` 前缀），在 `driver.RenamedDriverIDs` 登记旧 id 到新 id 的映射；标记文件不改写，降级后旧版本仍能识别。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
 - **宿主共享服务**（驱动经反向调用复用）：体检报告、提交内存预检、大小核绑核、QMP 截屏与键入、缩略图、Guest Tools 注册、进程退出监视、任务进度、日志通道、托盘菜单。
 - **VM 进程归宿主托管**：驱动不直接派生 QEMU，而是请求宿主代为启动并返回 PID。这样 VM 进程不随驱动进程的 Job Object 被回收（驱动崩溃或重启不误杀 VM），绑核、退出监视与冷重启补偿也只在宿主实现一份。
 - **配置写入**：`reims-ctl set` 铁律约束 reims 管理的 VM；Linux 驱动自管配置文件，同样不允许 UI 拼接原始命令行。
@@ -305,7 +305,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | `name` / `description` | 多语种本地化文本（内置 `zh-CN` / `en-US` 及任意 BCP-47 扩展键），**无需执行插件代码即可读取** |
 | `l10n` | 可选的包内私有词表目录（如 `"locales"`），存放 `<locale>.json` 供插件自身 UI、iframe 面板与 Sidecar 使用；独立语言包可通过 `pluginOverrides` 在外部补充或覆盖任意第三方插件的清单字段与私有词条 |
 | `publisher` / `license` / `homepage` | 来源与许可，市场审核依据 |
-| `engines` | `reims-go` 版本范围与 `pluginApi` 范围，**下载前预检** |
+| `engines` | `lemon-unr` 版本范围与 `pluginApi` 范围，**下载前预检** |
 | `platforms` | 如 `windows-x64` |
 | `entry` | Sidecar 可执行文件、脚本文件、面板 HTML 根目录；层级由内容推导，不信任自报 |
 | `contributes` | 各扩展点贡献（§4.2） |
@@ -332,7 +332,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 ### 7.2 如实声明的信任边界
 
 - L1、L2、L4 的权限由宿主强制。**L3 是原生代码，OS 层面无法约束**，权限只约束其对 Host API 的访问；安装与启用 L3 插件时明确告知「此插件能以你的账户身份执行任意操作」。
-- 信任等级：`official`、`verified`、`community`、`dev`（本地链接，需开启开发者模式）。`official` / `verified` 有两个来源：一是包内 ed25519 签名与内置密钥匹配；二是包从项目自有市场索引安装，该索引在本次会话经 HTTPS 从内置地址拉取（非过期缓存），且包的 SHA-256 与索引条目一致，此时沿用索引标注的等级。经 `REIMS_GO_PLUGIN_MARKET_URL` 指向的第三方索引不能担保信任，其条目在市场中一律显示为 `community`。其余情况为 `community`（仅哈希）。
+- 信任等级：`official`、`verified`、`community`、`dev`（本地链接，需开启开发者模式）。`official` / `verified` 有两个来源：一是包内 ed25519 签名与内置密钥匹配；二是包从项目自有市场索引安装，该索引在本次会话经 HTTPS 从内置地址拉取（非过期缓存），且包的 SHA-256 与索引条目一致，此时沿用索引标注的等级。经 `LEMON_UNR_PLUGIN_MARKET_URL` 指向的第三方索引不能担保信任，其条目在市场中一律显示为 `community`。其余情况为 `community`（仅哈希）。
 - 信任等级只用于标识来源，不豁免任何检查：所有安装包（含 `official`）都走同一套静态安全扫描、高危权限审批与 L3 可执行文件哈希确认；只有内置与随主程序附带的插件预先批准。
 - 以 AppContainer 或低完整性级别运行 Sidecar 作为后续增强项评估。
 
@@ -361,7 +361,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | 常驻内存（空闲、托盘常驻） | 增加 ≤ 3 MB |
 | 冷启动到主窗口可交互 | 增加 ≤ 20 ms |
 | 常驻进程、后台轮询与全局输入钩子 | 不新增 |
-| `reims-go.exe` 体积 | 增加 ≤ 1.5 MB |
+| `lemon-unr.exe` 体积 | 增加 ≤ 1.5 MB |
 | 前端主包 | 插件管理页与 Schema 表单渲染器按需加载，不计入主包 |
 | VM 启动前的 `reims-ctl set` 调用 | 不多于改造前（意图合并后至多一次） |
 
@@ -378,11 +378,11 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 ## 9. 分发、更新与恢复
 
 - **安装来源**：本地包导入（首批）、市场索引（后续）、开发者模式本地目录链接。
-- **随主程序附带的插件**：需要时可以标准插件包形式嵌入 `reims-go.exe`，信任等级为 `official`，版本跟随主程序；可启用/停用，不可卸载。
+- **随主程序附带的插件**：需要时可以标准插件包形式嵌入 `lemon-unr.exe`，信任等级为 `official`，版本跟随主程序；可启用/停用，不可卸载。
 - **事务安装与静态准入门禁**：下载到 `tmp` → 校验 `SHA256SUMS` 与签名 → 核对包内 `id` / `version` 与预期一致（防偷换）→ 兼容预检 → 静态安全门禁（拦截 L1/L4 夹带可执行/系统脚本、L3 未声明二进制、SVG 主动脚本、`ui:script` 宿主逃逸或未声明联网、市场红线）→ 原子 rename 到 `pkgs/<id>/<version>` → 提交 `state.json`。任一步失败都不改变现状。对 L3 原生程序不声称“代码扫描安全”，仅核对清单完整性与 SHA-256 并向用户如实展示完整当前 Windows 账户权限说明。
-- **市场索引与软撤回**：独立仓库发布轻量静态 `index.json`（二进制包托管在 GitHub Releases，复用运行时下载与代理逻辑；可通过 `REIMS_GO_PLUGIN_MARKET_URL` 配置镜像或 `off` 强制离线），含版本、`engines`、`platforms`、下载地址、SHA-256、签名者与软撤回列表（`withdrawn`，阻止新装并对存量用户展示替代建议）；首次打开市场或执行市场 CLI 命令时惰性拉取；唯一例外是首次启动设置页：系统语言不被内置 zh-CN / en-US 覆盖时，按系统语言查一次索引，若有匹配的语言包，就在设置页提供「同时安装」选项（默认勾选，选好数据目录后安装并启用）。索引条目可用 `locales` 显式声明语言包提供的语言，未声明时按标签与名称译文推断。使用内存 + `<DataRoot>/plugins/index-cache.json` 双层缓存与主程序内嵌兜底副本，网络失败不覆写有效缓存。
+- **市场索引与软撤回**：独立仓库发布轻量静态 `index.json`（二进制包托管在 GitHub Releases，复用运行时下载与代理逻辑；可通过 `LEMON_UNR_PLUGIN_MARKET_URL` 配置镜像或 `off` 强制离线），含版本、`engines`、`platforms`、下载地址、SHA-256、签名者与软撤回列表（`withdrawn`，阻止新装并对存量用户展示替代建议）；首次打开市场或执行市场 CLI 命令时惰性拉取；唯一例外是首次启动设置页：系统语言不被内置 zh-CN / en-US 覆盖时，按系统语言查一次索引，若有匹配的语言包，就在设置页提供「同时安装」选项（默认勾选，选好数据目录后安装并启用）。索引条目可用 `locales` 显式声明语言包提供的语言，未声明时按标签与名称译文推断。使用内存 + `<DataRoot>/plugins/index-cache.json` 双层缓存与主程序内嵌兜底副本，网络失败不覆写有效缓存。
 - **更新与回滚**：新旧版本并存、切换指针，保留最近若干版本；插件同样区分 `alpha` / `stable` 通道，默认只取 `stable`。
-- **安全模式**：`reims-go --safe-mode` 跳过全部第三方插件，界面顶部显示横幅与插件管理入口；以启动哨兵文件检测上次插件初始化阶段异常退出，下次启动询问是否进入安全模式。
+- **安全模式**：`lemon-unr --safe-mode` 跳过全部第三方插件，界面顶部显示横幅与插件管理入口；以启动哨兵文件检测上次插件初始化阶段异常退出，下次启动询问是否进入安全模式。
 - **市场红线**：拒收含 Apple 专有文件、SMBIOS 真值或闭源固件的包；运行时包必须附源码与许可证。
 
 ---
@@ -391,7 +391,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 | 入口 | 内容 |
 | :--- | :--- |
-| CLI | `reims-go plugin list / search / install <zip\|id> / update [id] / pack <dir> / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor [--json] [dir\|zip\|id] / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
+| CLI | `lemon-unr plugin list / search / install <zip\|id> / update [id] / pack <dir> / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor [--json] [dir\|zip\|id] / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
 | 应用设置 → 插件 | 提供「已安装 / 插件市场」双视图（市场索引惰性加载）：核心置顶、显示「始终启用」且无开关；其余显示来源与信任标签、权限摘要、安全扫描报告入口、启用开关、故障状态与日志入口；本地包导入前先展示三段式静态安全报告并执行硬门禁拦截 |
 | 插件设置页 | 由 `settings` Schema 渲染，复用现有设置控件，标注生效时机 |
 | VM 页面 | 按能力位显隐操作；`vm.toolbar` 菜单项支持 `when` 条件；`vm.card` 展示驱动或插件提供的键值信息 |
@@ -432,7 +432,7 @@ flowchart LR
 | 阶段 | 范围 | 验收标准 |
 | :--- | :--- | :--- |
 | **Phase 0** | 注册表与可逆作用域；驱动抽象（reims 为内置驱动）；启动准备与宿客桥接迁为内置扩展；Guest Tools 拆出传输服务与**剪贴板互通示例**；输入服务（IME 键盘钩子迁入）；参数归属账本；UI 契约 v1（令牌单一来源、部件类名、状态属性） | `go test ./...` 与前端构建通过；存量 VM 零迁移、行为零回归；剪贴板互通可在 VM 运行中开关且关闭后零残留（无残留路由与剪贴板监视）；可选内置扩展同样可独立停用且零残留，核心始终启用；满足 §8.1 资源预算 |
-| **Phase 1** | 插件包与清单、事务安装、`state.json`、安全模式；插件管理页与 `reims-go plugin`；`inputFilters`；令牌主题与样式主题接口；图标、VM 模板、运行时源、规则 Hook | 以不发布的测试主题与示例声明式插件验证配色方案、字体、部件样式、状态装饰与启停零残留；损坏包与不兼容包在落盘前被拒绝；仍满足 §8.1 资源预算 |
+| **Phase 1** | 插件包与清单、事务安装、`state.json`、安全模式；插件管理页与 `lemon-unr plugin`；`inputFilters`；令牌主题与样式主题接口；图标、VM 模板、运行时源、规则 Hook | 以不发布的测试主题与示例声明式插件验证配色方案、字体、部件样式、状态装饰与启停零残留；损坏包与不兼容包在落盘前被拒绝；仍满足 §8.1 资源预算 |
 | **Phase 2** | 运行时种类注册表、`runtime_api` 与 `capabilities`、来源展示 | 第二种运行时与官方运行时并存切换；不兼容组合被拦截并给出提示 |
 | **Phase 3** | JSON-RPC 协议 v1、进程监管、反向 Host API、权限审批、代码 Hook、插件命令、排障采集、轻量 Go SDK | 死循环或崩溃的示例 Sidecar 不影响主窗口与运行中 VM；退出或禁用后无孤儿进程 |
 | **Phase 4** | 独立仓库的官方 Linux 驱动 | 不修改主程序源码，经 GUI 与 CLI 完成 Linux VM 创建、WHPX 启动、绑核、截屏、SSH 与快照；真机验证 |

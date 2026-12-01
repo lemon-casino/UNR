@@ -1,6 +1,6 @@
 {
   "doctor.gpu.probe_failed": "Vulkan 探测失败（{detail}）。请运行 vulkaninfo --summary 检查驱动。",
-  "doctor.title": "Reims-Go 宿主机环境体检",
+  "doctor.title": "Lemon-UNR 宿主机环境体检",
   "doctor.os": "操作系统",
   "doctor.cpu": "处理器与核心拓扑",
   "doctor.pcores": "P-Core 性能核",
@@ -82,7 +82,7 @@
     ]
   },
   "doctor.runtime": "便携运行时",
-  "doctor.runtime.none": "尚未安装（运行 reims-go runtime install <压缩包> 导入）",
+  "doctor.runtime.none": "尚未安装（运行 lemon-unr runtime install <压缩包> 导入）",
   "doctor.runtime.active": {
     "message": "当前激活：{commit}（{dir}）",
     "$params": [
@@ -193,12 +193,12 @@
   "vm.install_guide.step1": "1. 打开「磁盘工具」，选中「QEMU HARDDISK Media」并点「抹掉」（格式选 APFS）。",
   "vm.install_guide.step2": "2. 回到「恢复」窗口，选「重新安装 macOS」，装到刚抹掉的磁盘上（中途会自动重启几次）。",
   "vm.install_guide.step3": {
-    "message": "3. 看到「设置助理」后，运行 `reims-go vm eject {name}`（或在界面点「退出恢复模式」）移除安装盘，下次启动生效。",
+    "message": "3. 看到「设置助理」后，运行 `lemon-unr vm eject {name}`（或在界面点「退出恢复模式」）移除安装盘，下次启动生效。",
     "$params": [
       "name"
     ]
   },
-  "err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `reims-go runtime install <归档路径>`",
+  "err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `lemon-unr runtime install <归档路径>`",
   "err.vm_not_running": "虚拟机 {name} 未运行",
   "err.fullscreen_vmware_svga": "在 {name} 的 QEMU 窗口中按 Ctrl+Alt+F 切换全屏",
   "err.vm_window_not_found": "找不到 {name} 的显示窗口",
@@ -211,12 +211,12 @@
   "err.update_not_ready": "请先下载更新",
   "err.update_changed": "已下载的更新文件被改动过，请重新下载",
   "err.update_not_writable": {
-    "message": "无法写入 Reims-Go 所在目录（{dir}），请把程序放到可写的位置，或到发布页手动更新",
+    "message": "无法写入 Lemon-UNR 所在目录（{dir}），请把程序放到可写的位置，或到发布页手动更新",
     "$params": [
       "dir"
     ]
   },
-  "err.update_relaunch": "新版本已安装，但没能自动重新打开，请手动启动 Reims-Go",
+  "err.update_relaunch": "新版本已安装，但没能自动重新打开，请手动启动 Lemon-UNR",
   "err.commit_memory": {
     "message": "内存不够启动：这台虚拟机要 {need, number, .0} GB，Windows 现在只能再分配 {avail, number, .1} GB。关掉一些程序再试，或在设置里把内存改为 {rec, number, .0} GB",
     "$params": [
@@ -229,7 +229,7 @@
   "err.whpx_no_hypervisor": "Windows Hypervisor 虚拟化引擎未激活（与磁盘空间无关）。确认 BIOS 已开启 Intel VT-x / AMD SVM，在「宿主机」页启用 WHPX，以管理员运行 bcdedit /set hypervisorlaunchtype auto，然后重启 Windows",
   "err.whpx_unsupported": "当前系统不支持 Windows 虚拟机监控程序平台（WHPX），需要 Windows 10 1803 或更高版本",
   "installer.paused": {
-    "message": "已暂停。再次运行 `reims-go installer download {ver}` 会从中断处继续。",
+    "message": "已暂停。再次运行 `lemon-unr installer download {ver}` 会从中断处继续。",
     "$params": [
       "ver"
     ]
@@ -270,7 +270,7 @@
     ]
   },
   "plugin.needs_approval": {
-    "message": "提示：此插件包含高危权限，启用前请运行：reims-go plugin enable --approve-high-risk {id}",
+    "message": "提示：此插件包含高危权限，启用前请运行：lemon-unr plugin enable --approve-high-risk {id}",
     "$params": [
       "id"
     ]
@@ -388,25 +388,25 @@
       "backend"
     ]
   },
-  "tray.running.one": "Reims-Go — 1 台虚拟机运行中",
+  "tray.running.one": "Lemon-UNR — 1 台虚拟机运行中",
   "tray.running.many": {
-    "message": "Reims-Go — {count} 台虚拟机运行中",
+    "message": "Lemon-UNR — {count} 台虚拟机运行中",
     "$params": [
       "count"
     ]
   },
   "tray.running": {
-    "message": "{count, plural, =1 {Reims-Go — 1 台虚拟机运行中} other {Reims-Go — # 台虚拟机运行中}}",
+    "message": "{count, plural, =1 {Lemon-UNR — 1 台虚拟机运行中} other {Lemon-UNR — # 台虚拟机运行中}}",
     "$params": [
       "count"
     ]
   },
   "tray.menu.show": {
-    "message": "显示 Reims-Go(&O)",
+    "message": "显示 Lemon-UNR(&O)",
     "$comment": "系统托盘默认菜单项：东亚使用括号后置助记键，西文使用前置 &"
   },
   "tray.menu.new_vm": "新建虚拟机(&N)…",
-  "tray.menu.quit": "退出 Reims-Go(&Q)",
+  "tray.menu.quit": "退出 Lemon-UNR(&Q)",
   "tray.menu.start": "启动(&S)",
   "tray.menu.suspend": "挂起(&P)",
   "tray.menu.resume": "恢复(&U)",
@@ -419,7 +419,7 @@
   "tray.menu.toggle_fullscreen": "切换全屏",
   "tray.menu.screenshot": "复制屏幕截图(&C)",
   "tray.menu.shared_folder": "打开共享文件夹(&H)",
-  "tray.menu.open_in_app": "在 Reims-Go 中查看(&V)",
+  "tray.menu.open_in_app": "在 Lemon-UNR 中查看(&V)",
   "tray.state.running": "运行中",
   "tray.state.stopped": "已停止",
   "tray.state.suspended": "已挂起",
@@ -826,10 +826,10 @@
     ]
   },
   "affinity.summary.all": "全部核心",
-  "cli.usage.header": "reims-go - Windows 一站式免编译 reims-vgpu 启动器",
+  "cli.usage.header": "lemon-unr - Windows 一站式免编译 reims-vgpu 启动器",
   "cli.usage.section_usage": "用法:",
-  "cli.usage.line_gui": "  reims-go                   打开界面（--background：只在托盘运行，不显示窗口）",
-  "cli.usage.line_cmd": "  reims-go [--lang <BCP-47|auto|en-XA>] [--data-root DIR] <命令> [参数]",
+  "cli.usage.line_gui": "  lemon-unr                   打开界面（--background：只在托盘运行，不显示窗口）",
+  "cli.usage.line_cmd": "  lemon-unr [--lang <BCP-47|auto|en-XA>] [--data-root DIR] <命令> [参数]",
   "cli.usage.ps_hint": "  在交互式 PowerShell / cmd 中提示符会先返回；要等命令结束并拿到退出码，请加 | Out-Host 或用管道。",
   "cli.usage.section_commands": "命令:",
   "cli.usage.cmd_doctor": "  doctor                     宿主机环境体检（WHPX / 显卡 ICD / P-E 核 / 磁盘 / 运行时）",
@@ -841,6 +841,7 @@
   "cli.usage.cmd_rt_remove": "  runtime remove <commit>    删除未激活的旧运行时",
   "cli.usage.cmd_vm_list": "  vm list                    列出已创建的虚拟机",
   "cli.usage.cmd_vm_create": "  vm create [options] <name> 创建 macOS 虚拟机（可指定目录/核数/内存/硬盘/显卡）",
+  "cli.usage.cmd_vm_import": "  vm import [--name N] <dir> 原地导入已有虚拟机文件夹（需含 vm.toml）",
   "cli.usage.cmd_vm_set": "  vm set [options] <name>    修改虚拟机配置（下次启动生效）",
   "cli.usage.cmd_vm_resize": "  vm resize <name> <大小>    停机扩容虚拟磁盘（如 256G 或 +64G）",
   "cli.usage.cmd_vm_compact": "  vm compact <name>          停机回收 .qcow2 磁盘未用空间",
@@ -857,38 +858,38 @@
   "cli.usage.cmd_plugin": "  plugin list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run\n                             管理内置扩展、语言包、插件市场、打包与静态安全检查",
   "cli.usage.cmd_version": "  version                    查看当前版本",
   "cli.start.running_in_tray": {
-    "message": "{name} 已在启动中（Reims-Go 在托盘运行）。",
+    "message": "{name} 已在启动中（Lemon-UNR 在托盘运行）。",
     "$params": [
       "name"
     ]
   },
   "cli.start.handing_to_window": {
-    "message": "交给正在运行的 Reims-Go 启动 {name}…",
+    "message": "交给正在运行的 Lemon-UNR 启动 {name}…",
     "$params": [
       "name"
     ]
   },
   "cli.start.spawning_tray": {
-    "message": "在后台拉起 Reims-Go（托盘）来启动 {name}…",
+    "message": "在后台拉起 Lemon-UNR（托盘）来启动 {name}…",
     "$params": [
       "name"
     ]
   },
   "cli.start.canceled": {
-    "message": "已停止等待；{name} 仍由 Reims-Go 继续启动",
+    "message": "已停止等待；{name} 仍由 Lemon-UNR 继续启动",
     "$params": [
       "name"
     ]
   },
   "cli.start.timeout": {
-    "message": "Reims-Go 在 {timeout} 内没有回报 {name} 的启动结果；请看界面的日志面板（若正在运行的是旧版 Reims-Go，请先退出它）",
+    "message": "Lemon-UNR 在 {timeout} 内没有回报 {name} 的启动结果；请看界面的日志面板（若正在运行的是旧版 Lemon-UNR，请先退出它）",
     "$params": [
       "name",
       "timeout"
     ]
   },
   "cli.start.managed_ok": {
-    "message": "{name} 已启动，由 Reims-Go 界面进程管理；macOS 启动后，已安装 Guest Tools 的客体会接入剪贴板与共享目录",
+    "message": "{name} 已启动，由 Lemon-UNR 界面进程管理；macOS 启动后，已安装 Guest Tools 的客体会接入剪贴板与共享目录",
     "$params": [
       "name"
     ]
@@ -1081,7 +1082,7 @@
     ]
   },
   "validate.port_conflict_reserved": {
-    "message": "宿主机端口 {port} 为 Reims-Go 内部服务（{detail}）保留端口",
+    "message": "宿主机端口 {port} 为 Lemon-UNR 内部服务（{detail}）保留端口",
     "$params": [
       "port",
       "detail"
@@ -1091,6 +1092,47 @@
     "message": "宿主机端口 {port} 当前已被本机其他程序占用",
     "$params": [
       "port"
+    ]
+  },
+  "import.err.not_found": "文件夹不存在或无法访问",
+  "import.err.not_dir": "选中的路径不是文件夹",
+  "import.err.missing_vm_toml": "该文件夹中没有 vm.toml，请选择包含 vm.toml 的虚拟机目录",
+  "import.err.missing_vm_toml_has_disk": {
+    "message": "未找到 vm.toml 配置文件；检测到磁盘镜像 {file}，可改用「已有磁盘」模式创建",
+    "$params": [
+      "file"
+    ]
+  },
+  "import.err.invalid_vm_toml": "vm.toml 缺少必需的磁盘配置（disk）",
+  "import.err.missing_disk": {
+    "message": "未在虚拟机目录中找到 vm.toml 指定的磁盘文件：{disk}",
+    "$params": [
+      "disk"
+    ]
+  },
+  "import.err.already_imported": {
+    "message": "该文件夹已在虚拟机列表中（名称：{name}）",
+    "$params": [
+      "name"
+    ]
+  },
+  "import.err.verify_failed": {
+    "message": "reims-ctl 校验配置失败：{detail}",
+    "$params": [
+      "detail"
+    ]
+  },
+  "import.err.wrap": {
+    "message": "{detail}",
+    "$params": [
+      "detail"
+    ]
+  },
+  "vm.imported": {
+    "message": "已导入虚拟机 {name}（{dir}）",
+    "$params": [
+      "name",
+      "dir"
     ]
   }
 }

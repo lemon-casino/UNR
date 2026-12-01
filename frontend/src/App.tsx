@@ -99,7 +99,7 @@ export const App: React.FC = () => {
   const [loadError, setLoadError] = useState('')
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
     try {
-      const saved = localStorage.getItem('reims-go-theme')
+      const saved = localStorage.getItem('lemon-unr-theme')
       if (saved === 'dark' || saved === 'light') return saved
     } catch {}
     return 'system'
@@ -156,8 +156,8 @@ export const App: React.FC = () => {
   const setThemeMode = (mode: ThemeMode) => {
     setThemeModeState(mode)
     try {
-      if (mode === 'system') localStorage.removeItem('reims-go-theme')
-      else localStorage.setItem('reims-go-theme', mode)
+      if (mode === 'system') localStorage.removeItem('lemon-unr-theme')
+      else localStorage.setItem('lemon-unr-theme', mode)
     } catch {}
   }
 
@@ -168,10 +168,10 @@ export const App: React.FC = () => {
 
   // Sidebar can be hidden (Ctrl+B or the title-bar toggle); remembered per user.
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
-    try { return localStorage.getItem('reims-go-sidebar') !== 'hidden' } catch { return true }
+    try { return localStorage.getItem('lemon-unr-sidebar') !== 'hidden' } catch { return true }
   })
   const toggleSidebar = () => setSidebarOpen((open) => {
-    try { localStorage.setItem('reims-go-sidebar', open ? 'hidden' : 'shown') } catch {}
+    try { localStorage.setItem('lemon-unr-sidebar', open ? 'hidden' : 'shown') } catch {}
     return !open
   })
 
@@ -277,7 +277,7 @@ export const App: React.FC = () => {
     api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
   }, [selectedVM?.name, selectedVM?.state, state?.transitions[selectedVM?.name ?? ''], detailRevision])
 
-  // Display names (the VM's note, .reims-go-note): shown in place of the VM's
+  // Display names (the VM's note, .lemon-unr-note): shown in place of the VM's
   // name in the sidebar and page title; the name itself stays the identifier.
   const [displayNames, setDisplayNames] = useState<Record<string, string>>({})
   const vmNamesKey = vms.map((v) => v.name).join('|')
@@ -293,7 +293,7 @@ export const App: React.FC = () => {
   }, [vmNamesKey])
 
   // Each VM's macOS major version for its icon: the release recorded at
-  // creation (.reims-go-macos), else a guess from its name or display name.
+  // creation (.lemon-unr-macos), else a guess from its name or display name.
   const [releases, setReleases] = useState<Record<string, string>>({})
   useEffect(() => {
     let live = true
@@ -379,7 +379,7 @@ export const App: React.FC = () => {
   const setAppUpdateChannel = async (ch: 'stable' | 'alpha' | 'dev') => {
     await api.SetAppUpdateChannel(ch)
     setDismissedUpdate('')
-    try { localStorage.removeItem('reims-go-update-dismissed') } catch {}
+    try { localStorage.removeItem('lemon-unr-update-dismissed') } catch {}
     await refresh()
     try {
       setAppUpdate(await api.CheckAppUpdate(true))
@@ -403,12 +403,12 @@ export const App: React.FC = () => {
         : updateTask?.status === 'failed' ? 'failed'
           : 'available'
   const [dismissedUpdate, setDismissedUpdate] = useState<string>(() => {
-    try { return localStorage.getItem('reims-go-update-dismissed') ?? '' } catch { return '' }
+    try { return localStorage.getItem('lemon-unr-update-dismissed') ?? '' } catch { return '' }
   })
   const dismissUpdate = () => {
     if (!appUpdate) return
     setDismissedUpdate(appUpdate.latest)
-    try { localStorage.setItem('reims-go-update-dismissed', appUpdate.latest) } catch {}
+    try { localStorage.setItem('lemon-unr-update-dismissed', appUpdate.latest) } catch {}
   }
   const [confirmUpdate, setConfirmUpdate] = useState(false)
   const [installingUpdate, setInstallingUpdate] = useState(false)
@@ -430,9 +430,9 @@ export const App: React.FC = () => {
     const v = state?.app_version
     if (!v || pluginUI === null) return
     try {
-      const last = localStorage.getItem('reims-go-last-version')
+      const last = localStorage.getItem('lemon-unr-last-version')
       if (last && last !== v) toasts.push({ kind: 'ok', title: tr('updateDoneToast', { v }) })
-      localStorage.setItem('reims-go-last-version', v)
+      localStorage.setItem('lemon-unr-last-version', v)
     } catch {}
   }, [state?.app_version, pluginUI !== null])
   const importRuntime = async () => {
@@ -892,10 +892,47 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', h)
   }, [])
 
-  // Tray menu: "Show in Reims-Go" selects that VM; "New VM…" opens the wizard.
+  // Tray menu: "Show in Lemon-UNR" selects that VM; "New VM…" opens the wizard.
   // The backend has already brought the window to the front.
   const openWizardRef = useRef(openWizard)
   openWizardRef.current = openWizard
+  const dndNoticeRef = useRef<(n: import('./wails').DnDNotice) => void>(() => {})
+  dndNoticeRef.current = (n) => {
+    if (n.error) {
+      fail(tr('failGuestTools'), n.error)
+      return
+    }
+    const names = n.names ?? []
+    if (names.length === 0) return
+    if (n.direction === 'to_guest') {
+      if (n.destination === 'desktop') {
+        const title = names.length === 1
+          ? tr('toastDnDDesktopOne', { name: names[0] })
+          : tr('toastDnDDesktopMany', { n: names.length })
+        toasts.push({ kind: 'ok', title })
+      } else {
+        const title = names.length === 1
+          ? tr('toastDnDShareOne', { name: names[0] })
+          : tr('toastDnDShareMany', { n: names.length })
+        toasts.push({ kind: 'ok', title })
+      }
+      return
+    }
+    if (n.direction === 'to_host') {
+      if (n.destination === 'ole') {
+        const title = names.length === 1
+          ? tr('toastDnDToHostOne', { name: names[0] })
+          : tr('toastDnDToHostMany', { n: names.length })
+        toasts.push({ kind: 'ok', title })
+      } else {
+        const title = tr(n.clipboard ? 'toastDnDToHostFallbackClip' : 'toastDnDToHostFallback', {
+          n: names.length,
+          dest: n.destination || 'Desktop',
+        })
+        toasts.push({ kind: 'ok', title })
+      }
+    }
+  }
   useEffect(() => {
     const offSelect = events.onTraySelectVM((name) => { setSelected(name) })
     const offNew = events.onTrayNewVM(() => { openWizardRef.current() })
@@ -903,7 +940,8 @@ export const App: React.FC = () => {
       setSelected(name)
       setDiscardSuspendTarget(name)
     })
-    return () => { offSelect(); offNew(); offDiscard() }
+    const offDnD = events.onDnDNotice((n) => { dndNoticeRef.current(n) })
+    return () => { offSelect(); offNew(); offDiscard(); offDnD() }
   }, [])
 
   // Native Wails file drag-and-drop delivery into the selected VM's shared folder.
@@ -954,7 +992,7 @@ export const App: React.FC = () => {
           {showSetup || !state ? (
             <div className="brand rg-p-brand">
               <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
-              Reims-Go
+              Lemon-UNR
             </div>
           ) : (
             <TitleMenus
@@ -1170,7 +1208,6 @@ export const App: React.FC = () => {
                   onDownloadUpdate={downloadUpdate}
                   onCancelUpdate={() => { if (updateTask) cancelTask(updateTask.id) }}
                   onInstallUpdate={installUpdate}
-                  onCopy={copy}
                   onError={fail}
                 />
               ) : (
@@ -1225,9 +1262,19 @@ export const App: React.FC = () => {
             locale={locale}
             host={state.host}
             tasks={Object.values(taskMap)}
+            existingVMNames={(state.vms ?? []).map((v) => v.name)}
             draft={wizardDraft}
             onClose={() => { setShowWizard(false); setWizardDraft(null) }}
             onSubmit={submitCreate}
+            onImported={(name, startAfter) => {
+              setShowWizard(false)
+              setWizardDraft(null)
+              toasts.push({ kind: 'ok', title: tr('toastImported', { name }) })
+              setSelected(name)
+              void refresh().then(() => {
+                if (startAfter) onVMActionFor(name, 'start', false)
+              })
+            }}
           />
           </Suspense>
         )}

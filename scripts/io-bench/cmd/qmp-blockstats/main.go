@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/lemon-casino/UNR/internal/qmp"
 )
 
 type Snapshot struct {

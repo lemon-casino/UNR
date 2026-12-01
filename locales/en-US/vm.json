@@ -9,11 +9,19 @@
   "toastScreenshotCopied": "VM screenshot copied",
   "failFocus": "Could not focus VM window",
   "failScreenshot": "Screenshot failed",
-  "dropFilesHint": "Drop files to send to macOS shared folder",
+  "dropFilesHint": "Drop files or folders to copy to macOS Desktop",
   "toastFilesDelivered": {
-    "message": "{n, plural, one {Sent # file to the shared folder} other {Sent # files to the shared folder}}",
-    "$comment": "拖拽投递文件到虚拟机后的成功提示"
+    "message": "{n, plural, one {Sent # item to macOS} other {Sent # items to macOS}}",
+    "$comment": "拖拽投递文件或文件夹到虚拟机后的完成提示"
   },
+  "toastDnDDesktopOne": "Copied to macOS Desktop: {name}",
+  "toastDnDDesktopMany": "Copied {n} items to macOS Desktop",
+  "toastDnDShareOne": "Copied to ReimsShare: {name} (update Guest Tools for direct Desktop drop)",
+  "toastDnDShareMany": "Copied {n} items to ReimsShare (update Guest Tools for direct Desktop drop)",
+  "toastDnDToHostOne": "Dragged out of macOS: {name}",
+  "toastDnDToHostMany": "Dragged {n} items out of macOS",
+  "toastDnDToHostFallback": "Copied {n} items from macOS to {dest}",
+  "toastDnDToHostFallbackClip": "Copied {n} items from macOS to {dest} and placed on clipboard (Ctrl+V to paste)",
   "sshOpenTerminal": "Terminal",
   "sshMore": "SSH tools",
   "sshWriteConfig": "Write ~/.ssh/config",

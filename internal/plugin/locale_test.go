@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/i18n"
 )
 
 func TestLocalizedTextExtraLocales(t *testing.T) {
@@ -197,7 +197,7 @@ func TestDualTrackLocaleV2FontsAndPluginOverrides(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(langDir, "locales", "core.json"), []byte(`{"sidebarSettings": "設定"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(langDir, "locales", "native.json"), []byte(`{"tray.quit": "Reims-Go を終了"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(langDir, "locales", "native.json"), []byte(`{"tray.quit": "Lemon-UNR を終了"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Write a minimal dummy file starting with valid WOFF2 4-byte magic ("wOF2").
@@ -298,7 +298,7 @@ func TestDualTrackLocaleV2FontsAndPluginOverrides(t *testing.T) {
 	if jaPack.PluginMessages["acme.snap"]["status.ok"] != "{count} 件をバックアップしました" {
 		t.Fatalf("unexpected PluginMessages: %+v", jaPack.PluginMessages)
 	}
-	if backendPacks[i18n.Locale("ja-JP")].Messages["tray.quit"] != "Reims-Go を終了" {
+	if backendPacks[i18n.Locale("ja-JP")].Messages["tray.quit"] != "Lemon-UNR を終了" {
 		t.Fatalf("unexpected backend pack: %+v", backendPacks)
 	}
 
@@ -331,7 +331,7 @@ func TestDualTrackLocaleV2FontsAndPluginOverrides(t *testing.T) {
 	// Verify LoadStaticLocalePacks (< 2ms CLI path) loads native.json without starting Manager.
 	staticPacks := LoadStaticLocalePacks(dataRoot)
 	defer i18n.SetPluginCatalogs(nil)
-	if got := i18n.T(i18n.Locale("ja-JP"), "tray.quit"); got != "Reims-Go を終了" {
+	if got := i18n.T(i18n.Locale("ja-JP"), "tray.quit"); got != "Lemon-UNR を終了" {
 		t.Fatalf("LoadStaticLocalePacks i18n.T(ja-JP, tray.quit) = %q, staticPacks=%+v", got, staticPacks)
 	}
 }

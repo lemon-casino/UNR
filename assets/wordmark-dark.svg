@@ -1,1 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 539 141" width="539" height="141" role="img" aria-label="Reims-Go"><g transform="translate(4 107)"><defs><linearGradient id="wm" gradientUnits="userSpaceOnUse" x1="376" y1="0" x2="531" y2="0"><stop offset="0" stop-color="#3b8cff"/><stop offset="0.5" stop-color="#6d5dfc"/><stop offset="1" stop-color="#ff7a9a"/></linearGradient><linearGradient id="wmb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd43b"/><stop offset="1" stop-color="#ff9f0a"/></linearGradient></defs><g fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 -7.5V-36A24 28.5 0 0 1 31.5 -64.5" stroke="#f4f5fa"/><path d="M50.5 -36H107.5A28.5 28.5 0 1 0 100.18 -16.93" stroke="#f4f5fa"/><path d="M133.5 -64.5V-7.5" stroke="#f4f5fa"/><circle cx="133.5" cy="-94" r="9" fill="#ff7a9a"/><path d="M159.5 -7.5V-36A22 28.5 0 0 1 203.5 -36V-7.5M203.5 -36A22 28.5 0 0 1 247.5 -36V-7.5" stroke="#f4f5fa"/><path d="M311.05 -59.02A21 14.25 0 0 0 273.5 -50.25A21 14.25 0 0 0 294.5 -36A21 14.25 0 0 1 315.5 -21.75A21 14.25 0 0 1 277.95 -12.98" stroke="#f4f5fa"/><path d="M340.5 -36H358.5" stroke="#5d6382"/><path d="M440.5 -36A28.5 28.5 0 1 1 440.5 -36.01" stroke="url(#wm)"/><path d="M440.5 -64.5V0A28.5 22.5 0 0 1 387.32 11.25" stroke="url(#wm)"/><path d="M523.5 -36A28.5 28.5 0 1 1 523.5 -36.01" stroke="url(#wm)"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 539 141" width="539" height="141" role="img" aria-label="Lemon-UNR">
+  <defs>
+    <linearGradient id="Lemon-UNR-dark-suffix" gradientUnits="userSpaceOnUse" x1="385.5" y1="0" x2="613.5" y2="0">
+      <stop offset="0" stop-color="#3b8cff"/>
+      <stop offset="0.5" stop-color="#6d5dfc"/>
+      <stop offset="1" stop-color="#ff7a9a"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(59.524123 21.582968) scale(0.773392)" fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#f4f5fa">
+      <path d="M-63 27V89.5Q-63 99.5 -52 99.5H-12"/>
+      <path d="M12 71H69A28.5 28.5 0 1 0 61.68 90.07"/>
+      <path d="M92 99.5V71A22 28.5 0 0 1 136 71V99.5M136 71A22 28.5 0 0 1 180 71V99.5"/>
+      <path d="M259 71A28.5 28.5 0 1 1 202 71A28.5 28.5 0 1 1 259 71Z"/>
+      <path d="M282 99.5V71A24 28.5 0 0 1 330 71V99.5"/>
+    </g>
+    <path d="M352 71H370" stroke="#5d6382"/>
+    <g stroke="url(#Lemon-UNR-dark-suffix)">
+      <path d="M393 27V72C393 89 404.5 99.5 421.5 99.5C438.5 99.5 450 89 450 72V27"/>
+      <path d="M474 99.5V27L528 99.5V27"/>
+      <path d="M552 99.5V27H575C593 27 605 34 605 48.5C605 63 593 70 575 70H552M575 70L606 99.5"/>
+    </g>
+  </g>
+</svg>
