@@ -246,6 +246,62 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class SharedFolderInfo {
+	    id: string;
+	    name: string;
+	    host_path: string;
+	    writable: boolean;
+	    enabled: boolean;
+	    available: boolean;
+	    issue?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SharedFolderInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.host_path = source["host_path"];
+	        this.writable = source["writable"];
+	        this.enabled = source["enabled"];
+	        this.available = source["available"];
+	        this.issue = source["issue"];
+	    }
+	}
+	export class SharedFolderSettings {
+	    required_agent_version: number;
+	    folders: SharedFolderInfo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SharedFolderSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.required_agent_version = source["required_agent_version"];
+	        this.folders = this.convertValues(source["folders"], SharedFolderInfo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class VMStorageItem {
 	    name: string;
 	    bytes: number;

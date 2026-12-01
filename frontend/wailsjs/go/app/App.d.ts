@@ -9,6 +9,8 @@ import {runtime} from '../models';
 import {installer} from '../models';
 import {http} from '../models';
 
+export function AddVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
+
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
 export function AttachGuestTools(arg1:string):Promise<void>;
@@ -109,6 +111,8 @@ export function GetVMPluginSettings(arg1:string):Promise<Record<string, Record<s
 
 export function GetVMSSHUser(arg1:string):Promise<string>;
 
+export function GetVMSharedFolderSettings(arg1:string):Promise<app.SharedFolderSettings>;
+
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
@@ -179,6 +183,8 @@ export function RemovePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function RemoveRuntime(arg1:string):Promise<void>;
 
+export function RemoveVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
+
 export function RequestClose():Promise<void>;
 
 export function ResizeVMDisk(arg1:string,arg2:string):Promise<reims.DiskResizeResult>;
@@ -218,6 +224,8 @@ export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<stri
 export function SetVMNote(arg1:string,arg2:string):Promise<void>;
 
 export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
+
+export function SetVMSharedFolderMode(arg1:string,arg2:string,arg3:string):Promise<app.SharedFolderSettings>;
 
 export function ShowMainWindow():Promise<void>;
 

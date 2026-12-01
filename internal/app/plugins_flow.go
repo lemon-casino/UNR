@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,7 +146,22 @@ func (a *App) initPlugins() {
 				cancel()
 			}
 		},
-		ValidateDriveConfig: validatedDriveConfig,
+		LoadAndRegisterGuestTools: func(srv *guesttools.Server, port int, dir, name string) (guesttools.VMConfig, error) {
+			epoch := a.vmDeleteEpoch(name)
+			// The start hook can receive a directory read before the VM was deleted.
+			if epoch != 0 {
+				vms, err := a.listVMsInternal(context.Background())
+				if err != nil {
+					return guesttools.VMConfig{}, err
+				}
+				if !slices.ContainsFunc(vms, func(vm reims.VMListItem) bool {
+					return strings.EqualFold(vm.Name, name) && filepath.Clean(vm.Dir) == filepath.Clean(dir)
+				}) {
+					return guesttools.VMConfig{}, os.ErrNotExist
+				}
+			}
+			return a.loadAndRegisterGuestTools(srv, port, dir, name, epoch)
+		},
 		OnIMEText: func(target host.IMETarget, text string) {
 			go a.injectRemoteText(target.VMName, target.VMDir, text)
 		},
@@ -154,9 +170,6 @@ func (a *App) initPlugins() {
 		},
 		CancelColdReboot: func(vmName string) {
 			a.cancelRebootWatcher(vmName)
-		},
-		VMSharedDir: func(vmName string) string {
-			return a.vmSharedDir(vmName)
 		},
 		GuestToolsImg: func(vmName string) string {
 			return a.guestToolsImagePath(vmName)

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -66,34 +67,37 @@ type rebootWatcherEntry struct {
 }
 
 type App struct {
-	ctx            context.Context
-	mu             sync.Mutex
-	cfg            *config.Config
-	transitions    map[string]string
-	pendingChanges map[string][]PendingChange
-	rebootWatchers map[string]rebootWatcherEntry
-	nextWatcherID  uint64
-	stopPoll       context.CancelFunc
-	guestTools     *guesttools.Server
-	imeBridge      *host.IMEBridge
-	trayMgr        *tray.Manager
-	allowQuit      bool
-	lastVMs        []reims.VMListItem
-	lastVMsAt      time.Time     // when pollVMs last refreshed lastVMs; zero = stale
-	pollWake       chan struct{} // wakePoll: run pollVMs now instead of at its next tick
-	diskPaths      map[string]cachedDiskPath
-	procSamples    map[string]host.ProcessSample
-	recentLogs     []string
-	needsSetup     bool
-	launch         cli.WindowArgs           // flags this window was started with (window_launch.go)
-	trayIcon       []byte                   // embedded PNG passed in from package main
-	logCaptures    map[string][]*logCapture // emitLog source → captures (window_launch.go)
-	pluginMgr      *plugin.Manager
-	pluginMarket   *plugin.MarketClient
-	driverRouter   *driver.Router
-	runtimeKinds   *rt.KindRegistry
-	uiHealth       uiHealthState
-	themeMode      installguide.Theme
+	ctx                   context.Context
+	mu                    sync.Mutex
+	cfg                   *config.Config
+	transitions           map[string]string
+	pendingChanges        map[string][]PendingChange
+	rebootWatchers        map[string]rebootWatcherEntry
+	nextWatcherID         uint64
+	stopPoll              context.CancelFunc
+	guestTools            *guesttools.Server
+	guestToolsConfigLocks sync.Map
+	vmDeleteEpochs        map[string]uint64
+	resolveFolderVolume   func(string) (host.DirectoryVolume, error)
+	imeBridge             *host.IMEBridge
+	trayMgr               *tray.Manager
+	allowQuit             bool
+	lastVMs               []reims.VMListItem
+	lastVMsAt             time.Time     // when pollVMs last refreshed lastVMs; zero = stale
+	pollWake              chan struct{} // wakePoll: run pollVMs now instead of at its next tick
+	diskPaths             map[string]cachedDiskPath
+	procSamples           map[string]host.ProcessSample
+	recentLogs            []string
+	needsSetup            bool
+	launch                cli.WindowArgs           // flags this window was started with (window_launch.go)
+	trayIcon              []byte                   // embedded PNG passed in from package main
+	logCaptures           map[string][]*logCapture // emitLog source → captures (window_launch.go)
+	pluginMgr             *plugin.Manager
+	pluginMarket          *plugin.MarketClient
+	driverRouter          *driver.Router
+	runtimeKinds          *rt.KindRegistry
+	uiHealth              uiHealthState
+	themeMode             installguide.Theme
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -676,6 +680,10 @@ func (a *App) GetState() AppState {
 }
 
 func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
+	return a.getVMDetail(name, a.vmDeleteEpoch(name))
+}
+
+func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	c, err := a.client()
 	if err != nil {
 		return reims.VMDetail{}, err
@@ -684,13 +692,13 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	if err != nil {
 		return d, err
 	}
-	a.populateVMDetail(&d)
+	a.populateVMDetail(&d, epoch)
 	return d, nil
 }
 
-func (a *App) populateVMDetail(d *reims.VMDetail) {
+func (a *App) populateVMDetail(d *reims.VMDetail, epoch uint64) {
 	d.RecoveryMode = isRecoveryModeActive(*d)
-	a.populateGuestToolsDetail(d)
+	a.populateGuestToolsDetail(d, epoch)
 	a.populateGuestLangDetail(d)
 	a.populateSuspendDetail(d)
 }
@@ -1100,6 +1108,7 @@ func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
 }
 
 func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
+	epoch := a.vmDeleteEpoch(opts.Name)
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -1109,7 +1118,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		return err
 	}
 	defer release()
-	a.populateVMDetail(&cur)
+	a.populateVMDetail(&cur, epoch)
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	loc := a.cfg.Locale
@@ -1357,6 +1366,7 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 }
 
 func (a *App) StartVM(name string) error {
+	epoch := a.vmDeleteEpoch(name)
 	prep, err := a.prep(name)
 	if err != nil {
 		return err
@@ -1368,7 +1378,7 @@ func (a *App) StartVM(name string) error {
 	}
 	defer release()
 	if curDetail.State == "stopped" && reims.HasSuspendState(curDetail.Directory) {
-		return a.resumeLocked(prep, curDetail)
+		return a.resumeLocked(prep, curDetail, epoch)
 	}
 	a.mu.Lock()
 	root := a.cfg.DataRoot
@@ -1449,9 +1459,9 @@ func (a *App) StartVM(name string) error {
 			}
 		}
 	} else {
-		a.syncGuestTools(c, name, &curDetail)
+		a.syncGuestTools(c, name, &curDetail, epoch)
 		if prep.Runtime.Manifest.HasCapability("win32-unicode-input") {
-			if env := a.inputBridgeEnv(name, curDetail.Directory); len(env) > 0 {
+			if env := a.inputBridgeEnv(name, curDetail.Directory, epoch); len(env) > 0 {
 				c.Env = append(c.Env, env...)
 			}
 		}
@@ -1614,12 +1624,25 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	if err != nil {
 		return err
 	}
+	return a.deleteVM(name, keepFiles, c.Delete, c.List)
+}
+
+func (a *App) deleteVM(name string, keepFiles bool, deleteVM func(context.Context, string, bool, io.Writer, io.Writer) error, listVMs func(context.Context) ([]reims.VMListItem, error)) error {
+	ctx := context.Background()
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
-	if err := c.Delete(context.Background(), name, keepFiles, w, w); err != nil {
+	removed, err := a.deleteVMWithGuestTools(name, func() error {
+		return deleteVM(ctx, name, keepFiles, w, w)
+	}, func() (bool, error) {
+		vms, err := listVMs(ctx)
+		return slices.ContainsFunc(vms, func(vm reims.VMListItem) bool { return strings.EqualFold(vm.Name, name) }), err
+	})
+	if err != nil {
 		a.emitLog(name, "Delete error: "+err.Error())
+	}
+	if !removed {
 		return err
 	}
 	a.mu.Lock()
@@ -1627,13 +1650,9 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	delete(a.transitions, name)
 	delete(a.diskPaths, name)
 	delete(a.procSamples, name)
-	gt := a.guestTools
 	a.mu.Unlock()
 	releaseVMTyping(name)
 	releaseVMThumbnail(name)
-	if gt != nil {
-		gt.UnregisterVM(name)
-	}
 	a.mu.Lock()
 	delMgr := a.pluginMgr
 	a.mu.Unlock()
@@ -1644,8 +1663,36 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 		})
 	}
 	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	return nil
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return err
+}
+
+func (a *App) deleteVMWithGuestTools(name string, deleteVM func() error, isRegistered func() (bool, error)) (removed bool, err error) {
+	unlock := a.lockGuestToolsVM(name)
+	defer unlock()
+	deleteErr := deleteVM()
+	if deleteErr != nil {
+		registered, err := isRegistered()
+		if err != nil {
+			return false, errors.Join(deleteErr, err)
+		}
+		if registered {
+			return false, deleteErr
+		}
+	}
+	a.mu.Lock()
+	if a.vmDeleteEpochs == nil {
+		a.vmDeleteEpochs = make(map[string]uint64)
+	}
+	a.vmDeleteEpochs[strings.ToLower(name)]++
+	srv := a.guestTools
+	a.mu.Unlock()
+	if srv != nil {
+		srv.UnregisterVM(name)
+	}
+	return true, deleteErr
 }
 
 // OpenVMFolder shows the VM's directory in File Explorer.

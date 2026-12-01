@@ -67,6 +67,9 @@ export type SuspendInfo = reims.SuspendInfo
 export type VMDetail = reims.VMDetail
 export type VMStats = app.VMStats
 export type DriveShareSettings = Model<app.DriveShareSettings>
+export type SharedFolderInfo = Model<app.SharedFolderInfo>
+export type SharedFolderSettings = Model<app.SharedFolderSettings>
+export type SharedFolderMode = 'disabled' | 'ro' | 'rw'
 export type VMAffinityMode = 'auto' | 'all' | 'pcores' | 'non_lpe' | 'custom'
 export type VMAffinityUpdate = {
   mode: VMAffinityMode

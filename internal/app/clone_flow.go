@@ -39,12 +39,13 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 	c := reims.NewClient(&cfgCopy, *active)
 	ctx := a.baseCtx()
 
+	epoch := a.vmDeleteEpoch(sourceName)
 	src, release, err := vmstart.LockVM(ctx, c, sourceName)
 	if err != nil {
 		return err
 	}
 	defer release()
-	a.populateVMDetail(&src)
+	a.populateVMDetail(&src, epoch)
 	if a.isVMRunning(ctx, c, sourceName, src) {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_RUNNING", "err.clone.source_running", i18n.Vars{"name": sourceName}, nil)
 	}

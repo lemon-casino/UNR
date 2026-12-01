@@ -89,6 +89,7 @@ func (a *App) SuspendVM(name string) error {
 
 // ResumeVM restores a suspended VM with its original media and devices.
 func (a *App) ResumeVM(name string) error {
+	epoch := a.vmDeleteEpoch(name)
 	prep, err := a.prep(name)
 	if err != nil {
 		return err
@@ -98,10 +99,10 @@ func (a *App) ResumeVM(name string) error {
 		return err
 	}
 	defer release()
-	return a.resumeLocked(prep, d)
+	return a.resumeLocked(prep, d, epoch)
 }
 
-func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail) error {
+func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail, epoch uint64) error {
 	name := d.Name
 	end, err := a.beginSuspendTransition(name, "resuming")
 	if err != nil {
@@ -125,7 +126,7 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail) error {
 		}
 	}
 	if prep.Runtime.Manifest.HasCapability("win32-unicode-input") {
-		prep.Client.Env = append(prep.Client.Env, a.inputBridgeEnv(name, d.Directory)...)
+		prep.Client.Env = append(prep.Client.Env, a.inputBridgeEnv(name, d.Directory, epoch)...)
 	}
 	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
 		host.ShouldUseFixedGuestMode(d.Borderless, d.Resolution, rep.PrimaryDisplay) {

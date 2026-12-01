@@ -153,6 +153,13 @@ func TestGuestToolsInputBridgeEnvGating(t *testing.T) {
 		EnsureGuestTools: func() (*guesttools.Server, int, error) {
 			return gtSrv, gtSrv.Port(), nil
 		},
+		LoadAndRegisterGuestTools: func(srv *guesttools.Server, port int, dir, name string) (guesttools.VMConfig, error) {
+			cfg, err := guesttools.LoadOrCreateVMConfig(dir, name, "", port)
+			if err == nil {
+				srv.RegisterVM(cfg)
+			}
+			return cfg, err
+		},
 	}
 	if err := RegisterAll(reg, cb, nil); err != nil {
 		t.Fatalf("RegisterAll: %v", err)

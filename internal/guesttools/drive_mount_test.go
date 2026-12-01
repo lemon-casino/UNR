@@ -44,6 +44,9 @@ print $mounts "$url on $target (webdav, read-only)\n";
 		t.Fatal(err)
 	}
 	script := string(GuestAgentScript())
+	if DriveShareAgentVersion != 7 || !strings.Contains(script, `"agent_version\":8}`) {
+		t.Fatal("Windows drive sharing requires version 7 and the generated agent reports version 8")
+	}
 	harness := `set -eu
 PATH="$PWD:/usr/bin:/bin:$PATH"
 command -v perl >/dev/null 2>&1 || exit 77
@@ -66,7 +69,7 @@ umount() {
     mv "$MOUNT_STATE.next" "$MOUNT_STATE"
 }
 ` + scriptSection(t, script, "urlencode() {", "\nhash_file() {") +
-		scriptSection(t, script, "\ndrive_mount_failures=", "\napply_host_config() {") + `
+		scriptSection(t, script, "\ndrive_mount_failures=", "\nmount_shared_folder() {") + `
 sync_drive_mounts '{"shared_drives":["F","O","P"]}'
 sync_drive_mounts '{"shared_drives":["F","O","P"]}'
 test "$(wc -l <"$MOUNT_STATE")" -eq 2

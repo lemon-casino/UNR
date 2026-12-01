@@ -155,19 +155,20 @@ export function Segmented<V extends string | number>({ options, value, onChange,
     }
   }
 
-  const hasActive = options.some((o) => o.value === value)
+  const firstEnabled = options.findIndex((o) => !o.disabled)
+  const hasActive = options.some((o) => !o.disabled && o.value === value)
   return (
     <div ref={box} className={`seg${wide ? ' seg-wide' : ''}`} role="radiogroup" aria-label={label} onKeyDown={onKey}>
       {thumb && <span className="seg-thumb" style={{ transform: `translateX(${thumb.x}px)`, width: thumb.w }} aria-hidden="true" />}
       {options.map((o, i) => {
-        const on = o.value === value
+        const on = !o.disabled && o.value === value
         return (
           <button
             key={String(o.value)}
             type="button"
             role="radio"
             aria-checked={on}
-            tabIndex={on || (!hasActive && i === 0) ? 0 : -1}
+            tabIndex={on || (!hasActive && i === firstEnabled) ? 0 : -1}
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
           >

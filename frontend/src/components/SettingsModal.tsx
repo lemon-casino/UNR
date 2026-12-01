@@ -1,4 +1,5 @@
-import { CircleAlert, Copy, Cpu, HardDrive, Info, Keyboard, LucideIcon, Monitor, Wrench } from 'lucide-react'
+import * as Alert from '@radix-ui/react-alert-dialog'
+import { CircleAlert, Copy, Cpu, FolderPlus, HardDrive, Info, Keyboard, LucideIcon, Monitor, Trash2, Wrench } from 'lucide-react'
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
@@ -25,7 +26,8 @@ import {
   sshCommand,
 } from '../lib/format'
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
-import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
+import { useVMStats } from '../lib/vmStats'
+import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
@@ -158,6 +160,15 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const activeVMNameRef = useRef(detail.name)
   activeVMNameRef.current = detail.name
   const [driveErr, setDriveErr] = useState('')
+  const [folderSettings, setFolderSettings] = useState<SharedFolderSettings | null>(null)
+  const [folderBusy, setFolderBusy] = useState(false)
+  const folderBusyRef = useRef(false)
+  const folderOpSeqRef = useRef(0)
+  const [folderErr, setFolderErr] = useState('')
+  const [confirmRWFolder, setConfirmRWFolder] = useState<SharedFolderInfo | null>(null)
+  const liveStats = useVMStats(detail.name, running) ?? stats
+  const gtConnected = liveStats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
+  const gtAgentVersion = liveStats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
   const [affinityStatus, setAffinityStatus] = useState<VMAffinityStatus | null>(null)
   const [vmPlugins, setVmPlugins] = useState<PluginInfo[]>([])
   const [vmPluginVals, setVmPluginVals] = useState<Record<string, Record<string, unknown>>>({})
@@ -265,11 +276,20 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
 
   useEffect(() => {
     let active = true
+    folderOpSeqRef.current += 1
+    folderBusyRef.current = false
+    setFolderBusy(false)
     setDriveSettings(null)
     setDriveErr('')
+    setFolderSettings(null)
+    setFolderErr('')
+    setConfirmRWFolder(null)
     api.GetVMDriveShareSettings(detail.name)
       .then((settings) => { if (active) setDriveSettings(settings) })
       .catch((e) => { if (active) setDriveErr(parseAppError(e).summary) })
+    api.GetVMSharedFolderSettings(detail.name)
+      .then((settings) => { if (active) setFolderSettings(settings) })
+      .catch((e) => { if (active) setFolderErr(formatFolderError(e)) })
     return () => { active = false }
   }, [detail.name])
 
@@ -299,6 +319,63 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   }
 
   const selectedDrives = () => (driveSettings?.drives ?? []).filter((d) => d.selected).map((d) => d.drive)
+
+  const formatFolderIssue = (issue?: string) => {
+    switch (issue) {
+      case 'missing': return tr('folderShareIssueMissing')
+      case 'volume_mismatch': return tr('folderShareIssueVolumeMismatch')
+      case 'path_changed': return tr('folderShareIssuePathChanged')
+      case 'overlap': return tr('folderShareIssueOverlap')
+      case 'blocked': return tr('folderShareIssueBlocked')
+      case 'not_found': return tr('folderShareIssueNotFound')
+      case 'invalid_mode': return tr('folderShareIssueInvalidMode')
+      case 'corrupt_config': return tr('folderShareIssueCorruptConfig')
+      default: return ''
+    }
+  }
+
+  const formatFolderError = (e: unknown) => {
+    const summary = parseAppError(e).summary
+    const match = summary.match(/shared folder:\s*(missing|volume_mismatch|path_changed|overlap|blocked|not_found|invalid_mode|corrupt_config)\b/i)
+    if (match) return formatFolderIssue(match[1].toLowerCase())
+    return summary
+  }
+
+  const runFolderOp = async (op: (vmName: string) => Promise<SharedFolderSettings | null>) => {
+    if (folderBusyRef.current || !folderSettings) return
+    const opSeq = ++folderOpSeqRef.current
+    folderBusyRef.current = true
+    const vmName = detail.name
+    setFolderBusy(true)
+    setFolderErr('')
+    try {
+      const next = await op(vmName)
+      if (next && activeVMNameRef.current === vmName && folderOpSeqRef.current === opSeq) {
+        setFolderSettings(next)
+      }
+    } catch (e) {
+      if (activeVMNameRef.current === vmName && folderOpSeqRef.current === opSeq) {
+        setFolderErr(formatFolderError(e))
+      }
+    } finally {
+      if (folderOpSeqRef.current === opSeq) {
+        folderBusyRef.current = false
+        setFolderBusy(false)
+      }
+    }
+  }
+
+  const handleAddFolder = () => runFolderOp(async (vmName) => {
+    const picked = await api.PickDirectory(tr('folderSharePickTitle'))
+    if (!picked || activeVMNameRef.current !== vmName) return null
+    return api.AddVMSharedFolder(vmName, picked)
+  })
+
+  const updateFolderMode = (folderID: string, mode: SharedFolderMode) =>
+    runFolderOp((vmName) => api.SetVMSharedFolderMode(vmName, folderID, mode))
+
+  const handleRemoveFolder = (folderID: string) =>
+    runFolderOp((vmName) => api.RemoveVMSharedFolder(vmName, folderID))
 
   // Windows-wide, not staged with Save: one UAC prompt opens Windows' own
   // Performance Options, and the new choice shows after the host refresh.
@@ -833,7 +910,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         {detail.guest_tools_disabled && <div className="notice">{tr('gtStatusOffTip')}</div>}
         {driveErr && <div className="notice" role="alert">{driveErr}</div>}
         {driveSettings?.enabled && selectedDrives().length > 0 &&
-          (detail.guest_tools_agent_version ?? 0) < driveSettings.required_agent_version && (
+          gtConnected &&
+          gtAgentVersion > 0 &&
+          gtAgentVersion < driveSettings.required_agent_version && (
             <div className="notice">{tr('driveShareNeedsTools', { version: driveSettings.required_agent_version })}</div>
           )}
         {/* Drives are only worth choosing once sharing is on. */}
@@ -863,6 +942,84 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         {driveSettings && driveSettings.drives.length === 0 && (
           <SetValue title={tr('driveShareTitle')} value={tr('driveShareNoDrives')} />
         )}
+      </SetGroup>
+      <SetGroup title={tr('folderShareTitle')} note={tr('folderShareNote')}>
+        <SetRow
+          title={tr('folderShareAddTitle')}
+          desc={tr('folderShareDesc')}
+          disabled={folderBusy || !!detail.guest_tools_disabled}
+          control={
+            <Button
+              variant="secondary"
+              icon={<FolderPlus size={14} aria-hidden="true" />}
+              busy={folderBusy}
+              disabled={!folderSettings || folderBusy || !!detail.guest_tools_disabled}
+              onClick={() => void handleAddFolder()}
+            >
+              {tr('folderShareAdd')}
+            </Button>
+          }
+        />
+        {folderErr && <div className="notice" role="alert">{folderErr}</div>}
+        {folderSettings &&
+          folderSettings.folders.some((f) => f.enabled && f.available) &&
+          gtConnected &&
+          gtAgentVersion > 0 &&
+          gtAgentVersion < folderSettings.required_agent_version && (
+            <div className="notice">{tr('folderShareNeedsTools', { version: folderSettings.required_agent_version })}</div>
+          )}
+        {folderSettings && folderSettings.folders.length === 0 && (
+          <SetValue title={tr('folderShareListTitle')} value={tr('folderShareEmpty')} />
+        )}
+        {folderSettings?.folders.map((folder) => {
+          const mode: SharedFolderMode = !folder.enabled ? 'disabled' : folder.writable ? 'rw' : 'ro'
+          const activeMode: SharedFolderMode | undefined = folder.available ? mode : (!folder.enabled ? 'disabled' : undefined)
+          const issueText = !folder.available ? formatFolderIssue(folder.issue) : ''
+          return (
+            <SetRow
+              key={folder.id}
+              title={folder.name}
+              desc={
+                <>
+                  <code className="inline-code folder-path" title={folder.host_path}>{folder.host_path}</code>
+                  {issueText && <div className="warn-text">{issueText}</div>}
+                  {!issueText && folder.enabled && folder.writable && (
+                    <div className="warn-text">{tr('folderShareWritableWarn')}</div>
+                  )}
+                </>
+              }
+              disabled={folderBusy || !!detail.guest_tools_disabled}
+              control={
+                <div className="hstack">
+                  <Segmented<SharedFolderMode>
+                    label={folder.name}
+                    value={activeMode}
+                    options={[
+                      { value: 'disabled', label: tr('folderShareModeDisabled') },
+                      { value: 'ro', label: tr('folderShareModeRO'), disabled: !folder.available },
+                      { value: 'rw', label: tr('folderShareModeRW'), disabled: !folder.available },
+                    ]}
+                    onChange={(nextMode) => {
+                      if (nextMode === activeMode) return
+                      if (nextMode === 'rw') {
+                        setConfirmRWFolder(folder)
+                        return
+                      }
+                      void updateFolderMode(folder.id, nextMode)
+                    }}
+                  />
+                  <IconButton
+                    small
+                    label={tr('folderShareRemove')}
+                    icon={<Trash2 size={13} />}
+                    disabled={folderBusy || !!detail.guest_tools_disabled}
+                    onClick={() => void handleRemoveFolder(folder.id)}
+                  />
+                </div>
+              }
+            />
+          )
+        })}
       </SetGroup>
       <SetGroup title={tr('catNetwork')}>
         <SetRow
@@ -1012,14 +1169,15 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const pages: Record<Cat, React.ReactNode> = { general, compute, display, storage, input, advanced }
 
   return (
-    <Modal
-      className="settings-dialog"
-      title={tr('settingsTitle', { name: detail.name })}
-      subtitle={`${tr(running ? 'state_running' : 'state_stopped')} · ${tr('appliesNextStart')}`}
-      closeLabel={tr('close')}
-      dismissable={!busy}
-      onClose={onClose}
-    >
+    <>
+      <Modal
+        className="settings-dialog"
+        title={tr('settingsTitle', { name: detail.name })}
+        subtitle={`${tr(running ? 'state_running' : 'state_stopped')} · ${tr('appliesNextStart')}`}
+        closeLabel={tr('close')}
+        dismissable={!busy && !confirmRWFolder}
+        onClose={onClose}
+      >
       <div className="settings-split" onKeyDown={onKeyDown}>
         <nav className="settings-nav" aria-label={tr('settings')}>
           {CATS.map((c) => {
@@ -1073,5 +1231,39 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         </span>
       </div>
     </Modal>
+    {confirmRWFolder && (
+      <Alert.Root open onOpenChange={(open) => { if (!open) setConfirmRWFolder(null) }}>
+        <Alert.Portal>
+          <Alert.Overlay className="overlay" />
+          <Alert.Content className="dialog sm">
+            <div className="dialog-body">
+              <Alert.Title className="dialog-title">{tr('folderShareConfirmRWTitle')}</Alert.Title>
+              <Alert.Description className="dialog-desc">
+                {tr('folderShareConfirmRWDesc', { name: confirmRWFolder.name, path: confirmRWFolder.host_path })}
+              </Alert.Description>
+            </div>
+            <div className="dialog-foot">
+              <Alert.Cancel asChild>
+                <button type="button" className="btn">{tr('cancel')}</button>
+              </Alert.Cancel>
+              <Alert.Action asChild>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const target = confirmRWFolder
+                    setConfirmRWFolder(null)
+                    void updateFolderMode(target.id, 'rw')
+                  }}
+                >
+                  {tr('folderShareConfirmRWAction')}
+                </button>
+              </Alert.Action>
+            </div>
+          </Alert.Content>
+        </Alert.Portal>
+      </Alert.Root>
+    )}
+    </>
   )
 }

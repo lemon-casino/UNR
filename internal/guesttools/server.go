@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -21,8 +22,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"golang.org/x/net/webdav"
 )
 
 const (
@@ -70,17 +69,21 @@ type Clipboard interface {
 // VMConfig is persisted per VM in <vmDir>/.reims-go-tools.json (0600) so the
 // guest's Bearer token survives reims-go restarts without reinstalling Guest Tools.
 type VMConfig struct {
-	VMName              string            `json:"vm_name"`
-	Token               string            `json:"token"`
-	Port                int               `json:"port"`
-	SharedDir           string            `json:"shared_dir"`
-	PreventSleep        bool              `json:"prevent_sleep"`
-	DriveSharingEnabled bool              `json:"drive_sharing_enabled"`
-	SharedDrives        []string          `json:"shared_drives,omitempty"`
-	DriveVolumes        map[string]string `json:"drive_volumes,omitempty"`
+	VMName              string               `json:"vm_name"`
+	Token               string               `json:"token"`
+	Port                int                  `json:"port"`
+	SharedDir           string               `json:"shared_dir"`
+	PreventSleep        bool                 `json:"prevent_sleep"`
+	DriveSharingEnabled bool                 `json:"drive_sharing_enabled"`
+	SharedDrives        []string             `json:"shared_drives,omitempty"`
+	DriveVolumes        map[string]string    `json:"drive_volumes,omitempty"`
+	SharedFolders       []SharedFolderConfig `json:"shared_folders,omitempty"`
 	// DriveRoots is a runtime-only test/platform override keyed by NormalizeDriveLetter.
 	// Persisted configuration stores drive letters only, never arbitrary host roots.
-	DriveRoots map[string]string `json:"-"`
+	DriveRoots       map[string]string                          `json:"-"`
+	VerifyDriveRoot  func(*os.Root, string, string) error       `json:"-"`
+	ResolvedFolders  []ResolvedSharedFolder                     `json:"-"`
+	VerifyFolderRoot func(*os.Root, ResolvedSharedFolder) error `json:"-"`
 }
 
 // GuestStatus summarizes live Guest Tools connection and capability state.
@@ -96,20 +99,28 @@ type GuestStatus struct {
 // LoadOrCreateVMConfig loads an existing per-VM Guest Tools config or generates
 // a fresh 256-bit cryptographically random Bearer token.
 func LoadOrCreateVMConfig(vmDir, vmName, sharedDir string, port int) (VMConfig, error) {
-	cfgPath := filepath.Join(vmDir, ConfigFileName)
-	var cfg VMConfig
-	if b, err := os.ReadFile(cfgPath); err == nil {
-		if json.Unmarshal(b, &cfg) == nil && len(cfg.Token) >= 32 {
-			cfg.VMName = vmName
-			if sharedDir != "" {
-				cfg.SharedDir = sharedDir
-			}
-			if port > 0 {
-				cfg.Port = port
-			}
-			_ = SaveVMConfig(vmDir, cfg)
-			return cfg, nil
+	if _, err := os.Stat(vmDir); err != nil {
+		return VMConfig{}, err
+	}
+	cfg, configured, err := ReadVMConfigStrict(vmDir)
+	if err != nil {
+		return VMConfig{}, err
+	}
+	if configured {
+		oldName, oldDir, oldPort := cfg.VMName, cfg.SharedDir, cfg.Port
+		cfg.VMName = vmName
+		if sharedDir != "" {
+			cfg.SharedDir = sharedDir
 		}
+		if port > 0 {
+			cfg.Port = port
+		}
+		if oldName != cfg.VMName || oldDir != cfg.SharedDir || oldPort != cfg.Port {
+			if err := SaveVMConfig(vmDir, cfg); err != nil {
+				return VMConfig{}, err
+			}
+		}
+		return cfg, nil
 	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
@@ -133,30 +144,51 @@ func LoadOrCreateVMConfig(vmDir, vmName, sharedDir string, port int) (VMConfig, 
 
 // ReadVMConfig returns the saved Guest Tools config for a VM if configured.
 func ReadVMConfig(vmDir string) (VMConfig, bool) {
+	cfg, configured, _ := ReadVMConfigStrict(vmDir)
+	return cfg, configured
+}
+
+// ReadVMConfigStrict distinguishes missing configuration from unreadable or invalid data.
+func ReadVMConfigStrict(vmDir string) (VMConfig, bool, error) {
 	if vmDir == "" {
-		return VMConfig{}, false
+		return VMConfig{}, false, nil
 	}
 	b, err := os.ReadFile(filepath.Join(vmDir, ConfigFileName))
+	if errors.Is(err, os.ErrNotExist) {
+		return VMConfig{}, false, nil
+	}
 	if err != nil {
-		return VMConfig{}, false
+		return VMConfig{}, false, fmt.Errorf("read Guest Tools config: %w", err)
 	}
 	var cfg VMConfig
-	if json.Unmarshal(b, &cfg) != nil || len(cfg.Token) < 32 {
-		return VMConfig{}, false
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return VMConfig{}, false, fmt.Errorf("decode Guest Tools config: %w", err)
 	}
-	return cfg, true
+	if len(cfg.Token) < 32 {
+		return VMConfig{}, false, errors.New("Guest Tools config is missing a valid token")
+	}
+	return cfg, true, nil
 }
 
 // SaveVMConfig persists cfg with restricted permissions.
 func SaveVMConfig(vmDir string, cfg VMConfig) error {
-	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+	if _, err := os.Stat(vmDir); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(vmDir, ConfigFileName), b, 0o600)
+	f, err := os.CreateTemp(vmDir, ConfigFileName+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(b)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(vmDir, ConfigFileName))
 }
 
 type pendingTextInput struct {
@@ -176,9 +208,14 @@ type registeredVM struct {
 	name                string
 	token               string
 	sharedDir           string
+	sharedRoot          sharedRoot
 	preventSleep        bool
 	driveSharingEnabled bool
 	sharedDriveRoots    map[string]string
+	driveVolumeGUIDs    map[string]string
+	verifyDriveRoot     func(*os.Root, string, string) error
+	resolvedFolders     map[string]ResolvedSharedFolder
+	verifyFolderRoot    func(*os.Root, ResolvedSharedFolder) error
 	mountMode           string
 	sleepActive         bool
 	agentVersion        int
@@ -202,8 +239,9 @@ type Server struct {
 	clipWriteMu      sync.Mutex
 	clip             Clipboard
 	vms              map[string]*registeredVM // keyed by VM name
-	davHandlers      map[string]*webdav.Handler
-	davRoots         map[string]string
+	davCache         map[string]davCacheEntry
+	folderAccessMu   sync.RWMutex
+	folderGeneration uint64
 	dynamicRoutes    map[string]http.HandlerFunc
 	clipboardActive  bool
 	globalClipPolicy ClipboardPolicy
@@ -229,8 +267,7 @@ func NewServer(clip Clipboard) *Server {
 	s := &Server{
 		clip:             clip,
 		vms:              make(map[string]*registeredVM),
-		davHandlers:      make(map[string]*webdav.Handler),
-		davRoots:         make(map[string]string),
+		davCache:         make(map[string]davCacheEntry),
 		dynamicRoutes:    make(map[string]http.HandlerFunc),
 		clipboardActive:  true,
 		globalClipPolicy: DefaultClipboardPolicy(),
@@ -281,6 +318,7 @@ func (s *Server) Start(preferredPort int) (int, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/ping", s.handlePing)
 	mux.HandleFunc("/v1/config", s.handleConfig)
+	mux.HandleFunc("/v1/folders", s.handleFolders)
 	mux.HandleFunc("/v1/status", s.handleStatus)
 	mux.HandleFunc("/v1/clipboard", s.dispatchDynamicRoute("/v1/clipboard", "clipboard"))
 	mux.HandleFunc("/v1/text-input", s.handleTextInput)
@@ -289,6 +327,7 @@ func (s *Server) Start(preferredPort int) (int, error) {
 	mux.HandleFunc("/v1/files", s.handleListFiles)
 	mux.HandleFunc("/v1/file", s.handleFile)
 	mux.HandleFunc("/dav/", s.handleWebDAV)
+	mux.HandleFunc("/dav-folders/", s.handleFolderWebDAV)
 	s.httpSrv = &http.Server{
 		Handler:           localSecurityMiddleware(mux),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -386,49 +425,88 @@ func (s *Server) Close(ctx context.Context) error {
 	return srv.Shutdown(ctx)
 }
 
-// RegisterVM registers or updates a VM's token, shared directory, and read-only drive selection.
+// RegisterVM publishes the VM's current Guest Tools configuration.
 func (s *Server) RegisterVM(cfg VMConfig) {
 	if cfg.VMName == "" || cfg.Token == "" {
 		return
 	}
-	if cfg.SharedDir != "" {
-		_ = os.MkdirAll(cfg.SharedDir, 0o755)
-	}
 	driveRoots := configuredDriveRoots(cfg)
+	s.folderAccessMu.Lock()
+	defer s.folderAccessMu.Unlock()
 	s.mu.Lock()
-	if cur := s.vms[cfg.VMName]; cur != nil {
-		cur.token = cfg.Token
-		cur.sharedDir = cfg.SharedDir
-		cur.preventSleep = cfg.PreventSleep
-		cur.driveSharingEnabled = cfg.DriveSharingEnabled
-		cur.sharedDriveRoots = driveRoots
-		s.mu.Unlock()
-		return
+	defer s.mu.Unlock()
+	cur := s.vms[cfg.VMName]
+	var root sharedRoot
+	if cfg.SharedDir != "" {
+		if cur != nil && cur.sharedDir == cfg.SharedDir && cur.sharedRoot.err == nil {
+			root = cur.sharedRoot
+		} else {
+			root = configureSharedRoot(cfg.SharedDir)
+		}
+		if opened, err := openSharedRoot(root, true); err == nil {
+			opened.Close()
+		}
 	}
-	s.vms[cfg.VMName] = &registeredVM{
-		name:                cfg.VMName,
-		token:               cfg.Token,
-		sharedDir:           cfg.SharedDir,
-		preventSleep:        cfg.PreventSleep,
-		driveSharingEnabled: cfg.DriveSharingEnabled,
-		sharedDriveRoots:    driveRoots,
-		textActive:          make(map[string]*pendingTextInput),
-		textNotify:          make(chan struct{}),
+	if cur == nil {
+		cur = &registeredVM{
+			name:       cfg.VMName,
+			textActive: make(map[string]*pendingTextInput),
+			textNotify: make(chan struct{}),
+		}
+		s.vms[cfg.VMName] = cur
 	}
-	s.mu.Unlock()
+	folders := make(map[string]ResolvedSharedFolder, len(cfg.ResolvedFolders))
+	for _, folder := range cfg.ResolvedFolders {
+		id, ok := NormalizeFolderID(folder.ID)
+		folder.Name = SanitizeFolderName(folder.Name)
+		if !ok || id != folder.ID || folder.Name == "" || folder.RootPath == "" {
+			continue
+		}
+		old, exists := cur.resolvedFolders[id]
+		folder.Generation = old.Generation
+		if !exists || old != folder || cur.token != cfg.Token {
+			s.folderGeneration++
+			folder.Generation = s.folderGeneration
+		}
+		folders[id] = folder
+	}
+	if entry, ok := s.davCache[cfg.VMName]; ok && entry.root != cfg.SharedDir {
+		delete(s.davCache, cfg.VMName)
+	}
+	for key, entry := range s.davCache {
+		if drive, ok := strings.CutPrefix(key, cfg.VMName+"/drives/"); ok &&
+			(!cfg.DriveSharingEnabled || driveRoots[drive] != entry.root ||
+				!strings.EqualFold(cfg.DriveVolumes[drive], cur.driveVolumeGUIDs[drive]) || cfg.Token != cur.token) {
+			delete(s.davCache, key)
+		}
+		if id, ok := strings.CutPrefix(key, cfg.VMName+"/folders/"); ok &&
+			folders[id].Generation != entry.generation {
+			delete(s.davCache, key)
+		}
+	}
+	cur.token = cfg.Token
+	cur.sharedDir = cfg.SharedDir
+	cur.sharedRoot = root
+	cur.preventSleep = cfg.PreventSleep
+	cur.driveSharingEnabled = cfg.DriveSharingEnabled
+	cur.sharedDriveRoots = driveRoots
+	cur.driveVolumeGUIDs = cloneStringMap(cfg.DriveVolumes)
+	cur.verifyDriveRoot = cfg.VerifyDriveRoot
+	cur.resolvedFolders = folders
+	cur.verifyFolderRoot = cfg.VerifyFolderRoot
 }
 
 // UnregisterVM releases all host-side state owned by a deleted VM. In-flight
 // requests retain only their own snapshot and fail authentication on retry.
 func (s *Server) UnregisterVM(vmName string) {
+	s.folderAccessMu.Lock()
+	defer s.folderAccessMu.Unlock()
 	s.mu.Lock()
 	delete(s.vms, vmName)
-	delete(s.davHandlers, vmName)
-	delete(s.davRoots, vmName)
-	for key := range s.davHandlers {
+	delete(s.davCache, vmName)
+	for key := range s.davCache {
 		if strings.HasPrefix(key, vmName+"/") {
-			delete(s.davHandlers, key)
-			delete(s.davRoots, key)
+			delete(s.davCache, key)
 		}
 	}
 	s.mu.Unlock()
@@ -644,9 +722,12 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 				name:                vm.name,
 				token:               vm.token,
 				sharedDir:           vm.sharedDir,
+				sharedRoot:          vm.sharedRoot,
 				preventSleep:        vm.preventSleep,
 				driveSharingEnabled: vm.driveSharingEnabled,
 				sharedDriveRoots:    cloneStringMap(vm.sharedDriveRoots),
+				driveVolumeGUIDs:    cloneStringMap(vm.driveVolumeGUIDs),
+				resolvedFolders:     maps.Clone(vm.resolvedFolders),
 				mountMode:           vm.mountMode,
 				sleepActive:         vm.sleepActive,
 				agentVersion:        vm.agentVersion,
@@ -683,7 +764,7 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	caps := []string{"webdav", "prevent-sleep", "text-input", "drive-shares-readonly"}
+	caps := []string{"webdav", "prevent-sleep", "text-input", "drive-shares-readonly", "custom-folders"}
 	if policy := s.EffectiveClipboardPolicy(vm.name); policy.Enabled {
 		caps = append([]string{"clipboard-text", "clipboard-longpoll"}, caps...)
 		if policy.SyncImages {
@@ -716,6 +797,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"prevent_sleep":         vm.preventSleep,
 		"webdav_path":           "/dav/" + vm.name + "/",
 		"shared_drives":         enabledDriveLetters(vm),
+		"shared_folders_count":  len(vm.resolvedFolders),
 		"clipboard_enabled":     policy.Enabled,
 		"clipboard_direction":   policy.Direction,
 		"clipboard_sync_images": policy.SyncImages,
