@@ -52,7 +52,7 @@ const (
 	smbiosBase34     = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 	smbiosYearCodes  = "CDFGHJKLMNPQRSTVWXYZ"
 	smbiosWeekCodes  = "0123456789CDFGHJKLMNPQRTVWX123456789CDFGHJKLMNPQRTVWXY"
-	smbiosWeekLookup = "123456789CDFGHJKLMNPQRSTVWXYZ"
+	smbiosWeekLookup = "123456789CDFGHJKLMNPQRTVWXY"
 	smbiosSecondHalf = "DGJLNQSVXZ"
 	smbiosLineReprMx = 1155
 	smbiosLineMax    = 3399
@@ -160,7 +160,7 @@ func generateMLBForSerial(m smbiosModelSpec, serial string) (string, error) {
 	}
 	week := 0
 	if strings.IndexByte(smbiosSecondHalf, yearCode) >= 0 {
-		week = 27
+		week = 26
 	}
 	if idx := strings.IndexByte(smbiosWeekLookup, weekCode); idx >= 0 {
 		week += idx + 1

@@ -2,6 +2,7 @@ package opencore
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,31 @@ func TestFormatAppleSerialVectors(t *testing.T) {
 	got, err = formatAppleSerial(pro, 2017, 5, 3399)
 	if err != nil || got != "C02T5ZZZHX87" {
 		t.Fatalf("iMacPro1,1 vector: got (%q, %v), want C02T5ZZZHX87", got, err)
+	}
+}
+
+func TestGenerateMLBForSerialAllWeeks(t *testing.T) {
+	imac := lookupSMBIOSModel("iMac20,1")
+	for week := 1; week <= 53; week++ {
+		serial, err := formatAppleSerial(imac, 2020, week, 100)
+		if err != nil {
+			t.Fatalf("week %d: formatAppleSerial: %v", week, err)
+		}
+		mlb, err := generateMLBForSerial(imac, serial)
+		if err != nil {
+			t.Fatalf("week %d (%s): generateMLBForSerial: %v", week, serial, err)
+		}
+		if len(mlb) != 17 || !MLBChecksumOK(mlb) {
+			t.Fatalf("week %d (%s): invalid MLB %q", week, serial, mlb)
+		}
+		wantYear, wantWeek := 0, week-1
+		if wantWeek == 0 {
+			wantYear, wantWeek = 9, 53
+		}
+		wantPrefix := fmt.Sprintf("C02%d%02d", wantYear, wantWeek)
+		if !strings.HasPrefix(mlb, wantPrefix) {
+			t.Fatalf("week %d (%s): MLB %q prefix mismatch, want %s", week, serial, mlb, wantPrefix)
+		}
 	}
 }
 

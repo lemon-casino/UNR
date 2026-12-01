@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installer"
 	"github.com/Nwflower/reims-go/internal/opencore"
+	"github.com/Nwflower/reims-go/internal/plugin"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -161,22 +163,115 @@ func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *r
 	p.syncHostMemorySMBIOS(ctx, name, rep, cur)
 }
 
+const (
+	corePluginID        = "builtin.core"
+	keyHostMemorySMBIOS = "host-memory-smbios"
+)
+
 func (p *Prep) syncHostMemorySMBIOS(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) {
-	if !p.cfg.SyncHostMemorySMBIOS || rep.MemorySpec == nil || rep.MemorySpec.SpeedMHz <= 0 {
-		return
+	ledger := &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
+	if cur.Directory != "" {
+		if loaded, err := plugin.LoadArgLedger(cur.Directory); err == nil && loaded != nil {
+			ledger = loaded
+		}
 	}
-	if reims.HasSMBIOSType17Arg(cur.ExtraArgs) {
-		return
+
+	var nextFrag *plugin.ArgFragment
+	if p.cfg.SyncHostMemorySMBIOS && rep.MemorySpec != nil && rep.MemorySpec.SpeedMHz > 0 {
+		userArgs := plugin.UserExtraArgs(cur.ExtraArgs, ledger)
+		if !reims.HasSMBIOSType17Arg(userArgs) {
+			supportsType := reims.ProbeQEMUSupportsSMBIOSMemoryType(p.Runtime.QemuPath(), p.Client.Env)
+			if val := reims.BuildSMBIOSType17Value(rep.MemorySpec.SpeedMHz, rep.MemorySpec.MemoryType, supportsType); val != "" {
+				nextFrag = &plugin.ArgFragment{
+					PluginID: corePluginID,
+					Key:      keyHostMemorySMBIOS,
+					Tokens:   []string{"-smbios", val},
+					Builtin:  true,
+					Priority: 75,
+				}
+			}
+		}
 	}
-	supportsType := reims.ProbeQEMUSupportsSMBIOSMemoryType(p.Runtime.QemuPath(), p.Client.Env)
-	merged := reims.MergeSMBIOSType17Args(cur.ExtraArgs, rep.MemorySpec.SpeedMHz, rep.MemorySpec.MemoryType, supportsType)
-	if merged == cur.ExtraArgs {
-		return
+
+	merged, ledgerChanged := reconcileCoreArgFragment(cur.ExtraArgs, ledger, keyHostMemorySMBIOS, nextFrag)
+	if merged != strings.TrimSpace(cur.ExtraArgs) {
+		if err := p.setExtraArgs(ctx, name, merged); err != nil {
+			return
+		}
+		cur.ExtraArgs = merged
 	}
-	if err := p.setExtraArgs(ctx, name, merged); err != nil {
-		return
+	if ledgerChanged && cur.Directory != "" {
+		_ = plugin.SaveArgLedger(cur.Directory, ledger)
 	}
-	cur.ExtraArgs = merged
+}
+
+// reconcileCoreArgFragment updates a single builtin.core ledger key in-place
+// without disturbing any other plugin or core fragments recorded in ledger.
+func reconcileCoreArgFragment(extraArgs string, ledger *plugin.ArgLedger, key string, next *plugin.ArgFragment) (string, bool) {
+	if ledger.Owners == nil {
+		ledger.Owners = map[string][]plugin.ArgFragment{}
+	}
+	frags := ledger.Owners[corePluginID]
+	existingIdx := -1
+	var existing plugin.ArgFragment
+	for i, f := range frags {
+		if f.Key == key {
+			existingIdx = i
+			existing = f
+			break
+		}
+	}
+
+	tokens := plugin.SplitShellTokens(extraArgs)
+	if existingIdx >= 0 && next != nil && slices.Equal(existing.Tokens, next.Tokens) && hasTokenSubsequence(tokens, existing.Tokens) {
+		return strings.TrimSpace(extraArgs), false
+	}
+
+	ledgerChanged := false
+	if existingIdx >= 0 {
+		tokens = removeTokenSubsequence(tokens, existing.Tokens)
+		frags = append(frags[:existingIdx], frags[existingIdx+1:]...)
+		ledgerChanged = true
+	}
+	if next != nil {
+		tokens = append(tokens, next.Tokens...)
+		frags = append(frags, *next)
+		ledgerChanged = true
+	}
+	if len(frags) == 0 {
+		delete(ledger.Owners, corePluginID)
+	} else {
+		ledger.Owners[corePluginID] = frags
+	}
+	return strings.Join(tokens, " "), ledgerChanged
+}
+
+func hasTokenSubsequence(tokens, sub []string) bool {
+	if len(sub) == 0 || len(sub) > len(tokens) {
+		return false
+	}
+	for i := 0; i <= len(tokens)-len(sub); i++ {
+		if slices.Equal(tokens[i:i+len(sub)], sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func removeTokenSubsequence(tokens, sub []string) []string {
+	if len(sub) == 0 || len(sub) > len(tokens) {
+		return tokens
+	}
+	out := make([]string, 0, len(tokens))
+	for i := 0; i < len(tokens); {
+		if i+len(sub) <= len(tokens) && slices.Equal(tokens[i:i+len(sub)], sub) {
+			i += len(sub)
+			continue
+		}
+		out = append(out, tokens[i])
+		i++
+	}
+	return out
 }
 
 func (p *Prep) setExtraArgs(ctx context.Context, name, args string) error {

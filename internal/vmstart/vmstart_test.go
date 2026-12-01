@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/plugin"
 )
 
 func TestCheckWHPX(t *testing.T) {
@@ -114,5 +116,54 @@ func TestWaitForCommitMemoryTimeoutAndCancel(t *testing.T) {
 
 	if !waitForCommitMemory(context.Background(), "8G", time.Second, 5*time.Millisecond, func() (float64, bool) { return 0, false }, nil) {
 		t.Fatal("want true when CommitAvailGB probe is unavailable")
+	}
+}
+
+func TestReconcileCoreArgFragmentHostMemorySMBIOS(t *testing.T) {
+	ledger := &plugin.ArgLedger{
+		Version: 1,
+		Owners: map[string][]plugin.ArgFragment{
+			corePluginID: {
+				{PluginID: corePluginID, Key: "kernel-irqchip", Tokens: []string{"-machine", "kernel-irqchip=off"}, Builtin: true},
+			},
+			"ext.sample": {
+				{PluginID: "ext.sample", Key: "custom", Tokens: []string{"-usb"}},
+			},
+		},
+	}
+
+	frag := &plugin.ArgFragment{
+		PluginID: corePluginID,
+		Key:      keyHostMemorySMBIOS,
+		Tokens:   []string{"-smbios", "type=17,speed=6400,memory_type=34"},
+		Builtin:  true,
+		Priority: 75,
+	}
+
+	// Enable: appends fragment and records ownership without disturbing other fragments.
+	args, changed := reconcileCoreArgFragment("-machine kernel-irqchip=off -usb", ledger, keyHostMemorySMBIOS, frag)
+	if !changed || args != "-machine kernel-irqchip=off -usb -smbios type=17,speed=6400,memory_type=34" {
+		t.Fatalf("enable: got (%q, %v)", args, changed)
+	}
+	if reims.HasSMBIOSType17Arg(plugin.UserExtraArgs(args, ledger)) {
+		t.Fatal("ledger-owned -smbios type=17 must not be reported as a user extra-arg")
+	}
+
+	// Idempotent re-apply: no-op.
+	args2, changed2 := reconcileCoreArgFragment(args, ledger, keyHostMemorySMBIOS, frag)
+	if changed2 || args2 != args {
+		t.Fatalf("idempotent: got (%q, %v), want (%q, false)", args2, changed2, args)
+	}
+
+	// Disable: strips only host-memory-smbios and preserves other core & external fragments.
+	args3, changed3 := reconcileCoreArgFragment(args, ledger, keyHostMemorySMBIOS, nil)
+	if !changed3 || args3 != "-machine kernel-irqchip=off -usb" {
+		t.Fatalf("disable: got (%q, %v)", args3, changed3)
+	}
+	if len(ledger.Owners[corePluginID]) != 1 || ledger.Owners[corePluginID][0].Key != "kernel-irqchip" {
+		t.Fatalf("other core fragment disturbed: %+v", ledger.Owners[corePluginID])
+	}
+	if len(ledger.Owners["ext.sample"]) != 1 {
+		t.Fatalf("external plugin fragment disturbed: %+v", ledger.Owners["ext.sample"])
 	}
 }
