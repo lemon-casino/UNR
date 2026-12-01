@@ -6,6 +6,10 @@ export function AddVMSharedFolder(arg1, arg2) {
   return window['go']['app']['App']['AddVMSharedFolder'](arg1, arg2);
 }
 
+export function ApplyVMSMBIOS(arg1, arg2) {
+  return window['go']['app']['App']['ApplyVMSMBIOS'](arg1, arg2);
+}
+
 export function ApplyVMSettings(arg1) {
   return window['go']['app']['App']['ApplyVMSettings'](arg1);
 }
@@ -150,6 +154,10 @@ export function FocusVMWindow(arg1) {
   return window['go']['app']['App']['FocusVMWindow'](arg1);
 }
 
+export function GenerateVMSMBIOS(arg1) {
+  return window['go']['app']['App']['GenerateVMSMBIOS'](arg1);
+}
+
 export function GetActiveTheme() {
   return window['go']['app']['App']['GetActiveTheme']();
 }
@@ -200,6 +208,10 @@ export function GetVMNote(arg1) {
 
 export function GetVMPluginSettings(arg1) {
   return window['go']['app']['App']['GetVMPluginSettings'](arg1);
+}
+
+export function GetVMSMBIOS(arg1) {
+  return window['go']['app']['App']['GetVMSMBIOS'](arg1);
 }
 
 export function GetVMSSHUser(arg1) {

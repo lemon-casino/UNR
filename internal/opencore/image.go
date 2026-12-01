@@ -640,7 +640,9 @@ func ReadImagePrevLang(imagePath string) (string, error) {
 	return lang, nil
 }
 
-func patchImageDirect(imagePath, lang string) (changed bool, err error) {
+type plistPatcher func(orig []byte) (patched []byte, changed bool, err error)
+
+func patchImageDirectWith(imagePath string, fn plistPatcher) (changed bool, err error) {
 	d, isQcow2, err := openDisk(imagePath, true)
 	if err != nil {
 		return false, err
@@ -659,17 +661,25 @@ func patchImageDirect(imagePath, lang string) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if cur, ok := ReadPrevLang(orig); ok && cur == lang {
-		return false, nil
-	}
-	patched, err := PatchPrevLang(orig, lang)
-	if err != nil {
+	patched, changed, err := fn(orig)
+	if err != nil || !changed {
 		return false, err
 	}
 	if err := fs.writeFile(entry, patched, !isQcow2); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func patchImageConfigPlist(ctx context.Context, imagePath, qemuImgPath string, env []string, fn plistPatcher) (bool, error) {
+	changed, err := patchImageDirectWith(imagePath, fn)
+	if err == nil {
+		return changed, nil
+	}
+	if !errors.Is(err, errNeedsConvertFallback) || strings.TrimSpace(qemuImgPath) == "" {
+		return false, err
+	}
+	return patchQcow2ViaRawWith(ctx, imagePath, qemuImgPath, env, fn)
 }
 
 // PatchImagePrevLang updates NVRAM > Add > 7C436110-... > prev-lang:kbd inside
@@ -685,27 +695,29 @@ func PatchImagePrevLang(ctx context.Context, imagePath, lang, qemuImgPath string
 	if norm == "" {
 		return false, nil
 	}
-	changed, err := patchImageDirect(imagePath, norm)
-	if err == nil {
-		return changed, nil
-	}
-	if !errors.Is(err, errNeedsConvertFallback) || strings.TrimSpace(qemuImgPath) == "" {
-		return false, err
-	}
-	return patchQcow2ViaRaw(ctx, imagePath, norm, qemuImgPath, env)
+	return patchImageConfigPlist(ctx, imagePath, qemuImgPath, env, func(orig []byte) ([]byte, bool, error) {
+		if cur, ok := ReadPrevLang(orig); ok && cur == norm {
+			return nil, false, nil
+		}
+		patched, err := PatchPrevLang(orig, norm)
+		if err != nil {
+			return nil, false, err
+		}
+		return patched, true, nil
+	})
 }
 
-func patchQcow2ViaRaw(ctx context.Context, qcow2Path, lang, qemuImgPath string, env []string) (bool, error) {
+func patchQcow2ViaRawWith(ctx context.Context, qcow2Path, qemuImgPath string, env []string, fn plistPatcher) (bool, error) {
 	dir := filepath.Dir(qcow2Path)
-	rawTmp := filepath.Join(dir, ".opencore-lang-patch.raw.tmp")
-	qcowTmp := filepath.Join(dir, ".opencore-lang-patch.qcow2.tmp")
+	rawTmp := filepath.Join(dir, ".opencore-patch.raw.tmp")
+	qcowTmp := filepath.Join(dir, ".opencore-patch.qcow2.tmp")
 	defer os.Remove(rawTmp)
 	defer os.Remove(qcowTmp)
 
 	if err := runQemuImg(ctx, qemuImgPath, env, "convert", "-f", "qcow2", "-O", "raw", qcow2Path, rawTmp); err != nil {
 		return false, fmt.Errorf("convert opencore to raw: %w", err)
 	}
-	changed, err := patchImageDirect(rawTmp, lang)
+	changed, err := patchImageDirectWith(rawTmp, fn)
 	if err != nil {
 		return false, err
 	}
@@ -717,7 +729,7 @@ func patchQcow2ViaRaw(ctx context.Context, qcow2Path, lang, qemuImgPath string, 
 	}
 	if err := os.Rename(qcowTmp, qcow2Path); err != nil {
 		// On Windows os.Rename fails if destination already exists; swap via backup.
-		bak := qcow2Path + ".lang.bak"
+		bak := qcow2Path + ".patch.bak"
 		_ = os.Remove(bak)
 		if berr := os.Rename(qcow2Path, bak); berr != nil {
 			return false, fmt.Errorf("replace opencore image: %w", berr)

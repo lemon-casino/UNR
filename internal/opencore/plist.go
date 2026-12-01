@@ -286,6 +286,10 @@ func PatchPrevLang(src []byte, lang string) ([]byte, error) {
 	}
 
 	// Apply patches in reverse byte-offset order so earlier offsets stay valid.
+	return applyBytePatches(src, patches), nil
+}
+
+func applyBytePatches(src []byte, patches []bytePatch) []byte {
 	out := append([]byte(nil), src...)
 	for i := 0; i < len(patches); i++ {
 		for j := i + 1; j < len(patches); j++ {
@@ -301,5 +305,5 @@ func PatchPrevLang(src []byte, lang string) ([]byte, error) {
 		buf = append(buf, out[p.end:]...)
 		out = buf
 	}
-	return out, nil
+	return out
 }
