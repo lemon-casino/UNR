@@ -10,3 +10,7 @@ import (
 func systemProxy(*http.Request) (*url.URL, error) {
 	return nil, nil
 }
+
+func readSystemProxyRaw() (enabled bool, server, override string) {
+	return false, "", ""
+}

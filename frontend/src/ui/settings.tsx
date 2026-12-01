@@ -190,13 +190,15 @@ interface NumberProps {
   onChange: (v: number) => void
   /** Width in characters; the default fits five digits. */
   size?: number
+  /** Commit valid in-range integer values as the user types (e.g. port numbers before Ctrl+S). */
+  live?: boolean
 }
 
 /**
  * Number field with a unit suffix and no spinner. It keeps what is typed so
  * far and commits a whole, clamped number on Enter or blur; ↑/↓ step it.
  */
-export const NumberField: React.FC<NumberProps> = ({ value, min, max, step = 1, unit, label, onChange, size = 5 }) => {
+export const NumberField: React.FC<NumberProps> = ({ value, min, max, step = 1, unit, label, onChange, size = 5, live = false }) => {
   const [text, setText] = useState(String(value))
   useEffect(() => { setText(String(value)) }, [value])
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
@@ -216,7 +218,16 @@ export const NumberField: React.FC<NumberProps> = ({ value, min, max, step = 1, 
         aria-label={label}
         style={{ width: `${size + 1.5}ch` }}
         value={text}
-        onChange={(e) => setText(e.target.value.replace(/[^\d.]/g, ''))}
+        onChange={(e) => {
+          const next = e.target.value.replace(/[^\d.]/g, '')
+          setText(next)
+          if (live && step === 1 && /^\d+$/.test(next)) {
+            const n = Number.parseInt(next, 10)
+            if (Number.isFinite(n) && n >= min && n <= max && n !== value) {
+              onChange(n)
+            }
+          }
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); commit() }

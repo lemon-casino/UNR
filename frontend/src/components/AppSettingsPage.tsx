@@ -1,13 +1,19 @@
-import React from 'react'
+import { ArrowLeft, ChevronDown, ChevronUp, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import React, { useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { getLocaleOptions, I18nKey, t } from '../i18n'
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
-import { AppState, Locale, ResolvedLocalePack } from '../types'
-import { Button } from '../ui/controls'
+import { macKeycaps, shortcutDisplayLabel, winKeycaps } from '../lib/shortcuts'
+import { AppState, Locale, ResolvedLocalePack, ShortcutBinding, ShortcutRemapConfig } from '../types'
+import { Button, IconButton, Tip } from '../ui/controls'
+import { ConfirmDialog } from '../ui/dialog'
 import { PopupSelect, Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
+import { ShortcutEditorDialog, ShortcutEditorMode } from './ShortcutEditorDialog'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
+
+const COLLAPSED_SHORTCUT_LIMIT = 10
 
 interface Props {
   state: AppState
@@ -28,6 +34,11 @@ export const AppSettingsPage: React.FC<Props> = ({
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { host, config, optimizations } = state
 
+  const [shortcutBusy, setShortcutBusy] = useState(false)
+  const [shortcutsExpanded, setShortcutsExpanded] = useState(false)
+  const [confirmResetShortcuts, setConfirmResetShortcuts] = useState(false)
+  const [editorState, setEditorState] = useState<{ mode: ShortcutEditorMode; target?: ShortcutBinding } | null>(null)
+
   const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
   const missingFontScript = state.missing_font_hint || ''
   const memSpecLabel = host.memory_spec?.speed_mhz
@@ -47,6 +58,66 @@ export const AppSettingsPage: React.FC<Props> = ({
     const dir = await api.PickDirectory(tr('hostDataRoot'))
     if (dir) await api.SetDataRoot(dir)
   })
+
+  const remap: ShortcutRemapConfig = config.shortcut_remap ?? { enabled: false, bindings: [] }
+  const bindings = remap.bindings ?? []
+  const enabledBindingCount = bindings.filter((b) => b.enabled).length
+
+  const saveShortcutRemap = async (next: ShortcutRemapConfig) => {
+    setShortcutBusy(true)
+    try {
+      await api.SetShortcutRemap(next)
+      onRefresh()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+      throw e
+    } finally {
+      setShortcutBusy(false)
+    }
+  }
+
+  const toggleShortcutMaster = (enabled: boolean) => {
+    void saveShortcutRemap({ enabled, bindings }).catch(() => {})
+  }
+
+  const toggleBindingEnabled = (id: string, enabled: boolean) => {
+    const nextBindings = bindings.map((b) => (b.id === id ? { ...b, enabled } : b))
+    void saveShortcutRemap({ ...remap, bindings: nextBindings }).catch(() => {})
+  }
+
+  const deleteBinding = (id: string) => {
+    const nextBindings = bindings.filter((b) => b.id !== id)
+    void saveShortcutRemap({ ...remap, bindings: nextBindings }).catch(() => {})
+  }
+
+  const handleSaveEditorBinding = async (saved: ShortcutBinding) => {
+    const exists = bindings.some((b) => b.id === saved.id)
+    const nextBindings = exists
+      ? bindings.map((b) => (b.id === saved.id ? saved : b))
+      : [...bindings, saved]
+    await saveShortcutRemap({ ...remap, bindings: nextBindings })
+    if (!exists) {
+      setShortcutsExpanded(true)
+    }
+  }
+
+  const handleResetShortcuts = async () => {
+    setConfirmResetShortcuts(false)
+    setShortcutBusy(true)
+    try {
+      await api.ResetShortcutRemap()
+      onRefresh()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setShortcutBusy(false)
+    }
+  }
+
+  const visibleBindings = shortcutsExpanded
+    ? bindings
+    : bindings.filter((b, idx) => idx < COLLAPSED_SHORTCUT_LIMIT || !b.builtin)
+  const hasCollapsedBindings = bindings.length > visibleBindings.length || (shortcutsExpanded && bindings.length > COLLAPSED_SHORTCUT_LIMIT)
 
   return (
     <div className="page rg-p-settings">
@@ -163,6 +234,162 @@ export const AppSettingsPage: React.FC<Props> = ({
           </div>
         </div>
       </section>
+
+      <section className="section">
+        <div className="section-head">
+          <div className="section-title">{tr('settingsShortcuts')}</div>
+          <div className="hstack">
+            <Button
+              icon={<Plus size={13} aria-hidden="true" />}
+              disabled={shortcutBusy}
+              onClick={() => setEditorState({ mode: 'add' })}
+            >
+              {tr('shortcutAdd')}
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RotateCcw size={13} aria-hidden="true" />}
+              disabled={shortcutBusy}
+              onClick={() => setConfirmResetShortcuts(true)}
+            >
+              {tr('shortcutReset')}
+            </Button>
+          </div>
+        </div>
+        <div className="list">
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('shortcutEnableTitle')}
+                <span className={`badge ${remap.enabled ? 'badge-ok' : ''}`}>
+                  {remap.enabled ? tr('shortcutEnabledCount', { n: enabledBindingCount }) : tr('off')}
+                </span>
+              </div>
+              <div className="row-sub">{tr('shortcutEnableSub')}</div>
+            </div>
+            <div className="row-right">
+              <Switch
+                label={tr('shortcutEnableTitle')}
+                disabled={shortcutBusy}
+                checked={remap.enabled}
+                onChange={toggleShortcutMaster}
+              />
+            </div>
+          </div>
+
+          {bindings.length === 0 ? (
+            <div className="shortcut-empty">{tr('shortcutEmpty')}</div>
+          ) : (
+            <div className={`shortcut-table${!remap.enabled ? ' is-master-off' : ''}`}>
+              <div className="shortcut-head" aria-hidden="true">
+                <span>{tr('shortcutColAction')}</span>
+                <span className="shortcut-head-pair">
+                  <span>{tr('shortcutColMac')}</span>
+                  <span className="shortcut-head-arrow" />
+                  <span>{tr('shortcutColWin')}</span>
+                </span>
+                <span className="shortcut-head-ctrl">{tr('shortcutColEnabled')}</span>
+              </div>
+              {visibleBindings.map((b) => {
+                const name = shortcutDisplayLabel(locale, b)
+                const macCaps = macKeycaps(b.mac_mods, b.mac_key)
+                const winCaps = winKeycaps(b.win_mods, b.win_key)
+                return (
+                  <div key={b.id} className={`shortcut-row${!b.enabled ? ' is-rule-off' : ''}`}>
+                    <div className="shortcut-name" title={name}>{name}</div>
+                    <div className="shortcut-pair">
+                      <Tip label={tr('shortcutEditMacTip')}>
+                        <button
+                          type="button"
+                          className="kbd-chip kbd-chip-mac"
+                          disabled={shortcutBusy}
+                          aria-label={`${name} - ${tr('shortcutColMac')}`}
+                          onClick={() => setEditorState({ mode: 'mac', target: b })}
+                        >
+                          {macCaps.map((c, idx) => (
+                            <kbd key={`${c}-${idx}`} className="kbd-cap kbd-cap-mac">{c}</kbd>
+                          ))}
+                        </button>
+                      </Tip>
+                      <ArrowLeft size={13} className="shortcut-arrow" aria-hidden="true" />
+                      <Tip label={tr('shortcutEditWinTip')}>
+                        <button
+                          type="button"
+                          className="kbd-chip kbd-chip-win"
+                          disabled={shortcutBusy}
+                          aria-label={`${name} - ${tr('shortcutColWin')}`}
+                          onClick={() => setEditorState({ mode: 'win', target: b })}
+                        >
+                          {winCaps.map((c, idx) => (
+                            <kbd key={`${c}-${idx}`} className="kbd-cap">{c}</kbd>
+                          ))}
+                        </button>
+                      </Tip>
+                    </div>
+                    <div className="shortcut-ctrl">
+                      <Switch
+                        label={name}
+                        disabled={shortcutBusy}
+                        checked={b.enabled}
+                        onChange={(checked) => toggleBindingEnabled(b.id, checked)}
+                      />
+                      <IconButton
+                        small
+                        label={tr('shortcutDelete')}
+                        icon={<Trash2 size={13} />}
+                        disabled={shortcutBusy}
+                        onClick={() => deleteBinding(b.id)}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
+              {hasCollapsedBindings && (
+                <button
+                  type="button"
+                  className="shortcut-expand-btn"
+                  onClick={() => setShortcutsExpanded((v) => !v)}
+                >
+                  {shortcutsExpanded ? (
+                    <>
+                      <ChevronUp size={14} aria-hidden="true" />
+                      {tr('shortcutShowLess')}
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown size={14} aria-hidden="true" />
+                      {tr('shortcutShowAll', { n: bindings.length })}
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {editorState && (
+        <ShortcutEditorDialog
+          locale={locale}
+          mode={editorState.mode}
+          initial={editorState.target}
+          existing={bindings}
+          busy={shortcutBusy}
+          onClose={() => setEditorState(null)}
+          onSave={handleSaveEditorBinding}
+        />
+      )}
+
+      {confirmResetShortcuts && (
+        <ConfirmDialog
+          title={tr('shortcutResetTitle')}
+          description={tr('shortcutResetDesc')}
+          cancelLabel={tr('cancel')}
+          confirmLabel={tr('shortcutReset')}
+          onCancel={() => setConfirmResetShortcuts(false)}
+          onConfirm={() => void handleResetShortcuts()}
+        />
+      )}
     </div>
   )
 }

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -246,6 +247,7 @@ type Server struct {
 	clipboardActive  bool
 	globalClipPolicy ClipboardPolicy
 	vmClipPolicies   map[string]ClipboardPolicy
+	proxyURLs        map[string]string
 	watcherCount     atomic.Int32
 	clipStatsH2G     uint64
 	clipStatsG2H     uint64
@@ -272,6 +274,7 @@ func NewServer(clip Clipboard) *Server {
 		clipboardActive:  true,
 		globalClipPolicy: DefaultClipboardPolicy(),
 		vmClipPolicies:   make(map[string]ClipboardPolicy),
+		proxyURLs:        make(map[string]string),
 		clipNotify:       make(chan struct{}),
 	}
 	s.dynamicRoutes["/v1/clipboard"] = s.handleClipboard
@@ -503,6 +506,7 @@ func (s *Server) UnregisterVM(vmName string) {
 	defer s.folderAccessMu.Unlock()
 	s.mu.Lock()
 	delete(s.vms, vmName)
+	delete(s.proxyURLs, vmName)
 	delete(s.davCache, vmName)
 	for key := range s.davCache {
 		if strings.HasPrefix(key, vmName+"/") {
@@ -657,6 +661,31 @@ func (s *Server) InjectText(ctx context.Context, vmName, text string, pasteFn fu
 	return "v2", nil
 }
 
+var reGuestProxyURL = regexp.MustCompile(`^http://10\.0\.2\.2:[0-9]{1,5}$`)
+
+// SetVMProxyURL sets (or clears when empty) the SLIRP host proxy relay URL
+// published to the guest agent via /v1/config. Only validated http://10.0.2.2:<port>
+// endpoints are accepted.
+func (s *Server) SetVMProxyURL(vmName, proxyURL string) {
+	if vmName == "" {
+		return
+	}
+	trimmed := strings.TrimSpace(proxyURL)
+	if trimmed != "" && !reGuestProxyURL.MatchString(trimmed) {
+		trimmed = ""
+	}
+	s.mu.Lock()
+	if s.proxyURLs == nil {
+		s.proxyURLs = make(map[string]string)
+	}
+	if trimmed == "" {
+		delete(s.proxyURLs, vmName)
+	} else {
+		s.proxyURLs[vmName] = trimmed
+	}
+	s.mu.Unlock()
+}
+
 // SetPreventSleep updates the desired prevent-sleep state for a registered VM.
 func (s *Server) SetPreventSleep(vmName string, enabled bool) {
 	s.mu.Lock()
@@ -791,6 +820,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	policy := s.EffectiveClipboardPolicy(vm.name)
+	s.mu.RLock()
+	proxyURL := s.proxyURLs[vm.name]
+	s.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"vm":                    vm.name,
@@ -802,6 +834,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"clipboard_direction":   policy.Direction,
 		"clipboard_sync_images": policy.SyncImages,
 		"clipboard_max_bytes":   policy.MaxImageBytes,
+		"proxy_url":             proxyURL,
 	})
 }
 

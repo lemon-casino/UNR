@@ -163,9 +163,14 @@ export function graphicsLabel(locale: Locale, d: VMDetail, host: HostReport): st
   return res ? `${gpu} · ${screens}` : gpu
 }
 
-export function sshCommand(port: number): string {
-  return `ssh -p ${port} 127.0.0.1`
+export function sshCommand(port: number, user?: string): string {
+  const u = (user ?? '').trim()
+  return u ? `ssh -p ${port} ${u}@127.0.0.1` : `ssh -p ${port} 127.0.0.1`
 }
+
+/** Single-line macOS Terminal command to enable and start sshd on TCP port 22. */
+export const MACOS_ENABLE_SSH_CMD =
+  "sudo sh -c 'launchctl enable system/com.openssh.sshd && (launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || launchctl kickstart -k system/com.openssh.sshd)'"
 
 export function formatBytes(bytes: number, locale?: Locale): string {
   if (!bytes || bytes <= 0) return '0 B'
@@ -404,8 +409,9 @@ export function splitLangLabel(value: string, text: string): { value: string; la
  */
 export function pendingChangeText(locale: Locale, p: { field: string; from: string; to: string }, host: HostReport): string {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const bool = (v: string) => tr(v === 'true' ? 'on' : 'off')
+  const bool = (v: string) => tr(v === 'true' || v === 'on' ? 'on' : 'off')
   const lang = (v: string) => resolveGuestLang(locale, v).label
+  const port = (v: string) => (!v || v === '0' ? tr('off') : v)
   const fields: Record<string, { label: I18nKey; fmt: (v: string) => string }> = {
     cpus: { label: 'factCPU', fmt: (v) => tr('cores', { n: v }) },
     memory: { label: 'factMemory', fmt: (v) => formatMemory(v, locale) },
@@ -415,6 +421,8 @@ export function pendingChangeText(locale: Locale, p: { field: string; from: stri
     borderless: { label: 'borderless', fmt: bool },
     audio: { label: 'fieldAudio', fmt: bool },
     audio_backend: { label: 'fieldAudio', fmt: (v) => v },
+    network: { label: 'fieldNetwork', fmt: bool },
+    ssh_port: { label: 'sshForward', fmt: port },
     guest_lang: { label: 'specLang', fmt: lang },
   }
   const f = fields[p.field]

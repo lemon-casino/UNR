@@ -875,9 +875,10 @@ export const App: React.FC = () => {
   // Global shortcuts (docs/design-guidelines.md §6). Dialogs own the keyboard while open.
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   shortcutRef.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return
     if (!e.ctrlKey || e.altKey || e.metaKey) return
     if (showSetup || showWizard || showSettings || affinityTarget || deleteTarget || discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate) return
-    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+    if (document.querySelector('[role="dialog"], [role="alertdialog"], [data-shortcut-capturing="true"]')) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail && effectiveState !== 'suspended' && effectiveState !== 'suspending' && effectiveState !== 'resuming') { e.preventDefault(); setShowSettings(true) }
@@ -1241,6 +1242,8 @@ export const App: React.FC = () => {
             optimizations={state.optimizations}
             running={effectiveState === 'running'}
             onCopy={copy}
+            onTypeText={(text) => typeInto(detail.name, () => api.TypeText(detail.name, text))}
+            typingBusy={Object.prototype.hasOwnProperty.call(busy, detail.name) && busy[detail.name] === 'type'}
             onDiskChanged={refresh}
             onOpenAffinity={() => setAffinityTarget(detail.name)}
             affinityVersion={affinityVersion}

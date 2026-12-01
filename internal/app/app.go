@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installguide"
+	"github.com/Nwflower/reims-go/internal/netproxy"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/qmp"
@@ -77,9 +79,11 @@ type App struct {
 	stopPoll              context.CancelFunc
 	guestTools            *guesttools.Server
 	guestToolsConfigLocks sync.Map
+	proxyRelays           map[string]*netproxy.Relay
 	vmDeleteEpochs        map[string]uint64
 	resolveFolderVolume   func(string) (host.DirectoryVolume, error)
 	imeBridge             *host.IMEBridge
+	shortcutBridge        *host.ShortcutBridge
 	trayMgr               *tray.Manager
 	allowQuit             bool
 	lastVMs               []reims.VMListItem
@@ -125,6 +129,7 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 		transitions:    make(map[string]string),
 		pendingChanges: make(map[string][]PendingChange),
 		rebootWatchers: make(map[string]rebootWatcherEntry),
+		proxyRelays:    make(map[string]*netproxy.Relay),
 		pollWake:       make(chan struct{}, 1),
 		diskPaths:      make(map[string]cachedDiskPath),
 		procSamples:    make(map[string]host.ProcessSample),
@@ -147,6 +152,7 @@ func (a *App) startup(ctx context.Context) {
 	a.bindGuideEvents(ctx)
 	a.startTray()
 	a.initPlugins()
+	a.initShortcutBridge()
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
 	// With one, their plugins own them, and a plugin switched off stays off.
 	a.mu.Lock()
@@ -156,6 +162,7 @@ func (a *App) startup(ctx context.Context) {
 		a.startIMEBridge()
 		go a.registerExistingGuestTools(pollCtx)
 	}
+	go a.initSavedProxyRelays(pollCtx)
 	go a.finishAppUpdate()
 	a.startUIHealthWatchdog(pollCtx)
 	go a.pollVMs(pollCtx)
@@ -203,12 +210,17 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 	gt := a.guestTools
 	ib := a.imeBridge
+	sb := a.shortcutBridge
 	tm := a.trayMgr
 	a.imeBridge = nil
+	a.shortcutBridge = nil
 	a.trayMgr = nil
 	a.mu.Unlock()
 	if ib != nil {
 		ib.Close()
+	}
+	if sb != nil {
+		sb.Close()
 	}
 	if tm != nil {
 		tm.Close()
@@ -218,7 +230,9 @@ func (a *App) shutdown(ctx context.Context) {
 		_ = gt.Close(shutCtx)
 		cancel()
 	}
+	a.stopAllProxyRelays()
 	releaseVMTyping("")
+	releaseVMShortcuts("")
 }
 
 // pollVMs refreshes the VM list every pollBusy while a VM is starting or
@@ -377,6 +391,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			stopVMMonitor(name)
 			a.cancelRebootWatcher(name)
 			releaseVMTyping(name)
+			releaseVMShortcuts(name)
 			releaseVMThumbnail(name)
 			if gt != nil {
 				gt.UnregisterVM(name)
@@ -386,6 +401,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			ib.SetTargets(imeTargets)
 		}
 		a.syncInputTargets(imeTargets)
+		a.syncShortcutTargets(imeTargets)
 		if tm != nil {
 			effLoc := i18n.EffectiveLocale(loc)
 			if runningCount >= 1 {
@@ -614,6 +630,8 @@ func (a *App) GetState() AppState {
 	a.noteUIAlive()
 	a.mu.Lock()
 	cfgCopy := *a.cfg
+	effShortcuts := cfgCopy.EffectiveShortcutRemap()
+	cfgCopy.ShortcutRemap = &effShortcuts
 	trCopy := make(map[string]string, len(a.transitions))
 	for k, v := range a.transitions {
 		trCopy[k] = v
@@ -1093,6 +1111,12 @@ func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 			}
 		}
 	}
+	netEnabled := (opts.Network == nil && !opts.Offline) || (opts.Network != nil && *opts.Network)
+	if netEnabled && opts.SSHPort > 0 && opts.SSHPort <= 65535 {
+		if iss := a.validateSSHPortConflict(context.Background(), loc, "", reims.VMDetail{}, opts.SSHPort); iss != nil {
+			issues = append(issues, *iss)
+		}
+	}
 	return issues
 }
 
@@ -1113,7 +1137,17 @@ func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
 	root := a.cfg.DataRoot
 	loc := a.cfg.Locale
 	a.mu.Unlock()
-	return reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc), nil
+	issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc)
+	netOn := cur.Network
+	if opts.Network != nil {
+		netOn = *opts.Network
+	}
+	if netOn && opts.SSHPort != nil && *opts.SSHPort > 0 && *opts.SSHPort <= 65535 {
+		if iss := a.validateSSHPortConflict(context.Background(), loc, opts.Name, cur, *opts.SSHPort); iss != nil {
+			issues = append(issues, *iss)
+		}
+	}
+	return issues, nil
 }
 
 func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
@@ -1135,12 +1169,28 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	if issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}
+	netOn := cur.Network
+	if opts.Network != nil {
+		netOn = *opts.Network
+	}
+	if netOn && opts.SSHPort != nil && *opts.SSHPort > 0 && *opts.SSHPort <= 65535 {
+		if iss := a.validateSSHPortConflict(context.Background(), loc, opts.Name, cur, *opts.SSHPort); iss != nil {
+			return fmt.Errorf("%s", iss.Message)
+		}
+	}
 	w := vmstart.LineWriter(func(line string) { a.emitLog(opts.Name, line) })
 	if reims.HasCtlSetChanges(opts) {
 		if err := c.Set(context.Background(), opts, w, w); err != nil {
 			a.emitLog(opts.Name, "Set error: "+err.Error())
 			return err
 		}
+	}
+	if opts.SSHPort != nil && *opts.SSHPort > 0 && *opts.SSHPort != cur.SSHPort {
+		a.SyncManagedSSHConfigPort(opts.Name, *opts.SSHPort)
+	}
+	if opts.Network != nil && !*opts.Network {
+		a.stopVMProxyRelay(opts.Name)
+		a.setGuestToolsProxyURL(opts.Name, "")
 	}
 	guestLangChanged := strings.TrimSpace(opts.GuestLang) != "" && strings.TrimSpace(opts.GuestLang) != cur.GuestLang
 	if guestLangChanged {
@@ -1187,6 +1237,12 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 				from = "auto"
 			}
 			diffs = append(diffs, PendingChange{Field: "audio_backend", From: from, To: opts.AudioBackend})
+		}
+		if opts.Network != nil && *opts.Network != cur.Network {
+			diffs = append(diffs, PendingChange{Field: "network", From: fmt.Sprintf("%v", cur.Network), To: fmt.Sprintf("%v", *opts.Network)})
+		}
+		if opts.SSHPort != nil && *opts.SSHPort != cur.SSHPort {
+			diffs = append(diffs, PendingChange{Field: "ssh_port", From: strconv.Itoa(cur.SSHPort), To: strconv.Itoa(*opts.SSHPort)})
 		}
 		if guestLangChanged {
 			from := cur.GuestLang
@@ -1402,7 +1458,12 @@ func (a *App) StartVM(name string) error {
 		a.emitLog(name, "Start refused: "+err.Error())
 		return err
 	}
+	if err := prep.CheckNetworkPorts(curDetail); err != nil {
+		a.emitLog(name, "Start refused: "+err.Error())
+		return err
+	}
 	a.cancelRebootWatcher(name)
+	a.syncVMProxyRelayOnStart(name, curDetail)
 
 	a.mu.Lock()
 	mgr := a.pluginMgr
@@ -1532,6 +1593,11 @@ func (a *App) StartVM(name string) error {
 			VMDir:    curDetail.Directory,
 			DriverID: builtin.IDDriverReimsMacOS,
 			QMPAddr:  qmpAddr,
+		})
+	}
+	if curDetail.Network && curDetail.Directory != "" {
+		go vmstart.ApplySavedPortForwards(a.baseCtx(), curDetail.Directory, curDetail.SSHPort, func(line string) {
+			a.emitLog(name, line)
 		})
 	}
 	a.startVMMonitor(name, curDetail, startAt)
@@ -1671,6 +1737,7 @@ func (a *App) deleteVM(name string, keepFiles bool, deleteVM func(context.Contex
 	a.mu.Unlock()
 	releaseVMTyping(name)
 	releaseVMThumbnail(name)
+	a.stopVMProxyRelay(name)
 	a.mu.Lock()
 	delMgr := a.pluginMgr
 	a.mu.Unlock()

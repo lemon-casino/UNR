@@ -301,6 +301,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
                       onChange={() => set({
                         source_mode: s.mode,
                         network: s.mode !== 'offline',
+                        ...(s.mode === 'offline' ? { ssh_port: 0 } : {}),
                         ...(s.mode === 'apple' ? { macos: 'tahoe' } : {}),
                         ...(s.mode === 'offline' ? { macos: releases?.[0]?.version ?? '' } : {}),
                       })}
@@ -593,7 +594,13 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
               <SetRow
                 title={tr('networkTitle')}
                 desc={opts.source_mode === 'offline' ? tr('networkOfflineHint') : tr('networkDesc')}
-                control={<Switch label={tr('networkTitle')} checked={!!opts.network} onChange={(network) => set({ network })} />}
+                control={
+                  <Switch
+                    label={tr('networkTitle')}
+                    checked={!!opts.network}
+                    onChange={(network) => set(network ? { network } : { network, ssh_port: 0 })}
+                  />
+                }
               />
               <SetRow
                 title={tr('sshForward')}
@@ -603,9 +610,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
                 control={
                   <div className="hstack">
                     {(opts.ssh_port ?? 0) > 0 && (
-                      <NumberField label={tr('sshPort')} value={opts.ssh_port ?? 0} min={1} max={65535} onChange={(ssh_port) => set({ ssh_port })} />
+                      <NumberField live label={tr('sshPort')} value={opts.ssh_port ?? 0} min={1} max={65535} onChange={(ssh_port) => set({ ssh_port })} />
                     )}
-                    <Switch label={tr('sshForward')} checked={(opts.ssh_port ?? 0) > 0} onChange={(on) => set({ ssh_port: on ? 2222 : 0 })} />
+                    <Switch
+                      label={tr('sshForward')}
+                      checked={(opts.ssh_port ?? 0) > 0}
+                      onChange={(on) => {
+                        if (!on) { set({ ssh_port: 0 }); return }
+                        set({ ssh_port: 2222 })
+                        void api.SuggestSSHPort('').then((p) => {
+                          if (p > 0) set({ ssh_port: p })
+                        }).catch(() => {})
+                      }}
+                    />
                   </div>
                 }
               />

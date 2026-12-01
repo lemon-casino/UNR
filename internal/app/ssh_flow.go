@@ -1,13 +1,31 @@
 package app
 
 import (
+	"bufio"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
+
+// SSHProbeResult reports live reachability of a VM's forwarded SSH port.
+// Status is one of:
+//   - "off": network or SSH port forwarding is disabled
+//   - "stopped": VM is not running
+//   - "port_closed": 127.0.0.1:<port> refused/timed out (forwarding not active, e.g. restart needed)
+//   - "guest_ssh_disabled": host listener accepted TCP, then closed without an SSH banner (macOS Remote Login off or still booting)
+//   - "ready": guest sshd replied with an SSH-2.0-... banner
+type SSHProbeResult struct {
+	Status string `json:"status"`
+	Port   int    `json:"port"`
+	Banner string `json:"banner,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
 
 const sshUserFileName = ".reims-go-ssh-user"
 
@@ -202,4 +220,133 @@ func upsertSSHConfigBlock(cfgPath, vmName, alias string, port int, user string) 
 		updated = content + block.String()
 	}
 	return os.WriteFile(cfgPath, []byte(updated), 0o600)
+}
+
+// ProbeVMSSH performs a fast live reachability check against the VM's forwarded
+// SSH port on 127.0.0.1 to distinguish forwarding inactive vs macOS Remote Login off vs ready.
+func (a *App) ProbeVMSSH(name string) (SSHProbeResult, error) {
+	d, err := a.GetVMDetail(name)
+	if err != nil {
+		return SSHProbeResult{}, err
+	}
+	if !d.Network || d.SSHPort <= 0 {
+		return SSHProbeResult{Status: "off", Port: d.SSHPort}, nil
+	}
+	if d.State != "running" {
+		return SSHProbeResult{Status: "stopped", Port: d.SSHPort}, nil
+	}
+	return ProbeSSHPort(d.SSHPort), nil
+}
+
+// ProbeSSHPort dials 127.0.0.1:<port> and waits briefly for an OpenSSH server banner.
+func ProbeSSHPort(port int) SSHProbeResult {
+	if port <= 0 || port > 65535 {
+		return SSHProbeResult{Status: "off", Port: port}
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	conn, err := net.DialTimeout("tcp", addr, 1200*time.Millisecond)
+	if err != nil {
+		return SSHProbeResult{Status: "port_closed", Port: port, Error: err.Error()}
+	}
+	defer conn.Close()
+
+	_ = conn.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+	r := bufio.NewReaderSize(conn, 256)
+	line, readErr := r.ReadString('\n')
+	banner := sanitizeSSHBanner(line)
+	if strings.HasPrefix(banner, "SSH-") {
+		return SSHProbeResult{Status: "ready", Port: port, Banner: banner}
+	}
+	res := SSHProbeResult{Status: "guest_ssh_disabled", Port: port}
+	if readErr != nil {
+		res.Error = readErr.Error()
+	}
+	return res
+}
+
+func sanitizeSSHBanner(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) > 80 {
+		s = s[:80]
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if r >= 0x20 && r <= 0x7e {
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// SyncManagedSSHConfigPort updates the Port line inside an already-existing
+// `# >>> reims-go:<vm> >>>` block in ~/.ssh/config when the VM's SSH port
+// changes. It is a no-op if the user has not written a managed block yet.
+func (a *App) SyncManagedSSHConfigPort(name string, newPort int) bool {
+	if newPort <= 0 || newPort > 65535 {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	cfgPath := filepath.Join(home, ".ssh", "config")
+	updated, err := syncManagedSSHConfigPortFile(cfgPath, name, newPort)
+	if err != nil || !updated {
+		return false
+	}
+	a.emitLog(name, fmt.Sprintf("Synced existing ~/.ssh/config Host %s to port %d", sshHostAlias(name), newPort))
+	return true
+}
+
+func syncManagedSSHConfigPortFile(cfgPath, vmName string, newPort int) (bool, error) {
+	if newPort <= 0 || newPort > 65535 {
+		return false, nil
+	}
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return false, err
+	}
+	content := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	startMark := fmt.Sprintf("# >>> reims-go:%s >>>", vmName)
+	endMark := fmt.Sprintf("# <<< reims-go:%s <<<", vmName)
+	si := strings.Index(content, startMark)
+	if si < 0 {
+		return false, nil
+	}
+	ei := strings.Index(content[si:], endMark)
+	if ei < 0 {
+		return false, nil
+	}
+	blockEnd := si + ei + len(endMark)
+	block := content[si:blockEnd]
+	lines := strings.Split(block, "\n")
+	changed := false
+	portFound := false
+	wantLine := "    Port " + strconv.Itoa(newPort)
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		fields := strings.Fields(trimmed)
+		if len(fields) == 2 && strings.EqualFold(fields[0], "Port") {
+			portFound = true
+			if trimmed != "Port "+strconv.Itoa(newPort) {
+				lines[i] = wantLine
+				changed = true
+			}
+		}
+	}
+	if !portFound {
+		// Insert before endMark.
+		if len(lines) >= 2 {
+			lines = append(lines[:len(lines)-1], wantLine, lines[len(lines)-1])
+			changed = true
+		}
+	}
+	if !changed {
+		return false, nil
+	}
+	updated := content[:si] + strings.Join(lines, "\n") + content[blockEnd:]
+	if err := os.WriteFile(cfgPath, []byte(updated), 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
 }

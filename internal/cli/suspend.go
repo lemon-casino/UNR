@@ -38,10 +38,18 @@ func resumeVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name 
 }
 
 func resumeLocked(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, d reims.VMDetail, rep host.Report) error {
+	if err := prep.CheckNetworkPorts(d); err != nil {
+		return err
+	}
 	fmt.Fprintf(os.Stderr, "Resuming %s from %s...\n", d.Name, reims.SuspendStateFileName)
 	startAt := time.Now()
 	if err := prep.ResumeSnapshot(ctx, d, rep, os.Stdout, os.Stderr); err != nil {
 		return err
+	}
+	if d.Network && d.Directory != "" {
+		vmstart.ApplySavedPortForwards(ctx, d.Directory, d.SSHPort, func(line string) {
+			fmt.Fprintln(os.Stderr, line)
+		})
 	}
 	if vms, err := prep.Client.List(ctx); err == nil {
 		for _, vm := range vms {

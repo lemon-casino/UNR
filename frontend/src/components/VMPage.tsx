@@ -44,11 +44,12 @@ import {
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { I18nKey, locText, t } from '../i18n'
 import {
+  MACOS_ENABLE_SSH_CMD,
   controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel,
   parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
 } from '../lib/format'
 import { useVMStats } from '../lib/vmStats'
-import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, VMDetail, VMThumbnail } from '../types'
+import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
@@ -197,21 +198,55 @@ export const VMPage: React.FC<Props> = ({
     }
   }
 
-  // Remembered SSH username (.reims-go-ssh-user)
+  // Remembered SSH username (.reims-go-ssh-user) and live guest port-22 check
   const [sshUser, setSshUser] = useState('')
   const [sshUserDialog, setSshUserDialog] = useState(false)
   const [sshUserDraft, setSshUserDraft] = useState('')
+  const [sshProbe, setSshProbe] = useState<SSHProbeResult | null>(null)
+  const [sshProbeBusy, setSshProbeBusy] = useState(false)
+  const sshProbeSeq = useRef(0)
   useEffect(() => {
     setEditingName(false)
     setMoreMenuOpen(false)
     setSshMenuOpen(false)
     setSshUserDialog(false)
+    setSshProbe(null)
   }, [name])
   useEffect(() => {
     let live = true
     api.GetVMSSHUser(name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
     return () => { live = false }
   }, [name])
+
+  const sshPort = detail?.ssh_port ?? 0
+  const sshNetOn = !!detail?.network
+  useEffect(() => {
+    const seq = ++sshProbeSeq.current
+    if (!running || !sshNetOn || sshPort <= 0) {
+      setSshProbe(null)
+      setSshProbeBusy(false)
+      return
+    }
+    setSshProbeBusy(true)
+    api.ProbeVMSSH(name)
+      .then((res) => { if (sshProbeSeq.current === seq) setSshProbe(res) })
+      .catch(() => { if (sshProbeSeq.current === seq) setSshProbe({ status: 'port_closed', port: sshPort }) })
+      .finally(() => { if (sshProbeSeq.current === seq) setSshProbeBusy(false) })
+  }, [name, running, sshNetOn, sshPort])
+
+  const checkSSH = async () => {
+    if (!running || sshProbeBusy) return
+    const seq = ++sshProbeSeq.current
+    setSshProbeBusy(true)
+    try {
+      const res = await api.ProbeVMSSH(name)
+      if (sshProbeSeq.current === seq) setSshProbe(res)
+    } catch {
+      if (sshProbeSeq.current === seq) setSshProbe({ status: 'port_closed', port: sshPort })
+    } finally {
+      if (sshProbeSeq.current === seq) setSshProbeBusy(false)
+    }
+  }
 
   const openSSHTerminal = () => {
     api.OpenSSHTerminal(name, sshUser).catch((e) => onError(tr('failSSH'), e))
@@ -960,86 +995,142 @@ export const VMPage: React.FC<Props> = ({
         }
         const showInstallCmd = !gtOff && detail.guest_tools_attached && !gtAttachPending && (!gtConnected || needsUpgrade)
         const sshText = sshUser ? `ssh -p ${detail.ssh_port} ${sshUser}@127.0.0.1` : sshCommand(detail.ssh_port)
+        const sshTone: 'ok' | 'err' | 'idle' = !sshProbe
+          ? 'idle'
+          : sshProbe.status === 'ready'
+            ? 'ok'
+            : sshProbe.status === 'guest_ssh_disabled' || sshProbe.status === 'port_closed'
+              ? 'err'
+              : 'idle'
+        const sshStatusLabel = sshTone === 'ok'
+          ? tr('sshStatusReady')
+          : sshTone === 'err'
+            ? tr('sshStatusClosed')
+            : tr('sshStatusPending')
+        const sshStatusTip = sshProbe?.status === 'ready'
+          ? tr('sshStatusReadyTip', { banner: sshProbe.banner || 'SSH-2.0' })
+          : sshProbe?.status === 'guest_ssh_disabled'
+            ? tr('sshStatusGuestOffTip')
+            : sshProbe?.status === 'port_closed'
+              ? tr('sshStatusPortClosedTip', { port: sshProbe.port || detail.ssh_port })
+              : tr('sshStatusIdleTip')
+        const showSSHEnableCmd = running && sshProbe?.status === 'guest_ssh_disabled'
 
         return (
           <section className="section" aria-labelledby="conn-title">
             <h2 className="section-title" id="conn-title">{tr('connGroup')}</h2>
             <div className="conn-list">
               {detail.ssh_port > 0 && (
-                <div className="conn-row">
-                  <div className="conn-main">
-                    <span className="conn-title">SSH</span>
-                  </div>
-                  <div className="conn-ctrl">
-                    <div className="ssh-pill">
-                      <code>{sshText}</code>
-                      <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(sshText)} />
+                <>
+                  <div className="conn-row">
+                    <div className="conn-main">
+                      <span className="conn-title">SSH</span>
+                      {running && sshNetOn && (
+                        <Tip label={sshStatusTip}>
+                          <span className={`conn-status is-${sshTone}`} tabIndex={0}>
+                            <span className="conn-status-dot" aria-hidden="true" />
+                            {sshStatusLabel}
+                          </span>
+                        </Tip>
+                      )}
                     </div>
-                    <Button icon={<Terminal size={13} aria-hidden="true" />} onClick={openSSHTerminal}>
-                      {tr('sshOpenTerminal')}
-                    </Button>
-                    <Menu.Root
-                      open={sshMenuOpen}
-                      onOpenChange={(o) => {
-                        if (o) sshPointerClosed.current = false
-                        setSshMenuOpen(o)
-                      }}
-                    >
-                      <Tip label={tr('sshMore')} disabled={sshMenuOpen}>
-                        <Menu.Trigger asChild>
-                          <button
-                            type="button"
-                            className="icon-btn sm"
-                            aria-label={tr('sshMore')}
-                            onPointerDown={() => { sshOpenedByPointer.current = true }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
-                                sshOpenedByPointer.current = false
+                    <div className="conn-ctrl">
+                      <div className="ssh-pill">
+                        <code>{sshText}</code>
+                        <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(sshText)} />
+                      </div>
+                      {running && sshNetOn && (
+                        <Button icon={<Activity size={13} aria-hidden="true" />} busy={sshProbeBusy} onClick={() => void checkSSH()}>
+                          {tr('sshCheckBtn')}
+                        </Button>
+                      )}
+                      <Button icon={<Terminal size={13} aria-hidden="true" />} onClick={openSSHTerminal}>
+                        {tr('sshOpenTerminal')}
+                      </Button>
+                      <Menu.Root
+                        open={sshMenuOpen}
+                        onOpenChange={(o) => {
+                          if (o) sshPointerClosed.current = false
+                          setSshMenuOpen(o)
+                        }}
+                      >
+                        <Tip label={tr('sshMore')} disabled={sshMenuOpen}>
+                          <Menu.Trigger asChild>
+                            <button
+                              type="button"
+                              className="icon-btn sm"
+                              aria-label={tr('sshMore')}
+                              onPointerDown={() => { sshOpenedByPointer.current = true }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+                                  sshOpenedByPointer.current = false
+                                }
+                              }}
+                            >
+                              <Ellipsis size={14} />
+                            </button>
+                          </Menu.Trigger>
+                        </Tip>
+                        <Menu.Portal>
+                          <Menu.Content
+                            className="menu"
+                            align="end"
+                            sideOffset={4}
+                            collisionPadding={8}
+                            onPointerDownCapture={(e) => {
+                              if (!(e.target as HTMLElement | null)?.closest('[data-disabled]')) {
+                                sshPointerClosed.current = true
+                              }
+                            }}
+                            onKeyDownCapture={() => { sshPointerClosed.current = false }}
+                            onPointerDownOutside={() => { sshPointerClosed.current = true }}
+                            onCloseAutoFocus={(e) => {
+                              if (
+                                sshOpenedByPointer.current
+                                || sshPointerClosed.current
+                                || document.querySelector('[role="dialog"], [role="alertdialog"]')
+                              ) {
+                                e.preventDefault()
                               }
                             }}
                           >
-                            <Ellipsis size={14} />
-                          </button>
-                        </Menu.Trigger>
-                      </Tip>
-                      <Menu.Portal>
-                        <Menu.Content
-                          className="menu"
-                          align="end"
-                          sideOffset={4}
-                          collisionPadding={8}
-                          onPointerDownCapture={(e) => {
-                            if (!(e.target as HTMLElement | null)?.closest('[data-disabled]')) {
-                              sshPointerClosed.current = true
-                            }
-                          }}
-                          onKeyDownCapture={() => { sshPointerClosed.current = false }}
-                          onPointerDownOutside={() => { sshPointerClosed.current = true }}
-                          onCloseAutoFocus={(e) => {
-                            if (
-                              sshOpenedByPointer.current
-                              || sshPointerClosed.current
-                              || document.querySelector('[role="dialog"], [role="alertdialog"]')
-                            ) {
-                              e.preventDefault()
-                            }
-                          }}
-                        >
-                          <Menu.Item className="menu-item" onSelect={writeSSHConfig}>
-                            <FileCode2 size={14} /> {tr('sshWriteConfig')}
-                          </Menu.Item>
-                          <Menu.Item className="menu-item" onSelect={openVSCodeSSH}>
-                            <Code2 size={14} /> {tr('sshOpenVSCode')}
-                          </Menu.Item>
-                          <Menu.Separator className="menu-sep" />
-                          <Menu.Item className="menu-item" onSelect={() => { setSshUserDraft(sshUser); setSshUserDialog(true) }}>
-                            <UserRound size={14} /> {tr('sshSetUser')}
-                          </Menu.Item>
-                        </Menu.Content>
-                      </Menu.Portal>
-                    </Menu.Root>
+                            <Menu.Item className="menu-item" onSelect={writeSSHConfig}>
+                              <FileCode2 size={14} /> {tr('sshWriteConfig')}
+                            </Menu.Item>
+                            <Menu.Item className="menu-item" onSelect={openVSCodeSSH}>
+                              <Code2 size={14} /> {tr('sshOpenVSCode')}
+                            </Menu.Item>
+                            <Menu.Separator className="menu-sep" />
+                            <Menu.Item className="menu-item" onSelect={() => { setSshUserDraft(sshUser); setSshUserDialog(true) }}>
+                              <UserRound size={14} /> {tr('sshSetUser')}
+                            </Menu.Item>
+                          </Menu.Content>
+                        </Menu.Portal>
+                      </Menu.Root>
+                    </div>
                   </div>
-                </div>
+                  {showSSHEnableCmd && (
+                    <div className="conn-row conn-sub">
+                      <div className="conn-main">
+                        <span className="conn-meta">{tr('sshEnableSub')}</span>
+                      </div>
+                      <div className="conn-ctrl conn-ctrl-grow">
+                        <div className="ssh-pill">
+                          <code title={MACOS_ENABLE_SSH_CMD}>{MACOS_ENABLE_SSH_CMD}</code>
+                          <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(MACOS_ENABLE_SSH_CMD)} />
+                          <IconButton
+                            small
+                            label={tr('typeIntoVM')}
+                            icon={<Keyboard size={13} />}
+                            busy={busyAction === 'type'}
+                            disabled={busy}
+                            onClick={() => onTypeText(MACOS_ENABLE_SSH_CMD)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
               {tools && (
                 <div className="conn-row">

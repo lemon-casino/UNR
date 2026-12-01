@@ -78,6 +78,20 @@ func IsWHPXNestedVirtError(output string) bool {
 	return strings.Contains(output, "WHPX: Failed to enable nested virtualization")
 }
 
+var reHostfwdBindErr = regexp.MustCompile(`(?i)could not set up host forwarding rule\s+'([^']+)'`)
+
+// IsHostfwdBindError reports whether QEMU failed at startup because a SLIRP
+// hostfwd port (such as the VM's SSH port) could not be bound on the host.
+func IsHostfwdBindError(output string) (string, bool) {
+	if m := reHostfwdBindErr.FindStringSubmatch(output); len(m) == 2 {
+		return strings.TrimSpace(m[1]), true
+	}
+	if strings.Contains(strings.ToLower(output), "could not set up host forwarding rule") {
+		return "", true
+	}
+	return "", false
+}
+
 // DiagnoseGPULog inspects QEMU / reims-vgpu output for known Vulkan GPU
 // compatibility or device-loss failures and returns a machine-readable code
 // ("gpu_device_lost" | "gpu_vulkan_floor") and matching line excerpt.
@@ -262,6 +276,13 @@ func (c *Client) StartWithCompat(ctx context.Context, name string, stdout, stder
 	}
 	if gpuCode, _ := DiagnoseGPULog(combined); gpuCode != "" {
 		msg := i18n.T(c.Locale, "err."+gpuCode)
+		if onNote != nil {
+			onNote(msg)
+		}
+		return fmt.Errorf("%s (%w)", msg, err)
+	}
+	if rule, ok := IsHostfwdBindError(combined); ok {
+		msg := i18n.M(c.Locale, "err.network_hostfwd_bind", i18n.Vars{"rule": rule})
 		if onNote != nil {
 			onNote(msg)
 		}

@@ -110,6 +110,46 @@ func TestPressComboAndCleanup(t *testing.T) {
 	}
 }
 
+func TestPressComboWithRelease(t *testing.T) {
+	t.Run("releases source mods before pressing target combo", func(t *testing.T) {
+		r := &recorder{}
+		if err := PressComboWithRelease(context.Background(), r, 0, []string{"ctrl"}, []string{"shift", "meta_l"}, "z"); err != nil {
+			t.Fatal(err)
+		}
+		want := "ctrl up,shift down,meta_l down,z down,z up,meta_l up,shift up"
+		if got := strings.Join(r.events, ","); got != want {
+			t.Fatalf("got  %s\nwant %s", got, want)
+		}
+	})
+
+	t.Run("supports modifier-only tap and single key", func(t *testing.T) {
+		r1 := &recorder{}
+		if err := PressComboWithRelease(context.Background(), r1, 0, nil, []string{"meta_l"}, ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(r1.events, ","); got != "meta_l down,meta_l up" {
+			t.Fatalf("got %s", got)
+		}
+		r2 := &recorder{}
+		if err := PressComboWithRelease(context.Background(), r2, 0, nil, nil, "f13"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(r2.events, ","); got != "f13 down,f13 up" {
+			t.Fatalf("got %s", got)
+		}
+	})
+
+	t.Run("releases held target keys on failure", func(t *testing.T) {
+		r := &recorder{failAt: 3} // ctrl up, meta_l down, c down -> fail on c up
+		if err := PressComboWithRelease(context.Background(), r, 0, []string{"ctrl"}, []string{"meta_l"}, "c"); err == nil {
+			t.Fatal("expected error")
+		}
+		if got := strings.Join(r.events, ","); !strings.HasSuffix(got, "c up,meta_l up") {
+			t.Fatalf("keys left down: %s", got)
+		}
+	})
+}
+
 func TestDialAndExecuteAgainstMockQMP(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

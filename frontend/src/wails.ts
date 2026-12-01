@@ -16,8 +16,9 @@ import {
 } from '../wailsjs/runtime/runtime'
 import type {
   ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DriverSummary,
-  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, RemoteRuntime,
-  RuntimeKindSpec, ScanReport, Task, VMAffinityStatus, VMAffinityUpdate,
+  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
+  PortForwardRule, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
+  ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMNetworkStatus,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -146,9 +147,19 @@ function eventsEmit(eventName: string, ...args: unknown[]): void {
 export const api = {
   ...boundGo,
   GetState: boundGo.GetState as () => Promise<AppState>,
+  GetShortcutRemap: boundGo.GetShortcutRemap as unknown as () => Promise<ShortcutRemapConfig>,
+  SetShortcutRemap: boundGo.SetShortcutRemap as unknown as (cfg: ShortcutRemapConfig) => Promise<ShortcutRemapConfig>,
+  ResetShortcutRemap: boundGo.ResetShortcutRemap as unknown as () => Promise<ShortcutRemapConfig>,
   GetTasks: boundGo.GetTasks as () => Promise<Task[]>,
   GetVMAffinity: boundGo.GetVMAffinity as (name: string) => Promise<VMAffinityStatus>,
   SetVMAffinity: boundGo.SetVMAffinity as (name: string, req: VMAffinityUpdate) => Promise<VMAffinityStatus>,
+  GetVMNetworkStatus: boundGo.GetVMNetworkStatus as (name: string) => Promise<VMNetworkStatus>,
+  ProbeVMSSH: boundGo.ProbeVMSSH as (name: string) => Promise<SSHProbeResult>,
+  CheckVMPortConflict: boundGo.CheckVMPortConflict as (vmName: string, protocol: string, bindAddr: string, hostPort: number, excludeRuleID: string, checkSelfSSH: boolean) => Promise<PortConflict | null>,
+  AddVMPortForward: boundGo.AddVMPortForward as (name: string, rule: PortForwardRule) => Promise<VMNetworkStatus>,
+  UpdateVMPortForward: boundGo.UpdateVMPortForward as (name: string, rule: PortForwardRule) => Promise<VMNetworkStatus>,
+  RemoveVMPortForward: boundGo.RemoveVMPortForward as (name: string, ruleID: string) => Promise<VMNetworkStatus>,
+  SetVMProxyShare: boundGo.SetVMProxyShare as (name: string, cfg: ProxyShareConfig) => Promise<VMNetworkStatus>,
   ListInstallers: boundGo.ListInstallers as () => Promise<CachedInstaller[] | null>,
   ListRemoteRuntimes: boundGo.ListRemoteRuntimes as () => Promise<RemoteRuntime[] | null>,
   SuggestDataRoots: boundGo.SuggestDataRoots as () => Promise<DataRootChoice[] | null>,

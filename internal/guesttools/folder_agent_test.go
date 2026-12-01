@@ -34,9 +34,9 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 		}
 	}
 	agent, uninstall, install := string(GuestAgentScript()), string(GuestUninstallScript()), string(GuestInstallScript())
-	if CurrentAgentVersion != 8 || !strings.Contains(agent, `"agent_version\":8}`) ||
-		!strings.Contains(install, "Reims Guest Tools 8 installed and connected!") {
-		t.Fatal("missing Guest Tools 8 version")
+	if CurrentAgentVersion != 9 || !strings.Contains(agent, `"agent_version\":9}`) ||
+		!strings.Contains(install, "Reims Guest Tools 9 installed and connected!") {
+		t.Fatal("missing Guest Tools 9 version")
 	}
 	for name, script := range map[string]string{"agent": agent, "uninstaller": uninstall, "installer": install} {
 		t.Run(name+"_syntax", func(t *testing.T) { run(t, script, "-n") })

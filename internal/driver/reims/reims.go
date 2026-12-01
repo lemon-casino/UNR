@@ -161,7 +161,48 @@ var (
 	// whole-value check and never matched there).
 	reResIn = regexp.MustCompile(`\b\d{3,5}x\d{3,5}\b`)
 	reMac   = regexp.MustCompile(`(?i),?\s*mac\s+[0-9a-f]{2}(:[0-9a-f]{2}){5}`)
+	reExactMac = regexp.MustCompile(`(?i)^[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}$`)
 )
+
+// ReadVMMACFromConfig reads the virtual NIC MAC address from a VM's vm.toml
+// (read-only). Returned only to interactive UI views that mask sensitive
+// values by default; callers must never log or export it.
+func ReadVMMACFromConfig(vmDir string) string {
+	if strings.TrimSpace(vmDir) == "" {
+		return ""
+	}
+	b, err := os.ReadFile(vmDir + string(os.PathSeparator) + "vm.toml")
+	if err != nil {
+		return ""
+	}
+	inNetwork := false
+	for _, rawLine := range strings.Split(string(b), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if idx := strings.IndexByte(line, '#'); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section := strings.TrimSpace(line[1 : len(line)-1])
+			inNetwork = strings.EqualFold(section, "network")
+			continue
+		}
+		if !inNetwork {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "mac") {
+			continue
+		}
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if reExactMac.MatchString(v) {
+			return strings.ToUpper(strings.ReplaceAll(v, "-", ":"))
+		}
+	}
+	return ""
+}
 
 // ParseSizeGB parses "16G" or "4096M" into gigabytes.
 func ParseSizeGB(raw string) (float64, bool) {
@@ -643,7 +684,8 @@ func ParseShow(name, text string) VMDetail {
 		case "network":
 			// Redact MAC per docs/design-guidelines.md §3.
 			d.NetworkSummary = strings.TrimSpace(reMac.ReplaceAllString(v, " (MAC configured)"))
-			d.Network = !strings.EqualFold(v, "off") && !strings.EqualFold(v, "none")
+			low := strings.ToLower(strings.TrimSpace(v))
+			d.Network = low != "" && !strings.HasPrefix(low, "off") && !strings.HasPrefix(low, "none")
 			if d.SSHPort == 0 {
 				if m := regexp.MustCompile(`ssh on [^:]+:(\d+)`).FindStringSubmatch(v); len(m) == 2 {
 					d.SSHPort, _ = strconv.Atoi(m[1])

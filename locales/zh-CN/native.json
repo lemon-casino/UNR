@@ -1033,5 +1033,64 @@
   "font.script.zh_hant": "繁体中文（繁體中文）",
   "font.script.zh_hans": "简体中文",
   "font.script.ja": "日语（日本語）",
-  "font.script.ko": "韩语（한국어）"
+  "font.script.ko": "韩语（한국어）",
+  "err.network_ssh_port_in_use": {
+    "message": "虚拟机「{name}」配置的 SSH 端口 {port} 已被本机其他程序占用，可在设置 › 存储与网络中更换端口",
+    "$params": [
+      "name",
+      "port"
+    ]
+  },
+  "err.network_hostfwd_bind": {
+    "message": "QEMU 无法绑定宿主机端口转发规则（{rule}），端口可能已被其他程序或另一台虚拟机占用",
+    "$params": [
+      "rule"
+    ]
+  },
+  "err.network_hostfwd_live_failed": {
+    "message": "无法在运行中的虚拟机上实时启用宿主机端口 {port} 的转发",
+    "$params": [
+      "port"
+    ]
+  },
+  "validate.port_conflict_same_ssh": {
+    "message": "宿主机端口 {port} 与当前虚拟机的 SSH 转发端口重复",
+    "$params": [
+      "port"
+    ]
+  },
+  "validate.port_conflict_same_rule": {
+    "message": "宿主机端口 {port} 与当前虚拟机的转发规则「{detail}」重复",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_other_vm_ssh": {
+    "message": "宿主机端口 {port} 已被虚拟机「{detail}」的 SSH 转发使用",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_other_vm_rule": {
+    "message": "宿主机端口 {port} 已被虚拟机「{detail}」的端口转发使用",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_reserved": {
+    "message": "宿主机端口 {port} 为 Reims-Go 内部服务（{detail}）保留端口",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_host_in_use": {
+    "message": "宿主机端口 {port} 当前已被本机其他程序占用",
+    "$params": [
+      "port"
+    ]
+  }
 }

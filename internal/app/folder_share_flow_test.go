@@ -88,7 +88,7 @@ func TestSharedFolderChangesAndVolumeDrift(t *testing.T) {
 	}
 	settings := change("", "add", work)
 	info := settings.Folders[0]
-	if settings.RequiredAgentVersion != guesttools.CurrentAgentVersion || !info.Available || !info.Enabled ||
+	if settings.RequiredAgentVersion != guesttools.SharedFolderAgentVersion || !info.Available || !info.Enabled ||
 		info.Writable || !strings.EqualFold(info.HostPath, work) || !strings.HasPrefix(list(), info.ID+"|ro|") {
 		t.Fatalf("initial settings: %+v", settings)
 	}

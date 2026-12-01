@@ -134,10 +134,20 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail, epoch uint64) e
 	}
 
 	startAt := time.Now()
+	if err := prep.CheckNetworkPorts(d); err != nil {
+		a.emitLog(name, "Resume refused: "+err.Error())
+		return err
+	}
+	a.syncVMProxyRelayOnStart(name, d)
 	out := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	if err := prep.ResumeSnapshot(a.baseCtx(), d, rep, out, out); err != nil {
 		a.emitLog(name, "Resume error: "+err.Error())
 		return err
+	}
+	if d.Network && d.Directory != "" {
+		go vmstart.ApplySavedPortForwards(a.baseCtx(), d.Directory, d.SSHPort, func(line string) {
+			a.emitLog(name, line)
+		})
 	}
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStart, plugin.VMEventPayload{

@@ -1,10 +1,11 @@
 import * as Alert from '@radix-ui/react-alert-dialog'
-import { CircleAlert, Copy, Cpu, Eye, EyeOff, FolderPlus, HardDrive, Info, Keyboard, LucideIcon, Monitor, Shuffle, Trash2, Wrench } from 'lucide-react'
+import { Activity, CircleAlert, Copy, Cpu, Eye, EyeOff, FolderPlus, HardDrive, Info, Keyboard, LucideIcon, Monitor, Plus, Shuffle, Trash2, Wrench } from 'lucide-react'
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
 import {
   GUEST_LANG_PRESETS,
+  MACOS_ENABLE_SSH_CMD,
   guestLangOptions,
   MEMORY_MARKS,
   findGPU,
@@ -27,7 +28,7 @@ import {
 } from '../lib/format'
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { useVMStats } from '../lib/vmStats'
-import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
+import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, PortConflict, PortForwardBindAddr, PortForwardItem, PortForwardProtocol, ProxyShareConfig, ProxyShareMode, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, SSHProbeResult, ValidationIssue, VMAffinityStatus, VMDetail, VMNetworkStatus, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
@@ -138,6 +139,8 @@ interface Props {
   optimizations?: Optimization[]
   running: boolean
   onCopy?: (text: string) => void
+  onTypeText?: (text: string) => void
+  typingBusy?: boolean
   onDiskChanged?: () => void
   onOpenAffinity?: () => void
   affinityVersion?: number
@@ -147,7 +150,7 @@ interface Props {
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onTypeText, typingBusy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -187,6 +190,24 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const [smbiosBusy, setSmbiosBusy] = useState<'' | 'generate' | 'apply'>('')
   const [smbiosModalErr, setSmbiosModalErr] = useState('')
   const [smbiosApplied, setSmbiosApplied] = useState(false)
+  const [netStatus, setNetStatus] = useState<VMNetworkStatus | null>(null)
+  const [macReveal, setMacReveal] = useState(false)
+  const [sshProbe, setSshProbe] = useState<SSHProbeResult | null>(null)
+  const [sshProbeBusy, setSshProbeBusy] = useState(false)
+  const [sshLiveConflict, setSshLiveConflict] = useState<PortConflict | null>(null)
+  const [portFwdBusy, setPortFwdBusy] = useState(false)
+  const [portFwdErr, setPortFwdErr] = useState('')
+  const [portFwdOpen, setPortFwdOpen] = useState(false)
+  const [pfName, setPfName] = useState('Web')
+  const [pfProto, setPfProto] = useState<PortForwardProtocol>('tcp')
+  const [pfHostPort, setPfHostPort] = useState(3000)
+  const [pfGuestPort, setPfGuestPort] = useState(3000)
+  const [pfBind, setPfBind] = useState<PortForwardBindAddr>('127.0.0.1')
+  const [pfConflict, setPfConflict] = useState<PortConflict | null>(null)
+  const [pfModalErr, setPfModalErr] = useState('')
+  const [proxyBusy, setProxyBusy] = useState(false)
+  const [proxyErr, setProxyErr] = useState('')
+  const [proxyCustomDraft, setProxyCustomDraft] = useState('')
   const pane = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -328,6 +349,166 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       .catch((e) => { if (active) setSmbiosErr(parseAppError(e).summary) })
     return () => { active = false }
   }, [detail.name, detail.has_opencore])
+
+  useEffect(() => {
+    let active = true
+    setMacReveal(false)
+    setSshProbe(null)
+    setPortFwdErr('')
+    setProxyErr('')
+    api.GetVMNetworkStatus(detail.name)
+      .then((st) => {
+        if (!active) return
+        setNetStatus(st)
+        setProxyCustomDraft(st.proxy_share?.custom_url ?? '')
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [detail.name, running, detail.network, detail.ssh_port])
+
+  useEffect(() => {
+    if (!form.network || !form.ssh_port || form.ssh_port <= 0) {
+      setSshLiveConflict(null)
+      return
+    }
+    if (form.ssh_port === base.ssh_port && netStatus) {
+      setSshLiveConflict(netStatus.ssh_conflict ?? null)
+      return
+    }
+    let active = true
+    const timer = window.setTimeout(() => {
+      api.CheckVMPortConflict(detail.name, 'tcp', '127.0.0.1', form.ssh_port ?? 0, '', false)
+        .then((c) => { if (active) setSshLiveConflict(c ?? null) })
+        .catch(() => {})
+    }, 220)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [detail.name, form.network, form.ssh_port, base.ssh_port, netStatus])
+
+  useEffect(() => {
+    if (!portFwdOpen || pfHostPort < 1 || pfHostPort > 65535) {
+      setPfConflict(null)
+      return
+    }
+    let active = true
+    const timer = window.setTimeout(() => {
+      api.CheckVMPortConflict(detail.name, pfProto, pfBind, pfHostPort, '', true)
+        .then((c) => { if (active) setPfConflict(c ?? null) })
+        .catch(() => {})
+    }, 180)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [detail.name, portFwdOpen, pfProto, pfBind, pfHostPort])
+
+  const handleProbeSSH = async () => {
+    if (sshProbeBusy) return
+    setSshProbeBusy(true)
+    try {
+      const res = await api.ProbeVMSSH(detail.name)
+      setSshProbe(res)
+    } catch (e) {
+      setSshProbe({ status: 'port_closed', port: detail.ssh_port, error: parseAppError(e).summary })
+    } finally {
+      setSshProbeBusy(false)
+    }
+  }
+
+  const openAddPortForward = () => {
+    setPfModalErr('')
+    setPfConflict(null)
+    setPfName('Web')
+    setPfProto('tcp')
+    setPfHostPort(3000)
+    setPfGuestPort(3000)
+    setPfBind('127.0.0.1')
+    setPortFwdOpen(true)
+  }
+
+  const handleAddPortForward = async () => {
+    if (portFwdBusy) return
+    setPfModalErr('')
+    setPortFwdBusy(true)
+    try {
+      const next = await api.AddVMPortForward(detail.name, {
+        id: '',
+        name: pfName.trim() || `${pfProto.toUpperCase()}-${pfGuestPort}`,
+        protocol: pfProto,
+        bind_addr: pfBind,
+        host_port: pfHostPort,
+        guest_port: pfGuestPort,
+        enabled: true,
+      })
+      setNetStatus(next)
+      setPortFwdOpen(false)
+      setPortFwdErr('')
+    } catch (e) {
+      setPfModalErr(parseAppError(e).summary)
+    } finally {
+      setPortFwdBusy(false)
+    }
+  }
+
+  const handleTogglePortForward = async (item: PortForwardItem, enabled: boolean) => {
+    if (portFwdBusy) return
+    setPortFwdErr('')
+    setPortFwdBusy(true)
+    try {
+      const next = await api.UpdateVMPortForward(detail.name, {
+        id: item.id,
+        name: item.name,
+        protocol: item.protocol,
+        bind_addr: item.bind_addr,
+        host_port: item.host_port,
+        guest_port: item.guest_port,
+        enabled,
+      })
+      setNetStatus(next)
+    } catch (e) {
+      setPortFwdErr(parseAppError(e).summary)
+    } finally {
+      setPortFwdBusy(false)
+    }
+  }
+
+  const handleRemovePortForward = async (ruleID: string) => {
+    if (portFwdBusy) return
+    setPortFwdErr('')
+    setPortFwdBusy(true)
+    try {
+      const next = await api.RemoveVMPortForward(detail.name, ruleID)
+      setNetStatus(next)
+    } catch (e) {
+      setPortFwdErr(parseAppError(e).summary)
+    } finally {
+      setPortFwdBusy(false)
+    }
+  }
+
+  const updateProxyShare = async (patch: Partial<ProxyShareConfig>) => {
+    if (proxyBusy) return
+    const cur = netStatus?.proxy_share
+    const nextCfg: ProxyShareConfig = {
+      enabled: patch.enabled ?? cur?.enabled ?? false,
+      mode: patch.mode ?? cur?.mode ?? 'follow_host',
+      custom_url: patch.custom_url ?? (patch.mode === 'custom' ? proxyCustomDraft : cur?.custom_url ?? ''),
+      apply_to_shell: patch.apply_to_shell ?? cur?.apply_to_shell ?? false,
+    }
+    setProxyErr('')
+    setProxyBusy(true)
+    try {
+      const next = await api.SetVMProxyShare(detail.name, nextCfg)
+      setNetStatus(next)
+      setProxyCustomDraft(next.proxy_share?.custom_url ?? nextCfg.custom_url ?? '')
+    } catch (e) {
+      setProxyErr(parseAppError(e).summary)
+    } finally {
+      setProxyBusy(false)
+    }
+  }
 
   const smbiosLocked = running || detail.state === 'suspended' || !!detail.suspend_info
 
@@ -1157,28 +1338,358 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         <SetRow
           {...rowProps('network')}
           title={tr('networkTitle')}
-          desc={tr('networkDesc')}
-          control={<Switch label={tr('enableNetwork')} checked={!!form.network} onChange={(network) => set({ network })} />}
+          desc={
+            !form.network && (netStatus?.guest_tools_active || detail.guest_tools_configured || detail.guest_tools_connected || detail.guest_tools_attached)
+              ? <span className="warn-text">{tr('networkDisableGuestToolsWarn')}</span>
+              : tr('networkDesc')
+          }
+          control={
+            <Switch
+              label={tr('enableNetwork')}
+              checked={!!form.network}
+              onChange={(network) => {
+                if (!network && dirty('ssh_port')) {
+                  set({ network, ssh_port: base.ssh_port })
+                } else {
+                  set({ network })
+                }
+              }}
+            />
+          }
         />
         <SetRow
           {...rowProps('ssh_port')}
           title={tr('sshForward')}
-          desc={sshOn ? <code className="inline-code">{sshCommand(form.ssh_port ?? 0)}</code> : tr('sshOffDesc')}
+          desc={
+            sshOn ? (
+              <div className="stack-1">
+                <span className="net-cmd-inline">
+                  <code className="inline-code">{sshCommand(form.ssh_port ?? 0, netStatus?.ssh_user)}</code>
+                  {onCopy && (
+                    <IconButton
+                      small
+                      label={tr('copy')}
+                      icon={<Copy size={13} />}
+                      onClick={() => onCopy(sshCommand(form.ssh_port ?? 0, netStatus?.ssh_user))}
+                    />
+                  )}
+                  {running && detail.network && detail.ssh_port > 0 && !dirty('ssh_port') && !dirty('network') && (
+                    <Button
+                      variant="ghost"
+                      icon={<Activity size={13} aria-hidden="true" />}
+                      busy={sshProbeBusy}
+                      onClick={() => void handleProbeSSH()}
+                    >
+                      {tr('sshProbeBtn')}
+                    </Button>
+                  )}
+                </span>
+                <div>{tr('sshRemoteLoginHint')}</div>
+                {sshLiveConflict?.message && <div className="warn-text">{sshLiveConflict.message}</div>}
+                {sshProbe && (
+                  <div className="stack-1">
+                    <span className="net-cmd-inline">
+                      <span className={`conn-status is-${sshProbe.status === 'ready' ? 'ok' : sshProbe.status === 'stopped' ? 'idle' : 'err'}`}>
+                        <span className="conn-status-dot" aria-hidden="true" />
+                        {sshProbe.status === 'ready'
+                          ? tr('sshStatusReady')
+                          : sshProbe.status === 'stopped'
+                            ? tr('sshStatusPending')
+                            : tr('sshStatusClosed')}
+                      </span>
+                      <span className={sshProbe.status === 'ready' ? 'ok-text' : 'warn-text'}>
+                        {sshProbe.status === 'ready'
+                          ? tr('sshProbeReady', { banner: sshProbe.banner || 'SSH-2.0' })
+                          : sshProbe.status === 'guest_ssh_disabled'
+                            ? tr('sshProbeGuestOff')
+                            : sshProbe.status === 'stopped'
+                              ? tr('sshProbeStopped')
+                              : tr('sshProbePortClosed', { port: sshProbe.port })}
+                      </span>
+                    </span>
+                    {sshProbe.status === 'guest_ssh_disabled' && (
+                      <div className="cmd-line">
+                        <code title={MACOS_ENABLE_SSH_CMD}>{MACOS_ENABLE_SSH_CMD}</code>
+                        {onCopy && (
+                          <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(MACOS_ENABLE_SSH_CMD)} />
+                        )}
+                        {onTypeText && (
+                          <IconButton
+                            small
+                            label={tr('typeIntoVM')}
+                            icon={<Keyboard size={13} />}
+                            busy={typingBusy}
+                            disabled={typingBusy}
+                            onClick={() => onTypeText(MACOS_ENABLE_SSH_CMD)}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : tr('sshOffDesc')
+          }
           disabled={!form.network}
           reason={tr('sshNeedsNetwork')}
           control={
             <div className="hstack">
               {sshOn && (
-                <NumberField label={tr('sshPort')} value={form.ssh_port ?? 0} min={1} max={65535} onChange={(ssh_port) => set({ ssh_port })} />
+                <NumberField live label={tr('sshPort')} value={form.ssh_port ?? 0} min={1} max={65535} onChange={(ssh_port) => set({ ssh_port })} />
               )}
               <Switch
                 label={tr('sshForward')}
                 checked={sshOn}
-                onChange={(on) => set({ ssh_port: on ? (base.ssh_port || 2222) : 0 })}
+                onChange={(on) => set({ ssh_port: on ? (base.ssh_port || netStatus?.suggested_ssh_port || 2222) : 0 })}
               />
             </div>
           }
         />
+        {form.network && (
+          <SetValue title={tr('networkModeLabel')} value={tr('networkModeValue')} />
+        )}
+        {netStatus?.mac_address && (
+          <SetValue
+            title={tr('networkMacLabel')}
+            mono
+            value={
+              <span className="hstack">
+                <span>{macReveal ? netStatus.mac_address : maskIdentity(netStatus.mac_address, 5, 5)}</span>
+                {netStatus.opencore_rom && (
+                  <span className={`badge ${netStatus.mac_matches_rom ? 'badge-ok' : 'badge-warn'}`}>
+                    {tr(netStatus.mac_matches_rom ? 'networkMacSyncOk' : 'networkMacSyncMismatch')}
+                  </span>
+                )}
+                <IconButton
+                  small
+                  label={macReveal ? tr('smbiosHide') : tr('smbiosShow')}
+                  icon={macReveal ? <EyeOff size={13} /> : <Eye size={13} />}
+                  onClick={() => setMacReveal((v) => !v)}
+                />
+              </span>
+            }
+          />
+        )}
+      </SetGroup>
+      <SetGroup title={tr('portFwdTitle')} note={tr('portFwdNote')}>
+        <SetRow
+          title={tr('portFwdTitle')}
+          desc={tr('portFwdDesc')}
+          disabled={!detail.network && !form.network}
+          reason={tr('portFwdNeedsNetwork')}
+          control={
+            <Button
+              variant="secondary"
+              icon={<Plus size={14} aria-hidden="true" />}
+              disabled={portFwdBusy || (!detail.network && !form.network)}
+              onClick={openAddPortForward}
+            >
+              {tr('portFwdAddBtn')}
+            </Button>
+          }
+        />
+        {portFwdErr && <div className="notice notice-error" role="alert">{portFwdErr}</div>}
+        {netStatus && (netStatus.port_forwards ?? []).length === 0 && (
+          <SetValue title={tr('portFwdListTitle')} value={tr('portFwdEmpty')} />
+        )}
+        {(netStatus?.port_forwards ?? []).map((item) => {
+          const protoLabel = item.protocol.toUpperCase()
+          const endpoint = `${protoLabel} · ${item.bind_addr}:${item.host_port} → :${item.guest_port}`
+          const statusLabel = !item.enabled
+            ? tr('portFwdStatusDisabled')
+            : item.applied
+              ? tr('portFwdStatusActive')
+              : tr('portFwdStatusPending')
+          return (
+            <SetRow
+              key={item.id}
+              title={item.name}
+              desc={
+                <div className="stack-1">
+                  <span className="net-cmd-inline">
+                    <code className="inline-code">{endpoint}</code>
+                    <span className={`badge ${item.applied ? 'badge-ok' : item.conflict ? 'badge-warn' : ''}`}>
+                      {statusLabel}
+                    </span>
+                  </span>
+                  {item.bind_addr === '0.0.0.0' && item.enabled && (
+                    <div className="warn-text">{tr('portFwdLanWarn')}</div>
+                  )}
+                  {item.conflict?.message && (
+                    <div className="warn-text">{item.conflict.message}</div>
+                  )}
+                  {item.error && <div className="warn-text">{item.error}</div>}
+                </div>
+              }
+              disabled={portFwdBusy}
+              control={
+                <div className="hstack">
+                  <Switch
+                    label={item.name}
+                    checked={item.enabled}
+                    disabled={portFwdBusy || (!detail.network && !form.network)}
+                    onChange={(en) => void handleTogglePortForward(item, en)}
+                  />
+                  <IconButton
+                    small
+                    label={tr('portFwdRemove')}
+                    icon={<Trash2 size={13} />}
+                    disabled={portFwdBusy}
+                    onClick={() => void handleRemovePortForward(item.id)}
+                  />
+                </div>
+              }
+            />
+          )
+        })}
+      </SetGroup>
+      <SetGroup title={tr('proxyShareTitle')} note={tr('proxyShareNote')}>
+        <SetRow
+          title={tr('proxyShareEnable')}
+          desc={tr('proxyShareDesc')}
+          disabled={!detail.network}
+          reason={tr('portFwdNeedsNetwork')}
+          control={
+            <Switch
+              label={tr('proxyShareEnable')}
+              checked={!!netStatus?.proxy_share?.enabled}
+              disabled={proxyBusy || !detail.network}
+              onChange={(enabled) => void updateProxyShare({ enabled })}
+            />
+          }
+        />
+        {proxyErr && <div className="notice notice-error" role="alert">{proxyErr}</div>}
+        {netStatus?.proxy_share && (
+          <SetValue
+            title={tr('proxyShareHostStatus')}
+            mono={netStatus.proxy_share.host_proxy.detected}
+            value={
+              netStatus.proxy_share.host_proxy.detected
+                ? tr(
+                  netStatus.proxy_share.host_proxy.source === 'env'
+                    ? 'proxyShareHostDetectedEnv'
+                    : 'proxyShareHostDetectedWin',
+                  { url: netStatus.proxy_share.host_proxy.display_url || '' },
+                )
+                : tr('proxyShareHostNone')
+            }
+          />
+        )}
+        {netStatus?.proxy_share?.enabled && (
+          <>
+            <SetRow
+              title={tr('proxyShareMode')}
+              disabled={proxyBusy}
+              control={
+                <Segmented<ProxyShareMode>
+                  label={tr('proxyShareMode')}
+                  value={netStatus.proxy_share.mode}
+                  onChange={(mode) => {
+                    if (mode === 'follow_host') {
+                      void updateProxyShare({ mode: 'follow_host' })
+                    } else if (proxyCustomDraft.trim()) {
+                      void updateProxyShare({ mode: 'custom', custom_url: proxyCustomDraft.trim() })
+                    } else {
+                      setNetStatus((prev) => prev ? { ...prev, proxy_share: { ...prev.proxy_share, mode: 'custom' } } : prev)
+                    }
+                  }}
+                  options={[
+                    { value: 'follow_host', label: tr('proxyShareModeAuto') },
+                    { value: 'custom', label: tr('proxyShareModeCustom') },
+                  ]}
+                />
+              }
+              block={
+                netStatus.proxy_share.mode === 'custom' ? (
+                  <div className="hstack">
+                    <input
+                      className="input mono"
+                      aria-label={tr('proxyShareModeCustom')}
+                      placeholder={tr('proxyShareCustomPlaceholder')}
+                      spellCheck={false}
+                      autoComplete="off"
+                      disabled={proxyBusy}
+                      value={proxyCustomDraft}
+                      onChange={(e) => setProxyCustomDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && proxyCustomDraft.trim()) {
+                          e.preventDefault()
+                          void updateProxyShare({ mode: 'custom', custom_url: proxyCustomDraft.trim() })
+                        }
+                      }}
+                    />
+                    <Button
+                      variant="secondary"
+                      busy={proxyBusy}
+                      disabled={proxyBusy || !proxyCustomDraft.trim()}
+                      onClick={() => void updateProxyShare({ mode: 'custom', custom_url: proxyCustomDraft.trim() })}
+                    >
+                      {tr('proxyShareApplyCustom')}
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            />
+            {netStatus.proxy_share.relay_active && netStatus.proxy_share.guest_proxy_url && (
+              <>
+                <SetValue
+                  title={tr('proxyShareEndpoint')}
+                  mono
+                  value={
+                    <span className="hstack">
+                      <span>{netStatus.proxy_share.guest_proxy_url}</span>
+                      {onCopy && (
+                        <IconButton
+                          small
+                          label={tr('copy')}
+                          icon={<Copy size={13} />}
+                          onClick={() => onCopy(netStatus.proxy_share.guest_proxy_url || '')}
+                        />
+                      )}
+                    </span>
+                  }
+                />
+                {netStatus.proxy_share.shell_export_cmd && (
+                  <SetRow
+                    title={tr('proxyShareShellCmd')}
+                    block={
+                      <div className="cmd-line">
+                        <code>{netStatus.proxy_share.shell_export_cmd}</code>
+                        {onCopy && (
+                          <IconButton
+                            small
+                            label={tr('copy')}
+                            icon={<Copy size={14} />}
+                            onClick={() => onCopy(netStatus.proxy_share.shell_export_cmd || '')}
+                          />
+                        )}
+                      </div>
+                    }
+                  />
+                )}
+              </>
+            )}
+            <SetRow
+              title={tr('proxyShareAutoShell')}
+              desc={tr('proxyShareAutoShellDesc')}
+              disabled={proxyBusy || !!detail.guest_tools_disabled}
+              control={
+                <Switch
+                  label={tr('proxyShareAutoShell')}
+                  checked={!!netStatus.proxy_share.apply_to_shell}
+                  disabled={proxyBusy || !!detail.guest_tools_disabled}
+                  onChange={(apply_to_shell) => void updateProxyShare({ apply_to_shell })}
+                />
+              }
+            />
+            {netStatus.proxy_share.apply_to_shell &&
+              gtConnected &&
+              gtAgentVersion > 0 &&
+              gtAgentVersion < netStatus.proxy_share.required_agent_version && (
+                <div className="notice">{tr('proxyShareNeedsTools', { version: netStatus.proxy_share.required_agent_version })}</div>
+              )}
+          </>
+        )}
       </SetGroup>
     </>
   )
@@ -1286,7 +1797,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           {...rowProps('stop_timeout')}
           title={tr('stopTimeout')}
           desc={tr('stopTimeoutHint')}
-          control={<NumberField label={tr('stopTimeout')} value={form.stop_timeout ?? 90} min={0} max={3600} unit={tr('secondsUnit')} onChange={(stop_timeout) => set({ stop_timeout })} />}
+          control={<NumberField live label={tr('stopTimeout')} value={form.stop_timeout ?? 90} min={0} max={3600} unit={tr('secondsUnit')} onChange={(stop_timeout) => set({ stop_timeout })} />}
         />
         <SetRow
           {...rowProps('extra_args')}
@@ -1307,7 +1818,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         title={tr('settingsTitle', { name: detail.name })}
         subtitle={`${tr(running ? 'state_running' : 'state_stopped')} · ${tr('appliesNextStart')}`}
         closeLabel={tr('close')}
-        dismissable={!busy && !confirmRWFolder}
+        dismissable={!busy && !confirmRWFolder && !portFwdOpen && !smbiosOpen}
         onClose={onClose}
       >
       <div className="settings-split" onKeyDown={onKeyDown}>
@@ -1470,6 +1981,118 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
                 onClick={() => void handleApplySmbios()}
               >
                 {tr('smbiosApply')}
+              </Button>
+            </span>
+          </div>
+        </Modal>
+      )}
+      {portFwdOpen && (
+        <Modal
+          title={tr('portFwdDialogTitle')}
+          subtitle={tr('portFwdDialogSub')}
+          closeLabel={tr('close')}
+          dismissable={!portFwdBusy}
+          onClose={() => setPortFwdOpen(false)}
+        >
+          <div className="dialog-body">
+            <div className="field">
+              <span className="field-label">{tr('portFwdPresetsLabel')}</span>
+              <div className="presets">
+                {[
+                  { name: 'Web', proto: 'tcp' as const, port: 3000 },
+                  { name: 'Vite', proto: 'tcp' as const, port: 5173 },
+                  { name: 'API', proto: 'tcp' as const, port: 8080 },
+                  { name: 'VNC', proto: 'tcp' as const, port: 5900 },
+                ].map((p) => (
+                  <button
+                    key={p.name}
+                    type="button"
+                    className="preset"
+                    aria-pressed={pfName === p.name && pfHostPort === p.port && pfGuestPort === p.port}
+                    disabled={portFwdBusy}
+                    onClick={() => {
+                      setPfName(p.name)
+                      setPfProto(p.proto)
+                      setPfHostPort(p.port)
+                      setPfGuestPort(p.port)
+                    }}
+                  >
+                    {p.name} {p.port}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="field">
+              <span className="field-label">{tr('portFwdName')}</span>
+              <input
+                className="input"
+                maxLength={48}
+                spellCheck={false}
+                autoComplete="off"
+                disabled={portFwdBusy}
+                value={pfName}
+                onChange={(e) => setPfName(e.target.value)}
+              />
+            </label>
+            <div className="field">
+              <span className="field-label">{tr('portFwdProtocol')}</span>
+              <Segmented<PortForwardProtocol>
+                label={tr('portFwdProtocol')}
+                value={pfProto}
+                onChange={setPfProto}
+                options={[
+                  { value: 'tcp', label: 'TCP' },
+                  { value: 'udp', label: 'UDP' },
+                ]}
+              />
+            </div>
+            <div className="field-row-2">
+              <div className="field">
+                <span className="field-label">{tr('portFwdHostPort')}</span>
+                <NumberField live label={tr('portFwdHostPort')} value={pfHostPort} min={1} max={65535} onChange={setPfHostPort} />
+              </div>
+              <div className="field">
+                <span className="field-label">{tr('portFwdGuestPort')}</span>
+                <NumberField live label={tr('portFwdGuestPort')} value={pfGuestPort} min={1} max={65535} onChange={setPfGuestPort} />
+              </div>
+            </div>
+            <div className="field">
+              <span className="field-label">{tr('portFwdBindScope')}</span>
+              <Segmented<PortForwardBindAddr>
+                label={tr('portFwdBindScope')}
+                value={pfBind}
+                onChange={setPfBind}
+                options={[
+                  { value: '127.0.0.1', label: tr('portFwdBindLocal') },
+                  { value: '0.0.0.0', label: tr('portFwdBindAll') },
+                ]}
+              />
+            </div>
+            {pfBind === '0.0.0.0' && (
+              <div className="notice">
+                <span className="warn-text">{tr('portFwdLanWarn')}</span>
+              </div>
+            )}
+            {pfConflict?.message && (
+              <div className="notice notice-error" role="alert">{pfConflict.message}</div>
+            )}
+            {pfModalErr && (
+              <div className="notice notice-error" role="alert">{pfModalErr}</div>
+            )}
+          </div>
+          <div className="dialog-foot">
+            <span />
+            <span className="hstack">
+              <Button variant="ghost" disabled={portFwdBusy} onClick={() => setPortFwdOpen(false)}>
+                {tr('cancel')}
+              </Button>
+              <Button
+                variant="primary"
+                busy={portFwdBusy}
+                disabled={portFwdBusy || !!pfConflict || pfHostPort < 1 || pfHostPort > 65535 || pfGuestPort < 1 || pfGuestPort > 65535}
+                onClick={() => void handleAddPortForward()}
+              >
+                {tr('portFwdAddAction')}
               </Button>
             </span>
           </div>

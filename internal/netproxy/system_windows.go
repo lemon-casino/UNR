@@ -36,3 +36,22 @@ func systemProxy(req *http.Request) (*url.URL, error) {
 	}
 	return parseWindowsProxyServer(server, req.URL.Scheme)
 }
+
+func readSystemProxyRaw() (enabled bool, server, override string) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, internetSettingsPath, registry.QUERY_VALUE)
+	if err != nil {
+		return false, "", ""
+	}
+	defer k.Close()
+
+	en, _, err := k.GetIntegerValue("ProxyEnable")
+	if err != nil || en == 0 {
+		return false, "", ""
+	}
+	srv, _, err := k.GetStringValue("ProxyServer")
+	if err != nil || srv == "" {
+		return false, "", ""
+	}
+	ovr, _, _ := k.GetStringValue("ProxyOverride")
+	return true, srv, ovr
+}

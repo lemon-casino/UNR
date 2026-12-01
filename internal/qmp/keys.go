@@ -206,6 +206,91 @@ func SendPasteShortcut(ctx context.Context, vmDir string) error {
 	return PressCombo(ctx, q, 25*time.Millisecond, "v", "meta_l")
 }
 
+// PressComboWithRelease releases any source modifiers already held in QEMU's
+// virtual keyboard (e.g. ctrl from a translated Windows Ctrl+C), then presses
+// targetMods + targetKey and releases them in reverse order. Any error or
+// cancellation releases every target key still held down.
+func PressComboWithRelease(ctx context.Context, q Executor, hold time.Duration, releaseMods, targetMods []string, targetKey string) error {
+	if targetKey == "" && len(targetMods) == 0 {
+		return fmt.Errorf("shortcut combo is empty")
+	}
+	settle := hold
+	if settle > 10*time.Millisecond {
+		settle = 10 * time.Millisecond
+	}
+	if len(releaseMods) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := sendKeys(q, false, releaseMods...); err != nil {
+			return err
+		}
+		sleep(ctx, settle)
+	}
+
+	var downMods []string
+	keyDown := false
+	defer func() {
+		if keyDown {
+			_ = sendKeys(q, false, targetKey)
+		}
+		for i := len(downMods) - 1; i >= 0; i-- {
+			_ = sendKeys(q, false, downMods[i])
+		}
+	}()
+
+	for _, m := range targetMods {
+		if m == "" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := sendKeys(q, true, m); err != nil {
+			return err
+		}
+		downMods = append(downMods, m)
+		sleep(ctx, settle)
+	}
+
+	if targetKey != "" {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := sendKeys(q, true, targetKey); err != nil {
+			return err
+		}
+		keyDown = true
+		sleep(ctx, hold)
+		if err := sendKeys(q, false, targetKey); err != nil {
+			return err
+		}
+		keyDown = false
+		sleep(ctx, settle)
+	} else {
+		sleep(ctx, hold)
+	}
+
+	for i := len(downMods) - 1; i >= 0; i-- {
+		m := downMods[i]
+		downMods = downMods[:i]
+		if err := sendKeys(q, false, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SendShortcutCombo dials the VM's QMP socket and executes PressComboWithRelease.
+func SendShortcutCombo(ctx context.Context, vmDir string, releaseMods, targetMods []string, targetKey string) error {
+	q, err := Dial(ctx, "unix", SocketPath(vmDir))
+	if err != nil {
+		return err
+	}
+	defer q.Close()
+	return PressComboWithRelease(ctx, q, 16*time.Millisecond, releaseMods, targetMods, targetKey)
+}
+
 // TypeIntoVM types text into a running VM through its QMP socket and returns
 // how many keys it pressed.
 func TypeIntoVM(ctx context.Context, vmDir, text string, progress func(done, total int)) (int, error) {

@@ -1,6 +1,7 @@
 package reims
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -212,5 +213,24 @@ func TestFixedDriverStoreICDShowAndSetArgs(t *testing.T) {
 				t.Fatalf("BuildSetArgs() = %q, %v, want %q, nil", args, err, want)
 			}
 		})
+	}
+}
+
+func TestReadVMMACFromConfigAndHostfwdBindError(t *testing.T) {
+	dir := t.TempDir()
+	toml := "[vm]\nname = \"m0\"\n\n[network]\nenabled = true\nmac = \"52:54:00:ab:cd:ef\"\nssh_port = 2222\n"
+	if err := os.WriteFile(filepath.Join(dir, "vm.toml"), []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadVMMACFromConfig(dir); got != "52:54:00:AB:CD:EF" {
+		t.Fatalf("ReadVMMACFromConfig = %q, want 52:54:00:AB:CD:EF", got)
+	}
+	rule, ok := IsHostfwdBindError("qemu-system-x86_64: -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22: Could not set up host forwarding rule 'tcp:127.0.0.1:2222-:22'\n")
+	if !ok || rule != "tcp:127.0.0.1:2222-:22" {
+		t.Fatalf("IsHostfwdBindError = (%q, %v)", rule, ok)
+	}
+	d := ParseShow("m0", "m0\n  network       off: disabled\n")
+	if d.Network {
+		t.Fatalf("expected Network=false for 'off: disabled'")
 	}
 }

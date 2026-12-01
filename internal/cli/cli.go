@@ -415,6 +415,8 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		diskSize := fs.String("disk-size", "128G", "New disk size (e.g. 128G)")
 		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
 		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
+		network := fs.Bool("network", true, "Enable virtual NAT network")
+		sshPort := fs.Int("ssh-port", 0, "Forward localhost TCP port to guest SSH (0 for off)")
 		logs := fs.Bool("logs", true, "Keep graphics and serial logs")
 		guestLang := fs.String("guest-lang", opencore.DefaultGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 		start := fs.Bool("start", false, "Start VM immediately after creation")
@@ -424,6 +426,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if fs.NArg() < 1 {
 			return fmt.Errorf("usage: reims-go vm create [flags] <name>")
 		}
+		var networkSet bool
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "network" {
+				networkSet = true
+			}
+		})
 		name := fs.Arg(0)
 		// Route non-reims guest drivers through the plugin Driver Router (§5.3, §10).
 		if strings.TrimSpace(*driverID) != "" && *driverID != driver.BuiltinReimsMacOSDriverID {
@@ -467,9 +475,17 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			DiskSize:  *diskSize,
 			GPU:       *gpu,
 			Capture:   capture,
+			SSHPort:   *sshPort,
 			Logs:      logs,
 			GuestLang: strings.TrimSpace(*guestLang),
 			Start:     false,
+		}
+		if networkSet {
+			netVal := *network
+			opts.Network = &netVal
+		}
+		if issues := reims.ValidateCreateLocalized(opts, host.Inspect(cfg.DataRoot), loc); len(issues) > 0 {
+			return fmt.Errorf("%s", issues[0].Message)
 		}
 		existingVMs, _ := client.List(ctx)
 		if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr == nil && removed != "" {
@@ -516,6 +532,8 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		gpu := fs.String("gpu", "", "GPU selector or Vulkan ICD JSON")
 		res := fs.String("resolution", "", "Window resolution WIDTHxHEIGHT")
 		audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
+		networkFlag := fs.String("network", "", "Enable or disable NAT network (true/false)")
+		sshPortFlag := fs.Int("ssh-port", -1, "Forward localhost TCP port to guest SSH (0 to disable)")
 		guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -532,6 +550,22 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			AudioBackend: strings.TrimSpace(*audioBackend),
 			GuestLang:    strings.TrimSpace(*guestLang),
 		}
+		if rawNet := strings.TrimSpace(strings.ToLower(*networkFlag)); rawNet != "" {
+			switch rawNet {
+			case "true", "on", "1":
+				v := true
+				setOpts.Network = &v
+			case "false", "off", "0":
+				v := false
+				setOpts.Network = &v
+			default:
+				return fmt.Errorf("invalid --network value %q (use true or false)", *networkFlag)
+			}
+		}
+		if *sshPortFlag >= 0 {
+			p := *sshPortFlag
+			setOpts.SSHPort = &p
+		}
 		d, release, err := vmstart.LockVM(ctx, client, setOpts.Name)
 		if err != nil {
 			return err
@@ -539,6 +573,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		defer release()
 		if d.State == "stopped" && reims.HasSuspendState(d.Directory) {
 			return i18n.NewCodedError(loc, "E_SET_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": setOpts.Name}, nil)
+		}
+		if issues := reims.ValidateSetLocalized(setOpts, d, host.Inspect(cfg.DataRoot), loc); len(issues) > 0 {
+			return fmt.Errorf("%s", issues[0].Message)
 		}
 		if reims.HasCtlSetChanges(setOpts) {
 			if err := client.Set(ctx, setOpts, os.Stdout, os.Stderr); err != nil {

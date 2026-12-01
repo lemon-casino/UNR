@@ -20,9 +20,10 @@ const (
 var guestFileSync string
 
 // BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, Guest Tools 8 POSIX agent script
+// containing the per-VM Bearer token config, Guest Tools 9 POSIX agent script
 // (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
-// sync, and caffeinate prevent-sleep daemon), plus install/uninstall/pmset scripts.
+// sync, caffeinate prevent-sleep daemon, and optional host proxy shell sync),
+// plus install/uninstall/pmset scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
@@ -69,16 +70,17 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the Guest Tools 8 stock-macOS POSIX shell daemon
+// GuestAgentScript returns the Guest Tools 9 stock-macOS POSIX shell daemon
 // (no Xcode or Python required):
 //   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
 //   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
 //   - Host-controlled read-only Windows fixed-drive mounts with automatic unmount
 //   - Host-controlled custom shared folder mounts
+//   - Host-controlled optional shell proxy env sync (one-click enable/clear)
 //   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools 8: clipboard, WebDAV shares, read-only Windows drives, prevent-sleep.
+# Reims Guest Tools 9: clipboard, WebDAV shares, read-only Windows drives, proxy sync, prevent-sleep.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -191,8 +193,9 @@ ensure_webdav_mount() {
 sleep_active="false"
 drive_mount_failures=""
 previous_desired_drives=""
+previous_proxy_url="__unset__"
 
-` + folderMountHelpers + `
+` + folderMountHelpers + proxyShellHelpers + `
 
 mount_authenticated_webdav() (
     token_length=${#REIMS_TOKEN}
@@ -388,6 +391,7 @@ apply_host_config() {
     sync_drive_mounts "$cfg_json"
     folders_count=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"shared_folders_count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
     sync_folder_mounts "${folders_count:-0}"
+    sync_proxy_config "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"clipboard_enabled"[[:space:]]*:[[:space:]]*false'; then
         clip_enabled="0"
     else
@@ -419,7 +423,7 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":8}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":9}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -745,12 +749,12 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools 8 installed and connected!"
+    echo "Reims Guest Tools 9 installed and connected!"
     echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
     echo "Prevent-sleep: controlled live from Reims-Go host UI"
 else
-    echo "Reims Guest Tools 8 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools 9 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
 `)
 }
@@ -768,13 +772,14 @@ FOLDER_MOUNT_ROOT="$HOME/ReimsSharedFolders"
 FOLDER_MODE_DIR="$APP_DIR/folder_modes"
 FOLDER_DESKTOP_LINK="$HOME/Desktop/ReimsSharedFolders"
 [ ! -f "$CONF" ] || . "$CONF"
-` + guestURLencode + folderMountHelpers + shareUnmountScript + `
+` + guestURLencode + folderMountHelpers + proxyShellHelpers + shareUnmountScript + `
 uid=$(id -u)
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
 if ! unmount_reims_shares; then
     echo "Reims Guest Tools shares are busy. Close files using the shares and retry uninstalling." >&2
     exit 1
 fi
+remove_proxy_shell_blocks
 if owns_folder_link; then
     rm -f "$FOLDER_DESKTOP_LINK"
 fi
@@ -942,6 +947,81 @@ has_folder_mounts() {
 
 owns_folder_link() {
     [ -L "$FOLDER_DESKTOP_LINK" ] && [ "$(readlink "$FOLDER_DESKTOP_LINK")" = "$FOLDER_MOUNT_ROOT" ]
+}
+`
+
+const proxyShellHelpers = `
+PROXY_START_MARK="# >>> reims-go proxy >>>"
+PROXY_END_MARK="# <<< reims-go proxy <<<"
+
+strip_proxy_block_from_file() {
+    rc_file="$1"
+    [ -f "$rc_file" ] && [ ! -L "$rc_file" ] || return 0
+    grep -F "$PROXY_START_MARK" "$rc_file" >/dev/null 2>&1 || return 0
+    tmp_rc=$(mktemp "$rc_file.reims.XXXXXX" 2>/dev/null) || return 0
+    awk -v s="$PROXY_START_MARK" -v e="$PROXY_END_MARK" '
+        $0 == s { skip = 1; next }
+        $0 == e { skip = 0; next }
+        !skip { print }
+    ' "$rc_file" >"$tmp_rc" 2>/dev/null && mv "$tmp_rc" "$rc_file" 2>/dev/null || rm -f "$tmp_rc" 2>/dev/null || true
+}
+
+ensure_proxy_block_in_file() {
+    rc_file="$1"
+    [ ! -L "$rc_file" ] || return 0
+    strip_proxy_block_from_file "$rc_file"
+    {
+        printf '\n%s\n' "$PROXY_START_MARK"
+        printf '[ -f "$HOME/Library/Application Support/ReimsGuestTools/proxy.sh" ] && . "$HOME/Library/Application Support/ReimsGuestTools/proxy.sh"\n'
+        printf '%s\n' "$PROXY_END_MARK"
+    } >>"$rc_file" 2>/dev/null || true
+}
+
+remove_proxy_shell_blocks() {
+    rm -f "$APP_DIR/proxy.sh" 2>/dev/null || true
+    strip_proxy_block_from_file "$HOME/.zprofile"
+    strip_proxy_block_from_file "$HOME/.zshrc"
+    strip_proxy_block_from_file "$HOME/.bash_profile"
+}
+
+sync_proxy_config() {
+    cfg_json="$1"
+    proxy_url=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"proxy_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    case "$proxy_url" in
+        "") ;;
+        http://10.0.2.2:[0-9]*)
+            proxy_port=${proxy_url#http://10.0.2.2:}
+            case "$proxy_port" in
+                ""|*[!0-9]*) proxy_url="" ;;
+            esac
+            ;;
+        *) proxy_url="" ;;
+    esac
+    if [ "$proxy_url" = "$previous_proxy_url" ]; then
+        return 0
+    fi
+    previous_proxy_url="$proxy_url"
+    if [ -z "$proxy_url" ]; then
+        remove_proxy_shell_blocks
+        return 0
+    fi
+    mkdir -p "$APP_DIR" 2>/dev/null || return 0
+    cat >"$APP_DIR/proxy.sh" <<EOF
+export http_proxy="$proxy_url"
+export https_proxy="$proxy_url"
+export HTTP_PROXY="$proxy_url"
+export HTTPS_PROXY="$proxy_url"
+export no_proxy="localhost,127.0.0.1,10.0.2.2,.local"
+export NO_PROXY="localhost,127.0.0.1,10.0.2.2,.local"
+EOF
+    chmod 600 "$APP_DIR/proxy.sh" 2>/dev/null || true
+    ensure_proxy_block_in_file "$HOME/.zshrc"
+    if [ -f "$HOME/.zprofile" ]; then
+        ensure_proxy_block_in_file "$HOME/.zprofile"
+    fi
+    if [ -f "$HOME/.bash_profile" ]; then
+        ensure_proxy_block_in_file "$HOME/.bash_profile"
+    fi
 }
 `
 

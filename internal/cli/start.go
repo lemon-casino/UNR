@@ -47,6 +47,9 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	if err := prep.CheckMemory(d.Memory, rep); err != nil {
 		return err
 	}
+	if err := prep.CheckNetworkPorts(d); err != nil {
+		return err
+	}
 	if viaWindow && windowHandoffWorks {
 		return startInWindow(ctx, cfg, name)
 	}
@@ -70,6 +73,11 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 		fmt.Fprintln(os.Stderr, msg)
 	}); err != nil {
 		return err
+	}
+	if d.Network && d.Directory != "" {
+		vmstart.ApplySavedPortForwards(ctx, d.Directory, d.SSHPort, func(line string) {
+			fmt.Fprintln(os.Stderr, line)
+		})
 	}
 	vms, err := prep.Client.List(ctx)
 	if err != nil {

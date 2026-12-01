@@ -32,6 +32,9 @@ type Config struct {
 	// (2666 MHz DDR4) with the host's physical memory speed and generation so
 	// macOS About This Mac reports the host's real RAM frequency. Defaults to false.
 	SyncHostMemorySMBIOS bool `json:"sync_host_memory_smbios,omitempty"`
+	// ShortcutRemap translates Windows keyboard shortcuts into macOS shortcuts
+	// while a running VM window is focused.
+	ShortcutRemap *ShortcutRemapConfig `json:"shortcut_remap,omitempty"`
 }
 
 // ShouldMinimizeToTray returns true when closing the main window should hide to tray.

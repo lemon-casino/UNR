@@ -246,6 +246,72 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class PortForwardItem {
+	    id: string;
+	    name: string;
+	    protocol: string;
+	    bind_addr: string;
+	    host_port: number;
+	    guest_port: number;
+	    enabled: boolean;
+	    applied: boolean;
+	    conflict?: vmstart.PortConflict;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PortForwardItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.protocol = source["protocol"];
+	        this.bind_addr = source["bind_addr"];
+	        this.host_port = source["host_port"];
+	        this.guest_port = source["guest_port"];
+	        this.enabled = source["enabled"];
+	        this.applied = source["applied"];
+	        this.conflict = this.convertValues(source["conflict"], vmstart.PortConflict);
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SSHProbeResult {
+	    status: string;
+	    port: number;
+	    banner?: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SSHProbeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.port = source["port"];
+	        this.banner = source["banner"];
+	        this.error = source["error"];
+	    }
+	}
 	export class SharedFolderInfo {
 	    id: string;
 	    name: string;
@@ -452,6 +518,109 @@ export namespace app {
 	        this.disable_eco_qos = source["disable_eco_qos"];
 	    }
 	}
+	export class VMProxyShareStatus {
+	    enabled: boolean;
+	    mode: string;
+	    custom_url?: string;
+	    apply_to_shell: boolean;
+	    relay_active: boolean;
+	    relay_port?: number;
+	    guest_proxy_url?: string;
+	    shell_export_cmd?: string;
+	    host_proxy: netproxy.HostProxyStatus;
+	    required_agent_version: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMProxyShareStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.mode = source["mode"];
+	        this.custom_url = source["custom_url"];
+	        this.apply_to_shell = source["apply_to_shell"];
+	        this.relay_active = source["relay_active"];
+	        this.relay_port = source["relay_port"];
+	        this.guest_proxy_url = source["guest_proxy_url"];
+	        this.shell_export_cmd = source["shell_export_cmd"];
+	        this.host_proxy = this.convertValues(source["host_proxy"], netproxy.HostProxyStatus);
+	        this.required_agent_version = source["required_agent_version"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VMNetworkStatus {
+	    vm_name: string;
+	    running: boolean;
+	    network_enabled: boolean;
+	    ssh_port: number;
+	    ssh_user?: string;
+	    suggested_ssh_port: number;
+	    ssh_conflict?: vmstart.PortConflict;
+	    mac_address?: string;
+	    opencore_rom?: string;
+	    mac_matches_rom: boolean;
+	    guest_tools_active: boolean;
+	    port_forwards: PortForwardItem[];
+	    proxy_share: VMProxyShareStatus;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMNetworkStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.vm_name = source["vm_name"];
+	        this.running = source["running"];
+	        this.network_enabled = source["network_enabled"];
+	        this.ssh_port = source["ssh_port"];
+	        this.ssh_user = source["ssh_user"];
+	        this.suggested_ssh_port = source["suggested_ssh_port"];
+	        this.ssh_conflict = this.convertValues(source["ssh_conflict"], vmstart.PortConflict);
+	        this.mac_address = source["mac_address"];
+	        this.opencore_rom = source["opencore_rom"];
+	        this.mac_matches_rom = source["mac_matches_rom"];
+	        this.guest_tools_active = source["guest_tools_active"];
+	        this.port_forwards = this.convertValues(source["port_forwards"], PortForwardItem);
+	        this.proxy_share = this.convertValues(source["proxy_share"], VMProxyShareStatus);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class VMStats {
 	    name: string;
 	    running: boolean;
@@ -520,6 +689,64 @@ export namespace app {
 
 export namespace config {
 	
+	export class ShortcutBinding {
+	    id: string;
+	    label?: string;
+	    enabled: boolean;
+	    builtin?: boolean;
+	    win_mods: string[];
+	    win_key: string;
+	    mac_mods: string[];
+	    mac_key: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShortcutBinding(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.enabled = source["enabled"];
+	        this.builtin = source["builtin"];
+	        this.win_mods = source["win_mods"];
+	        this.win_key = source["win_key"];
+	        this.mac_mods = source["mac_mods"];
+	        this.mac_key = source["mac_key"];
+	    }
+	}
+	export class ShortcutRemapConfig {
+	    enabled: boolean;
+	    bindings?: ShortcutBinding[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ShortcutRemapConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.bindings = this.convertValues(source["bindings"], ShortcutBinding);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Config {
 	    data_root: string;
 	    locale: string;
@@ -530,6 +757,7 @@ export namespace config {
 	    app_update_channel?: string;
 	    minimize_to_tray?: boolean;
 	    sync_host_memory_smbios?: boolean;
+	    shortcut_remap?: ShortcutRemapConfig;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -546,8 +774,28 @@ export namespace config {
 	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];
+	        this.shortcut_remap = this.convertValues(source["shortcut_remap"], ShortcutRemapConfig);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
+	
 
 }
 
@@ -965,6 +1213,37 @@ export namespace installer {
 	        this.build = source["build"];
 	        this.posted = source["posted"];
 	        this.size = source["size"];
+	    }
+	}
+
+}
+
+export namespace netproxy {
+	
+	export class HostProxyStatus {
+	    detected: boolean;
+	    source: string;
+	    display_url?: string;
+	    http_proxy?: string;
+	    https_proxy?: string;
+	    socks_proxy?: string;
+	    bypass?: string;
+	    is_loopback?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostProxyStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.detected = source["detected"];
+	        this.source = source["source"];
+	        this.display_url = source["display_url"];
+	        this.http_proxy = source["http_proxy"];
+	        this.https_proxy = source["https_proxy"];
+	        this.socks_proxy = source["socks_proxy"];
+	        this.bypass = source["bypass"];
+	        this.is_loopback = source["is_loopback"];
 	    }
 	}
 
@@ -2843,6 +3122,71 @@ export namespace version {
 	        this.asset_size = source["asset_size"];
 	        this.sums_url = source["sums_url"];
 	        this.published_at = source["published_at"];
+	    }
+	}
+
+}
+
+export namespace vmstart {
+	
+	export class PortConflict {
+	    code: string;
+	    detail?: string;
+	    port: number;
+	    message?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PortConflict(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.detail = source["detail"];
+	        this.port = source["port"];
+	        this.message = source["message"];
+	    }
+	}
+	export class PortForwardRule {
+	    id: string;
+	    name: string;
+	    protocol: string;
+	    bind_addr: string;
+	    host_port: number;
+	    guest_port: number;
+	    enabled: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PortForwardRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.protocol = source["protocol"];
+	        this.bind_addr = source["bind_addr"];
+	        this.host_port = source["host_port"];
+	        this.guest_port = source["guest_port"];
+	        this.enabled = source["enabled"];
+	    }
+	}
+	export class ProxyShareConfig {
+	    enabled: boolean;
+	    mode: string;
+	    custom_url?: string;
+	    apply_to_shell: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxyShareConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.mode = source["mode"];
+	        this.custom_url = source["custom_url"];
+	        this.apply_to_shell = source["apply_to_shell"];
 	    }
 	}
 

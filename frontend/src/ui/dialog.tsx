@@ -53,6 +53,12 @@ export const Modal: React.FC<Props> = ({ title, subtitle, closeLabel, dismissabl
       <RDialog.Content
         className={className ? `dialog ${className}` : 'dialog'}
         onInteractOutside={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          const active = document.activeElement as HTMLElement | null
+          if (active?.dataset.shortcutCapturing === 'true') {
+            e.preventDefault()
+          }
+        }}
         // Focus the first enabled form field, or the dialog container itself when there is
         // none, so the top-right ✕ close button's tooltip never pops on open.
         onOpenAutoFocus={(e) => {

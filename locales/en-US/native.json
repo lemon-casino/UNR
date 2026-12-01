@@ -1033,5 +1033,64 @@
   "font.script.zh_hant": "Traditional Chinese (繁體中文)",
   "font.script.zh_hans": "Simplified Chinese (简体中文)",
   "font.script.ja": "Japanese (日本語)",
-  "font.script.ko": "Korean (한국어)"
+  "font.script.ko": "Korean (한국어)",
+  "err.network_ssh_port_in_use": {
+    "message": "SSH port {port} configured for “{name}” is already in use on this PC; choose another port in Settings › Storage & Network",
+    "$params": [
+      "name",
+      "port"
+    ]
+  },
+  "err.network_hostfwd_bind": {
+    "message": "QEMU could not bind the host port-forwarding rule ({rule}); the port may already be in use by another app or VM",
+    "$params": [
+      "rule"
+    ]
+  },
+  "err.network_hostfwd_live_failed": {
+    "message": "Could not activate host port {port} forwarding on the running VM",
+    "$params": [
+      "port"
+    ]
+  },
+  "validate.port_conflict_same_ssh": {
+    "message": "Host port {port} conflicts with this VM's SSH forwarding port",
+    "$params": [
+      "port"
+    ]
+  },
+  "validate.port_conflict_same_rule": {
+    "message": "Host port {port} conflicts with rule “{detail}” on this VM",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_other_vm_ssh": {
+    "message": "Host port {port} is already used by SSH forwarding on “{detail}”",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_other_vm_rule": {
+    "message": "Host port {port} is already used by a port forward on “{detail}”",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_reserved": {
+    "message": "Host port {port} is reserved for Reims-Go's internal {detail} service",
+    "$params": [
+      "port",
+      "detail"
+    ]
+  },
+  "validate.port_conflict_host_in_use": {
+    "message": "Host port {port} is currently in use by another process on this PC",
+    "$params": [
+      "port"
+    ]
+  }
 }
