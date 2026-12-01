@@ -818,6 +818,7 @@ export namespace host {
 	    whpx_caps: WHPXCapabilities;
 	    needs_cold_reboot_workaround: boolean;
 	    gpus: GPUInfo[];
+	    vulkan_probe_error?: string;
 	    recommended_gpu?: GPUInfo;
 	    displays?: DisplayInfo[];
 	    primary_display?: DisplayInfo;
@@ -863,6 +864,7 @@ export namespace host {
 	        this.whpx_caps = this.convertValues(source["whpx_caps"], WHPXCapabilities);
 	        this.needs_cold_reboot_workaround = source["needs_cold_reboot_workaround"];
 	        this.gpus = this.convertValues(source["gpus"], GPUInfo);
+	        this.vulkan_probe_error = source["vulkan_probe_error"];
 	        this.recommended_gpu = this.convertValues(source["recommended_gpu"], GPUInfo);
 	        this.displays = this.convertValues(source["displays"], DisplayInfo);
 	        this.primary_display = this.convertValues(source["primary_display"], DisplayInfo);

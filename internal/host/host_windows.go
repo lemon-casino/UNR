@@ -64,11 +64,12 @@ type memoryStatusEx struct {
 }
 
 type staticHostSnapshot struct {
-	needsColdReboot bool
-	gpus            []GPUInfo
-	recGPU          *GPUInfo
-	topo            hybridTopology
-	topoOK          bool
+	needsColdReboot  bool
+	gpus             []GPUInfo
+	vulkanProbeError string
+	recGPU           *GPUInfo
+	topo             hybridTopology
+	topoOK           bool
 }
 
 var (
@@ -82,7 +83,7 @@ var (
 
 func getStaticHostSnapshot() staticHostSnapshot {
 	staticHostOnce.Do(func() {
-		gpus := probeVulkanGPUs()
+		gpus, err := probeVulkanGPUs()
 		topo, ok := probeHybridTopology()
 		staticHostData = staticHostSnapshot{
 			needsColdReboot: probeNeedsColdRebootWorkaround(),
@@ -90,6 +91,9 @@ func getStaticHostSnapshot() staticHostSnapshot {
 			recGPU:          PickRecommendedGPU(gpus),
 			topo:            topo,
 			topoOK:          ok,
+		}
+		if err != nil {
+			staticHostData.vulkanProbeError = err.Error()
 		}
 	})
 	return staticHostData
@@ -122,6 +126,7 @@ func Inspect(dataRoot string) Report {
 		WHPX:                      probeWHPX(),
 		NeedsColdRebootWorkaround: st.needsColdReboot,
 		GPUs:                      gpusCopy,
+		VulkanProbeError:          st.vulkanProbeError,
 		RecommendedGPU:            recGPUCopy,
 	}
 	if rep.WHPX == WHPXReady {
@@ -545,10 +550,11 @@ func isUSBBusVolume(vol string) bool {
 
 // ProbeVulkanGPUs returns the current Vulkan adapters without using Inspect's cache.
 func ProbeVulkanGPUs() []GPUInfo {
-	return probeVulkanGPUs()
+	gpus, _ := probeVulkanGPUs()
+	return gpus
 }
 
-func probeVulkanGPUs() []GPUInfo {
+func probeVulkanGPUs() ([]GPUInfo, error) {
 	const baseKey = `SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}`
 	var regGPUs []GPUInfo
 	for i := 0; i < 32; i++ {
@@ -578,8 +584,16 @@ func probeVulkanGPUs() []GPUInfo {
 			DriverVersion: drvVer,
 		})
 	}
-	vkProbes := probeVulkanDevices()
-	return MergeRegistryAndVulkanGPUs(regGPUs, vkProbes)
+	recovered := recoveredManifests()
+	vkProbes, err := probeVulkanDevices()
+	gpus := MergeRegistryAndVulkanGPUs(regGPUs, vkProbes)
+	for i, gpu := range gpus {
+		if gpu.VulkanICD != "" || gpu.VulkanVersion == "" {
+			continue
+		}
+		gpus[i].VulkanICD = recovered[gpu.VendorID+":"+gpu.DeviceID]
+	}
+	return gpus, err
 }
 
 func regReadString(root uintptr, subKey, valueName string) (string, bool) {

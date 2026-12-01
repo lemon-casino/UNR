@@ -1,4 +1,5 @@
 {
+  "doctor.gpu.probe_failed": "Vulkan probe failed ({detail}). Run vulkaninfo --summary to check the driver.",
   "doctor.title": "Reims-Go Host Environment Check",
   "doctor.os": "Operating System",
   "doctor.cpu": "CPU & Core Topology",

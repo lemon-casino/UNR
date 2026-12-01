@@ -203,7 +203,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
   const whpxOK = host.whpx === 'ready'
   const gpu = host.recommended_gpu ?? (host.gpus ?? []).find((g) => g.kind !== 'virtual')
   const gpuHint = gpuCompatHint(locale, gpu)
-  const gpuOK = !!gpu && gpu.compat !== 'warn' && gpu.compat !== 'unsupported'
+  const gpuOK = !host.vulkan_probe_error && !!gpu && gpu.compat !== 'warn' && gpu.compat !== 'unsupported'
   const recMem = recommendedMemoryGB(host)
   return (
     <>
@@ -236,7 +236,10 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
           <div className="row">
             <div className="row-main">
               <div className="row-title">{tr('setupGPU')}</div>
-              <div className="row-sub">{gpu ? shortGPUName(gpu.name) : tr('setupNoGPU')}</div>
+              {gpu && <div className="row-sub">{shortGPUName(gpu.name)}</div>}
+              {host.vulkan_probe_error ? (
+                <div className="row-sub warn-text">{tr('vulkanProbeFailed', { detail: host.vulkan_probe_error })}</div>
+              ) : !gpu && <div className="row-sub">{tr('setupNoGPU')}</div>}
               {gpuHint && <div className="row-sub warn-text">{gpuHint}</div>}
             </div>
             <div className="row-right">

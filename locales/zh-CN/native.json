@@ -1,4 +1,5 @@
 {
+  "doctor.gpu.probe_failed": "Vulkan 探测失败（{detail}）。请运行 vulkaninfo --summary 检查驱动。",
   "doctor.title": "Reims-Go 宿主机环境体检",
   "doctor.os": "操作系统",
   "doctor.cpu": "处理器与核心拓扑",

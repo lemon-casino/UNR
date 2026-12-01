@@ -91,6 +91,7 @@ type Report struct {
 	WHPXCaps                  WHPXCapabilities `json:"whpx_caps"`
 	NeedsColdRebootWorkaround bool             `json:"needs_cold_reboot_workaround"`
 	GPUs                      []GPUInfo        `json:"gpus"`
+	VulkanProbeError          string           `json:"vulkan_probe_error,omitempty"`
 	RecommendedGPU            *GPUInfo         `json:"recommended_gpu,omitempty"`
 	Displays                  []DisplayInfo    `json:"displays,omitempty"`
 	PrimaryDisplay            *DisplayInfo     `json:"primary_display,omitempty"`
