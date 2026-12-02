@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/qmp"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
@@ -61,5 +62,27 @@ func TestStripLegacyManagedExtraArgsStripsIncomingDefer(t *testing.T) {
 	got := stripLegacyManagedExtraArgs("-machine kernel-irqchip=on -incoming defer")
 	if got != "-machine kernel-irqchip=on" {
 		t.Fatalf("stripLegacyManagedExtraArgs = %q", got)
+	}
+}
+
+func TestSuspendProgressPercentTracksRemainingAcrossSparseRAM(t *testing.T) {
+	cases := []struct {
+		name string
+		prog qmp.MigrateProgress
+		pct  int
+		ok   bool
+	}{
+		{"setup", qmp.MigrateProgress{Status: "setup"}, 0, false},
+		{"active sparse", qmp.MigrateProgress{Status: "active", Transferred: 400, Remaining: 1000, Total: 2000}, 50, true},
+		{"device stage caps below 100", qmp.MigrateProgress{Status: "device", Transferred: 1080, Remaining: 0, Total: 2000}, 99, true},
+		{"completed always 100", qmp.MigrateProgress{Status: "completed", Transferred: 1080, Remaining: 0, Total: 2000}, 100, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pct, ok := suspendProgressPercent(tc.prog)
+			if pct != tc.pct || ok != tc.ok {
+				t.Fatalf("suspendProgressPercent(%+v) = (%d, %t), want (%d, %t)", tc.prog, pct, ok, tc.pct, tc.ok)
+			}
+		})
 	}
 }

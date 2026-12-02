@@ -16,7 +16,7 @@ import (
 const SharedFolderAgentVersion = 8
 const ProxyShareAgentVersion = 9
 const DragDropAgentVersion = 10
-const CurrentAgentVersion = DragDropAgentVersion
+const CurrentAgentVersion = 11
 
 type SharedFolderConfig struct {
 	ID         string `json:"id"`

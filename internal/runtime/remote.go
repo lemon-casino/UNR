@@ -313,13 +313,11 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 		}
 		commit := strings.TrimPrefix(tag, runtimeTagPrefix)
 		tagURL := fmt.Sprintf("%s/%s/releases/tag/%s", web, s.Repo, tag)
-		channel := ChannelStable
+		channel := ChannelAlpha
 		if tagHTML, err := s.fetchText(ctx, tagURL, "text/html"); err == nil {
-			if isAlphaRelease(rePrereleaseBadge.MatchString(tagHTML), e.Title) {
-				channel = ChannelAlpha
+			if !isAlphaRelease(rePrereleaseBadge.MatchString(tagHTML), e.Title) {
+				channel = ChannelStable
 			}
-		} else if isAlphaRelease(false, e.Title) {
-			channel = ChannelAlpha
 		}
 		if channel == ChannelAlpha && !includeAlpha {
 			continue
@@ -354,7 +352,7 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 		}
 		out = append(out, rem)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].PublishedAt > out[j].PublishedAt })
+	sortRemotesNewestFirst(out)
 	return out, nil
 }
 

@@ -4,6 +4,8 @@
   "sidebarHost": "内核",
   "sidebarPlugins": "插件",
   "sidebarSettings": "设置",
+  "quitInProgress": "正在退出…",
+  "quitFailed": "已取消退出",
   "sidebarInstallers": "安装包",
   "installersRetry": "重试",
   "emptyVMs": "还没有虚拟机",
@@ -86,7 +88,8 @@
     "$maxLength": 16
   },
   "restart": "重启",
-  "forceStop": "强制关机",
+  "forceStop": "硬关机",
+  "shutdownMode": "关机方式",
   "eject": "弹出安装盘",
   "settings": "设置",
   "more": {

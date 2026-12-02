@@ -139,6 +139,86 @@ test('Static Guard (CRITICAL-2): every stack-*, notice-*, error-boundary*, and t
   }
 })
 
+test('Static Guard (CRITICAL-3): Radix Presence .menu/.tooltip animations never replay on close', () => {
+  const rawCss = fs.readFileSync(path.join(srcDir, 'styles', 'app.css'), 'utf8')
+  const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, '')
+  const titleMenus = fs.readFileSync(path.join(srcDir, 'components', 'TitleMenus.tsx'), 'utf8')
+
+  // Unconditional `.menu` / `.tooltip` animation (including animation-name inside
+  // comma-separated selector lists or reduced-motion media queries) causes Radix
+  // Presence to detect an animationName change on close and flash for 160ms.
+  for (const m of css.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
+    const selectors = m[1].split(',').map((s) => s.trim()).filter(Boolean)
+    const decls = m[2]
+    if (!/\banimation(?:-name)?\s*:(?!\s*none\b)/.test(decls)) continue
+    for (const sel of selectors) {
+      assert.doesNotMatch(
+        sel,
+        /\.menu(?![a-zA-Z0-9_-])(?!\[data-state="open"\])/,
+        `Non-open .menu selector "${sel}" must not apply an active animation`,
+      )
+      assert.doesNotMatch(
+        sel,
+        /\.tooltip(?![a-zA-Z0-9_-])(?!\[data-state="delayed-open"\])/,
+        `Non-delayed-open .tooltip selector "${sel}" must not apply an active animation`,
+      )
+    }
+  }
+  assert.match(
+    css,
+    /\.menu\[data-state="open"\]\s*\{[^}]*animation\s*:/,
+    '.menu[data-state="open"] must define the menu enter animation',
+  )
+  assert.match(
+    css,
+    /\.menu\[data-state="open"\]\[data-menubar-switch="true"\][^\{]*\{[^}]*animation\s*:\s*none/,
+    '.menu[data-state="open"][data-menubar-switch="true"] must disable enter animation',
+  )
+  assert.match(
+    css,
+    /\.menu\[data-state="closed"\][^\{]*\{[^}]*animation\s*:\s*none/,
+    '.menu[data-state="closed"] must explicitly disable animation so Radix Presence unmounts immediately',
+  )
+  assert.match(
+    css,
+    /\.tooltip\[data-state="closed"\][^\{]*\{[^}]*animation\s*:\s*none/,
+    '.tooltip[data-state="closed"] must explicitly disable animation',
+  )
+  assert.match(
+    css,
+    /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{[\s\S]*?\.toast\[data-state="closed"\][^{]*\{[^}]*animation-name\s*:\s*fade-out/,
+    'Reduced-motion .toast[data-state="closed"] must use fade-out',
+  )
+  assert.doesNotMatch(
+    titleMenus,
+    /data-menubar-switch=\{\s*menuState\.id\s*===\s*id\s*&&\s*menuState\.switched/,
+    'TitleMenus must not strip data-menubar-switch from the outgoing sibling menu on switch',
+  )
+})
+
+test('Static Guard (CRITICAL-4): software-composited UI avoids backdrop-filter and slow pre shaping', () => {
+  const rawCss = fs.readFileSync(path.join(srcDir, 'styles', 'app.css'), 'utf8')
+  const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, '')
+
+  // main.go sets WebviewGpuIsDisabled: true (software compositing), where
+  // backdrop-filter blurs stall CPU rasterization on animations and scrolling.
+  assert.doesNotMatch(
+    css,
+    /(?:-webkit-)?backdrop-filter\s*:/i,
+    'app.css must not apply backdrop-filter under software compositing',
+  )
+  assert.match(
+    css,
+    /\.license-pre\s*\{[^}]*contain\s*:\s*content/,
+    '.license-pre should isolate scroll/layout repaints with contain: content',
+  )
+  assert.match(
+    css,
+    /\.license-pre\s*\{[^}]*text-rendering\s*:\s*auto/,
+    '.license-pre should opt out of global optimizeLegibility for long monospace texts',
+  )
+})
+
 test('Runtime i18n v2: ICU formatting, ghost-locale isolation (H-3), parseAppError (HIGH-2), RTL (L-2), and en-XA', async () => {
   const mod = await loadBundledTS(`
     import './i18n/domains/wizard.gen'

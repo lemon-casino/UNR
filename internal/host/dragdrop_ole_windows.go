@@ -337,13 +337,14 @@ type oleDropTargetRaw struct {
 }
 
 type oleDropTarget struct {
-	raw     oleDropTargetRaw
-	addr    uintptr
-	pinner  runtime.Pinner
-	refs    atomic.Int32
-	onEnter func(hasFiles bool)
-	onLeave func()
-	onDrop  func(paths []string)
+	raw      oleDropTargetRaw
+	addr     uintptr
+	pinner   runtime.Pinner
+	refs     atomic.Int32
+	hasFiles atomic.Bool
+	onEnter  func(hasFiles bool)
+	onLeave  func()
+	onDrop   func(paths []string)
 }
 
 var (
@@ -432,6 +433,7 @@ func dtDragEnter(this uintptr, dataObj *comDataObjectRaw, _ uintptr, _ uintptr, 
 		return sOK
 	}
 	hasFiles := dataObjHasHDrop(dataObj)
+	dt.hasFiles.Store(hasFiles)
 	if pdwEffect != nil {
 		if hasFiles {
 			*pdwEffect = dropEffectCopy
@@ -447,14 +449,21 @@ func dtDragEnter(this uintptr, dataObj *comDataObjectRaw, _ uintptr, _ uintptr, 
 
 func dtDragOver(this uintptr, _ uintptr, _ uintptr, pdwEffect *uint32) uintptr {
 	if pdwEffect != nil {
-		*pdwEffect = dropEffectCopy
+		if dt, ok := lookupCOM(this).(*oleDropTarget); ok && dt.hasFiles.Load() {
+			*pdwEffect = dropEffectCopy
+		} else {
+			*pdwEffect = dropEffectNone
+		}
 	}
 	return sOK
 }
 
 func dtDragLeave(this uintptr) uintptr {
-	if dt, ok := lookupCOM(this).(*oleDropTarget); ok && dt.onLeave != nil {
-		dt.onLeave()
+	if dt, ok := lookupCOM(this).(*oleDropTarget); ok {
+		dt.hasFiles.Store(false)
+		if dt.onLeave != nil {
+			dt.onLeave()
+		}
 	}
 	return sOK
 }
@@ -643,14 +652,14 @@ func getDataObjectVTable() *comDataObjectVTable {
 			addRef:                syscall.NewCallback(doAddRef),
 			release:               syscall.NewCallback(doRelease),
 			getData:               syscall.NewCallback(doGetData),
-			getDataHere:           syscall.NewCallback(doNotImpl),
+			getDataHere:           syscall.NewCallback(doNotImpl3),
 			queryGetData:          syscall.NewCallback(doQueryGetData),
 			getCanonicalFormatEtc: syscall.NewCallback(doCanonical),
-			setData:               syscall.NewCallback(doNotImpl),
+			setData:               syscall.NewCallback(doNotImpl4),
 			enumFormatEtc:         syscall.NewCallback(doEnumFormatEtc),
-			dAdvise:               syscall.NewCallback(doNoAdvise),
-			dUnadvise:             syscall.NewCallback(doNoAdvise),
-			enumDAdvise:           syscall.NewCallback(doNoAdvise),
+			dAdvise:               syscall.NewCallback(doNoAdvise5),
+			dUnadvise:             syscall.NewCallback(doNoAdvise2),
+			enumDAdvise:           syscall.NewCallback(doNoAdvise2),
 		}
 	})
 	return &dataObjVT
@@ -754,8 +763,10 @@ func doEnumFormatEtc(_ uintptr, direction uintptr, ppEnum *uintptr) uintptr {
 	return sOK
 }
 
-func doNotImpl(_ uintptr, _ uintptr, _ uintptr) uintptr { return eNotImpl }
-func doNoAdvise(_ uintptr, _ uintptr, _ uintptr, _ uintptr, _ uintptr) uintptr {
+func doNotImpl3(_ uintptr, _ uintptr, _ uintptr) uintptr            { return eNotImpl }
+func doNotImpl4(_ uintptr, _ uintptr, _ uintptr, _ uintptr) uintptr { return eNotImpl }
+func doNoAdvise2(_ uintptr, _ uintptr) uintptr                      { return oleEAdviseNotSupport }
+func doNoAdvise5(_ uintptr, _ uintptr, _ uintptr, _ uintptr, _ uintptr) uintptr {
 	return oleEAdviseNotSupport
 }
 
@@ -764,10 +775,11 @@ type oleDropSourceRaw struct {
 }
 
 type oleDropSource struct {
-	raw    oleDropSourceRaw
-	addr   uintptr
-	pinner runtime.Pinner
-	refs   atomic.Int32
+	raw         oleDropSourceRaw
+	addr        uintptr
+	pinner      runtime.Pinner
+	refs        atomic.Int32
+	forceCancel *atomic.Bool
 }
 
 var (
@@ -788,8 +800,8 @@ func getDropSourceVTable() *comDropSourceVTable {
 	return &dropSrcVT
 }
 
-func newOLEDropSource() *oleDropSource {
-	ds := &oleDropSource{}
+func newOLEDropSource(forceCancel *atomic.Bool) *oleDropSource {
+	ds := &oleDropSource{forceCancel: forceCancel}
 	ds.raw.vtable = getDropSourceVTable()
 	ds.refs.Store(1)
 	ds.pinner.Pin(&ds.raw)
@@ -835,11 +847,16 @@ func dsRelease(this uintptr) uintptr {
 	return 0
 }
 
-func dsQueryContinueDrag(_ uintptr, fEscapePressed uintptr, grfKeyState uintptr) uintptr {
-	if fEscapePressed != 0 || (grfKeyState&mkRButton) != 0 {
+func dsQueryContinueDrag(this uintptr, fEscapePressed uintptr, grfKeyState uintptr) uintptr {
+	ds, _ := lookupCOM(this).(*oleDropSource)
+	if fEscapePressed != 0 || (grfKeyState&mkRButton) != 0 || (ds != nil && ds.forceCancel != nil && ds.forceCancel.Load()) {
 		return dragDropSCancel
 	}
-	if (grfKeyState & mkLButton) == 0 {
+	// Rely on real physical LMB state: during a cross-process handoff from QEMU,
+	// this thread never received WM_LBUTTONDOWN so its thread-queue GetKeyState
+	// may initially report 0 even while LMB is physically held; conversely, if
+	// LMB is released over an elevated window, asyncKeyDown catches it reliably.
+	if !asyncKeyDown(vkLButton) {
 		return dragDropSDrop
 	}
 	return sOK
@@ -851,13 +868,13 @@ func dsGiveFeedback(_ uintptr, _ uintptr) uintptr {
 
 // runOLEDoDragDrop initiates a native Windows OLE file/folder drag operation
 // on the calling STA thread.
-func runOLEDoDragDrop(paths []string) (uint32, bool) {
+func runOLEDoDragDrop(paths []string, forceCancel *atomic.Bool) (uintptr, uint32, bool) {
 	if len(paths) == 0 {
-		return dropEffectNone, false
+		return dragDropSCancel, dropEffectNone, false
 	}
 	do := newOLEDataObject(paths)
 	defer doRelease(do.addr)
-	ds := newOLEDropSource()
+	ds := newOLEDropSource(forceCancel)
 	defer dsRelease(ds.addr)
 
 	var effect uint32
@@ -867,7 +884,7 @@ func runOLEDoDragDrop(paths []string) (uint32, bool) {
 		dropEffectCopy,
 		uintptr(unsafe.Pointer(&effect)),
 	)
-	return effect, hr == dragDropSDrop && effect != dropEffectNone
+	return hr, effect, hr == dragDropSDrop && effect != dropEffectNone
 }
 
 // WindowsDesktopDir returns the current user's Windows Desktop directory.
@@ -916,7 +933,11 @@ func resolveExplorerFolderPath(rootHwnd uintptr) string {
 		`$t=%s; (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.HWND -eq $t } | ForEach-Object { try { $_.Document.Folder.Self.Path } catch {} } | Select-Object -First 1`,
 		strconv.FormatUint(uint64(rootHwnd), 10),
 	)
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+	psBin := FindWindowsSystemBinary("powershell.exe", filepath.Join("System32", "WindowsPowerShell", "v1.0", "powershell.exe"))
+	if psBin == "" {
+		psBin = "powershell.exe"
+	}
+	cmd := exec.CommandContext(ctx, psBin, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	out, err := cmd.Output()
 	if err != nil {

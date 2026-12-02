@@ -5,6 +5,7 @@ package host
 import (
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"unsafe"
 )
@@ -16,6 +17,9 @@ func TestOLECOMStructSizes(t *testing.T) {
 		}
 		if got := unsafe.Sizeof(stgMedium{}); got != 24 {
 			t.Fatalf("sizeof(stgMedium) = %d, want 24", got)
+		}
+		if got := unsafe.Sizeof(guiThreadInfo{}); got != 72 {
+			t.Fatalf("sizeof(guiThreadInfo) = %d, want 72", got)
 		}
 	}
 	if got := unsafe.Sizeof(dropFilesHeader{}); got != 20 {
@@ -67,9 +71,51 @@ func TestDragDropBridgeOnDemandLifecycle(t *testing.T) {
 	if !b.IsActive() {
 		t.Fatal("bridge should activate when a running VM target is registered")
 	}
+	b.mu.Lock()
+	r := b.runner
+	b.mu.Unlock()
+	if r == nil || r.staThreadID == 0 || r.hookThreadID == 0 {
+		t.Fatalf("expected active STA and hook threads, got sta=%v hook=%v", r.staThreadID, r.hookThreadID)
+	}
+	if r.staThreadID == r.hookThreadID {
+		t.Fatalf("WH_MOUSE_LL must run on its own OS thread, got same tid %d", r.staThreadID)
+	}
+	if r.hwnd == 0 || r.dragHwnd == 0 || r.hwnd == r.dragHwnd {
+		t.Fatalf("expected distinct overlay and drag windows, got hwnd=0x%x dragHwnd=0x%x", r.hwnd, r.dragHwnd)
+	}
 	b.SetTargets(nil)
 	if b.IsActive() {
 		t.Fatal("bridge should tear down cleanly when no VMs are running")
+	}
+}
+
+func TestDropSourceCancelAndPointHelpers(t *testing.T) {
+	var cancel atomic.Bool
+	ds := newOLEDropSource(&cancel)
+	defer dsRelease(ds.addr)
+
+	if hr := dsQueryContinueDrag(ds.addr, 1, mkLButton); hr != dragDropSCancel {
+		t.Fatalf("escape should cancel, got 0x%x", hr)
+	}
+	if hr := dsQueryContinueDrag(ds.addr, 0, mkLButton|mkRButton); hr != dragDropSCancel {
+		t.Fatalf("right button should cancel, got 0x%x", hr)
+	}
+	cancel.Store(true)
+	if hr := dsQueryContinueDrag(ds.addr, 0, mkLButton); hr != dragDropSCancel {
+		t.Fatalf("watchdog forceCancel should cancel, got 0x%x", hr)
+	}
+
+	// Negative coordinates on secondary monitors to the left/top of primary must round-trip.
+	pt := point{X: -1920, Y: -240}
+	if got := unpackPoint(packPoint(pt)); got != pt {
+		t.Fatalf("packPoint/unpackPoint = %+v, want %+v", got, pt)
+	}
+	rc := WindowRect{Left: 100, Top: 50, Right: 900, Bottom: 650}
+	if pointInRect(point{X: 200, Y: 30}, rc) {
+		t.Fatal("titlebar point above client rect must not match pointInRect")
+	}
+	if !pointInRect(point{X: 200, Y: 100}, rc) {
+		t.Fatal("interior point must match pointInRect")
 	}
 }
 

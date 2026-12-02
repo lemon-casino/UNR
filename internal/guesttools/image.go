@@ -7,9 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/lemon-casino/UNR/internal/installer"
 )
+
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
 
 const (
 	ToolsVolumeName = "REIMSTOOLS"
@@ -28,8 +33,8 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
 	}
-	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL=\"http://10.0.2.2:%d\"\nREIMS_HOST_PORT=\"%d\"\nREIMS_TOKEN=\"%s\"\nREIMS_VM=\"%s\"\n",
-		cfg.Port, cfg.Port, cfg.Token, cfg.VMName))
+	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL='http://10.0.2.2:%d'\nREIMS_HOST_PORT='%d'\nREIMS_TOKEN=%s\nREIMS_VM=%s\n",
+		cfg.Port, cfg.Port, shellSingleQuote(cfg.Token), shellSingleQuote(cfg.VMName)))
 	agentBytes := GuestAgentScript()
 	installBytes := GuestInstallScript()
 	uninstallBytes := GuestUninstallScript()
@@ -38,7 +43,7 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	files := []installer.HFSFile{
 		{
 			Name: "config",
-			Mode: 0o100644,
+			Mode: 0o100600,
 			Size: int64(len(confBytes)),
 			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(confBytes)), nil },
 		},
@@ -207,28 +212,38 @@ previous_proxy_url="__unset__"
 ` + folderMountHelpers + proxyShellHelpers + dndShellHelpers + `
 
 mount_authenticated_webdav() (
-    token_length=${#REIMS_TOKEN}
+    token_length=$(LC_ALL=C printf '%s' "$REIMS_TOKEN" | wc -c | tr -d '[:space:]')
     if [ "$token_length" -eq 0 ] || [ "$token_length" -gt 255 ]; then
         printf 'Invalid WebDAV credential length\n' >&2
         return 1
     fi
     # Use the credential descriptor accepted by Apple's WebDAV NetFS helper.
     # Each field has a 32-bit big-endian length: user, password, proxy
-    # user, proxy password, then TLS properties. The descriptor must be seekable.
+    # user, proxy password, then TLS properties. The descriptor must be seekable;
+    # opening fd 3 read-only and writing via fd 4 keeps fd 3 positioned at offset 0.
     auth_file=$(mktemp "$TMP_DIR/webdav-auth.XXXXXX") || return 1
     trap 'rm -f "$auth_file"' EXIT
     {
         rm -f "$auth_file" || return 1
-        printf '\000\000\000\005reims' >&3 || return 1
-        printf '\000\000\000%b%s' "\\0$(printf '%03o' "$token_length")" "$REIMS_TOKEN" >&3 || return 1
-        printf '\000\000\000\000\000\000\000\000\000\000\000\000' >&3 || return 1
+        printf '\000\000\000\005reims' >&4 || return 1
+        printf '\000\000\000%b%s' "\\0$(printf '%03o' "$token_length")" "$REIMS_TOKEN" >&4 || return 1
+        printf '\000\000\000\000\000\000\000\000\000\000\000\000' >&4 || return 1
+        exec 4>&-
         exec mount_webdav -a 3 -S "$@"
-    } 3<>"$auth_file"
+    } 3<"$auth_file" 4>"$auth_file"
 )
 
 mount_drive_readonly() (
     drive="$1"
     target="$2"
+    if [ -z "$REIMS_VM" ]; then
+        printf 'Missing VM name for WebDAV drive mount\n' >&2
+        return 1
+    fi
+    if [ -L "$DRIVE_MOUNT_ROOT" ]; then
+        printf 'Drive mount root is a symbolic link: %s\n' "$DRIVE_MOUNT_ROOT" >&2
+        return 1
+    fi
     if [ -L "$target" ]; then
         printf 'Mount point is a symbolic link: %s\n' "$target" >&2
         return 1
@@ -432,7 +447,7 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":10}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":11}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -765,13 +780,13 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools 10 installed and connected!"
+    echo "Reims Guest Tools 11 installed and connected!"
     echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
     echo "Drag & drop: files and folders between Windows and macOS Desktop"
     echo "Prevent-sleep: controlled live from Lemon-UNR host UI"
 else
-    echo "Reims Guest Tools 10 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools 11 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
 `)
 }
@@ -881,7 +896,8 @@ is_drive_mounted() {
 
 drive_mount_type() {
     [ ! -L "$1" ] || return 0
-    mount 2>/dev/null | awk -v target=" on $1 (" '
+    mount 2>/dev/null | REIMS_MOUNT_TARGET=" on $1 (" awk '
+        BEGIN { target = ENVIRON["REIMS_MOUNT_TARGET"] }
         pos = index($0, target) {
             split(substr($0, pos + length(target)), options, /[,)]/)
             print options[1]
@@ -1129,42 +1145,54 @@ read_mac_drag_pasteboard() {
     command -v osascript >/dev/null 2>&1 || return 0
     osascript -l JavaScript <<'JXA' 2>/dev/null || true
 ObjC.import('AppKit');
-var pbName = $.NSPasteboardNameDrag || $.NSDragPboard || $("Apple CFPasteboard drag");
-var pb = $.NSPasteboard.pasteboardWithName(pbName);
-var cc = pb ? Number(pb.changeCount) : -1;
+function isNilObj(v) {
+    return !v || (typeof v.isNil === "function" && v.isNil());
+}
+var pb = $.NSPasteboard.pasteboardWithName($("Apple CFPasteboard drag"));
+var cc = !isNilObj(pb) ? Number(pb.changeCount) : -1;
 var out = [String(cc)];
 var seen = {};
 function addPath(p) {
-    if (!p || seen[p]) return;
+    if (typeof p !== "string" || !p || seen[p]) return;
     seen[p] = true;
     out.push(p);
 }
-if (pb) {
-    var items = pb.pasteboardItems;
-    if (items && items.count > 0) {
-        for (var i = 0; i < items.count; i++) {
-            var it = items.objectAtIndex(i);
-            var raw = it.stringForType("public.file-url");
-            if (!raw) continue;
-            var url = $.NSURL.URLWithString(raw);
-            if (url && url.isFileURL) {
-                var resolved = url.filePathURL;
-                if (resolved && resolved.path) {
-                    addPath(ObjC.unwrap(resolved.path));
-                }
+if (!isNilObj(pb)) {
+    try {
+        var items = pb.pasteboardItems;
+        if (!isNilObj(items) && items.count > 0) {
+            for (var i = 0; i < items.count; i++) {
+                try {
+                    var it = items.objectAtIndex(i);
+                    if (isNilObj(it)) continue;
+                    var rawObj = it.stringForType($("public.file-url"));
+                    if (isNilObj(rawObj)) continue;
+                    var rawStr = ObjC.unwrap(rawObj);
+                    if (typeof rawStr !== "string" || !rawStr) continue;
+                    var url = $.NSURL.URLWithString($(rawStr));
+                    if (isNilObj(url) || !url.isFileURL) continue;
+                    var resolved = url.filePathURL;
+                    if (isNilObj(resolved)) resolved = url;
+                    var pathObj = resolved.path;
+                    if (!isNilObj(pathObj)) {
+                        addPath(ObjC.unwrap(pathObj));
+                    }
+                } catch (e) {}
             }
         }
-    }
+    } catch (e) {}
     if (out.length === 1) {
-        var legacy = pb.propertyListForType("NSFilenamesPboardType");
-        if (legacy) {
-            var arr = ObjC.deepUnwrap(legacy);
-            if (Array.isArray(arr)) {
-                for (var j = 0; j < arr.length; j++) {
-                    if (typeof arr[j] === "string") addPath(arr[j]);
+        try {
+            var legacy = pb.propertyListForType($("NSFilenamesPboardType"));
+            if (!isNilObj(legacy)) {
+                var arr = ObjC.deepUnwrap(legacy);
+                if (Array.isArray(arr)) {
+                    for (var j = 0; j < arr.length; j++) {
+                        addPath(arr[j]);
+                    }
                 }
             }
-        }
+        } catch (e) {}
     }
 }
 out.join("\n");
@@ -1200,7 +1228,6 @@ dnd_out_loop() {
                         -H "Authorization: Bearer $REIMS_TOKEN" \
                         "$REIMS_HOST_URL/v1/dnd/drag-out/result?id=$drag_id&status=empty" >/dev/null 2>&1 || true
                 else
-                    last_drag_cc="$cur_cc"
                     set --
                     line_no=0
                     while IFS= read -r p || [ -n "$p" ]; do
@@ -1210,18 +1237,21 @@ dnd_out_loop() {
                         dir=$(dirname "$p")
                         base=$(basename "$p")
                         [ -n "$base" ] && [ "$base" != "." ] && [ "$base" != ".." ] && [ "$base" != "/" ] || continue
-                        set -- "$@" -C "$dir" "$base"
+                        set -- "$@" -C "$dir" "./$base"
                     done <"$pb_out"
                     if [ "$#" -eq 0 ]; then
+                        last_drag_cc="$cur_cc"
                         curl -fsS -m 5 -X POST \
                             -H "Authorization: Bearer $REIMS_TOKEN" \
                             "$REIMS_HOST_URL/v1/dnd/drag-out/result?id=$drag_id&status=empty" >/dev/null 2>&1 || true
                     else
-                        if ! COPYFILE_DISABLE=1 tar -cf - "$@" 2>/dev/null | curl -fsS -m 300 -X POST \
+                        if COPYFILE_DISABLE=1 tar -cf - "$@" 2>/dev/null | curl -fsS -m 300 -X POST \
                             -H "Authorization: Bearer $REIMS_TOKEN" \
                             -H "Content-Type: application/x-tar" \
                             --data-binary @- \
                             "$REIMS_HOST_URL/v1/dnd/drag-out/upload?id=$drag_id" >/dev/null 2>&1; then
+                            last_drag_cc="$cur_cc"
+                        else
                             curl -fsS -m 5 -X POST \
                                 -H "Authorization: Bearer $REIMS_TOKEN" \
                                 "$REIMS_HOST_URL/v1/dnd/drag-out/result?id=$drag_id&status=error" >/dev/null 2>&1 || true

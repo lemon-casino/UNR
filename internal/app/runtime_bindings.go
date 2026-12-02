@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -244,15 +245,32 @@ func (a *App) CheckAppUpdate(force bool) (version.UpdateInfo, error) {
 	return info, nil
 }
 
+func validateExternalHTTPSURL(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.ContainsAny(trimmed, " \t\r\n\"'<>\\") {
+		return "", fmt.Errorf("refusing to open invalid URL")
+	}
+	for _, r := range trimmed {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("refusing to open invalid URL")
+		}
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.User != nil {
+		return "", fmt.Errorf("refusing to open non-HTTPS URL")
+	}
+	return u.String(), nil
+}
+
 // OpenURL opens an HTTPS link in the host's default browser.
 func (a *App) OpenURL(raw string) error {
-	trimmed := strings.TrimSpace(raw)
-	if !strings.HasPrefix(trimmed, "https://") {
-		return fmt.Errorf("refusing to open non-HTTPS URL")
+	clean, err := validateExternalHTTPSURL(raw)
+	if err != nil {
+		return err
 	}
 	if a.ctx == nil {
 		return errors.New("window context not ready")
 	}
-	wailsRuntime.BrowserOpenURL(a.ctx, trimmed)
+	wailsRuntime.BrowserOpenURL(a.ctx, clean)
 	return nil
 }

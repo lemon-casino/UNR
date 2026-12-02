@@ -1,6 +1,7 @@
 export namespace app {
 	
 	export class AppState {
+	    quit_mode?: string;
 	    config?: config.Config;
 	    host: host.Report;
 	    optimizations: host.Optimization[];
@@ -26,6 +27,7 @@ export namespace app {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.quit_mode = source["quit_mode"];
 	        this.config = this.convertValues(source["config"], config.Config);
 	        this.host = this.convertValues(source["host"], host.Report);
 	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
@@ -621,6 +623,56 @@ export namespace app {
 		}
 	}
 	
+	export class VMDisplayStatus {
+	    target_display: string;
+	    effective_display: string;
+	    fallback_to_primary: boolean;
+	    connected: boolean;
+	    displays: host.DisplayInfo[];
+	    display_presets: host.DisplayPreset[];
+	    fullscreen_hidpi: boolean;
+	    hidpi_advice: string;
+	    running: boolean;
+	    applied_live: boolean;
+	    move_error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMDisplayStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.target_display = source["target_display"];
+	        this.effective_display = source["effective_display"];
+	        this.fallback_to_primary = source["fallback_to_primary"];
+	        this.connected = source["connected"];
+	        this.displays = this.convertValues(source["displays"], host.DisplayInfo);
+	        this.display_presets = this.convertValues(source["display_presets"], host.DisplayPreset);
+	        this.fullscreen_hidpi = source["fullscreen_hidpi"];
+	        this.hidpi_advice = source["hidpi_advice"];
+	        this.running = source["running"];
+	        this.applied_live = source["applied_live"];
+	        this.move_error = source["move_error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class VMStats {
 	    name: string;
 	    running: boolean;
@@ -632,6 +684,8 @@ export namespace app {
 	    disk_actual_bytes: number;
 	    disk_virtual_bytes: number;
 	    disk_format?: string;
+	    disk_extended_l2?: boolean;
+	    disk_snapshot_count?: number;
 	    disk_backing_depth?: number;
 	    disk_backing_broken?: boolean;
 	    disk_backing_depth_warn?: boolean;
@@ -657,6 +711,8 @@ export namespace app {
 	        this.disk_actual_bytes = source["disk_actual_bytes"];
 	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
 	        this.disk_format = source["disk_format"];
+	        this.disk_extended_l2 = source["disk_extended_l2"];
+	        this.disk_snapshot_count = source["disk_snapshot_count"];
 	        this.disk_backing_depth = source["disk_backing_depth"];
 	        this.disk_backing_broken = source["disk_backing_broken"];
 	        this.disk_backing_depth_warn = source["disk_backing_depth_warn"];
@@ -908,6 +964,7 @@ export namespace host {
 	}
 	export class DisplayInfo {
 	    name?: string;
+	    friendly_name?: string;
 	    width: number;
 	    height: number;
 	    scale_pct: number;
@@ -923,6 +980,7 @@ export namespace host {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
+	        this.friendly_name = source["friendly_name"];
 	        this.width = source["width"];
 	        this.height = source["height"];
 	        this.scale_pct = source["scale_pct"];
@@ -1055,6 +1113,7 @@ export namespace host {
 	    }
 	}
 	export class Report {
+	    defender_realtime_active?: boolean;
 	    os: string;
 	    arch: string;
 	    logical_cpus: number;
@@ -1077,6 +1136,7 @@ export namespace host {
 	    memory_spec?: HostMemorySpec;
 	    commit_avail_gb: number;
 	    commit_limit_gb: number;
+	    paging_file_growth_gb?: number;
 	    data_root: string;
 	    data_root_drive_type?: string;
 	    deep_backing_chains?: BackingChainIssue[];
@@ -1102,6 +1162,7 @@ export namespace host {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.defender_realtime_active = source["defender_realtime_active"];
 	        this.os = source["os"];
 	        this.arch = source["arch"];
 	        this.logical_cpus = source["logical_cpus"];
@@ -1124,6 +1185,7 @@ export namespace host {
 	        this.memory_spec = this.convertValues(source["memory_spec"], HostMemorySpec);
 	        this.commit_avail_gb = source["commit_avail_gb"];
 	        this.commit_limit_gb = source["commit_limit_gb"];
+	        this.paging_file_growth_gb = source["paging_file_growth_gb"];
 	        this.data_root = source["data_root"];
 	        this.data_root_drive_type = source["data_root_drive_type"];
 	        this.deep_backing_chains = this.convertValues(source["deep_backing_chains"], BackingChainIssue);
@@ -2581,6 +2643,7 @@ export namespace reims {
 	    }
 	}
 	export class DiskCompactResult {
+	    extended_l2_enabled?: boolean;
 	    path: string;
 	    before_bytes: number;
 	    after_bytes: number;
@@ -2592,6 +2655,7 @@ export namespace reims {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.extended_l2_enabled = source["extended_l2_enabled"];
 	        this.path = source["path"];
 	        this.before_bytes = source["before_bytes"];
 	        this.after_bytes = source["after_bytes"];

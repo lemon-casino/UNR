@@ -54,4 +54,10 @@ f2=$(unique_desktop_dest "My Project.app" 1)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("unique_desktop_dest test failed: %v\n%s", err, out)
 	}
+	if !strings.Contains(string(GuestAgentScript()), "isNilObj") {
+		t.Fatal("read_mac_drag_pasteboard must guard ObjC nil proxies in JXA")
+	}
+	if !strings.Contains(string(GuestAgentScript()), `set -- "$@" -C "$dir" "./$base"`) {
+		t.Fatal("dnd_out_loop tar args must prefix ./$base")
+	}
 }

@@ -63,8 +63,7 @@ func (a *App) SuspendVM(name string) error {
 	}
 	lastPct := -1
 	info, err := prep.SuspendSnapshot(ctx, d, func(p qmp.MigrateProgress) {
-		if p.Total > 0 {
-			pct := int(p.Transferred * 100 / p.Total)
+		if pct, ok := suspendProgressPercent(p); ok {
 			if pct >= lastPct+25 || p.Status == "completed" {
 				lastPct = pct
 				a.emitLog(name, fmt.Sprintf("Suspend progress: %s (%d%%)", p.Status, pct))
@@ -89,6 +88,10 @@ func (a *App) SuspendVM(name string) error {
 
 // ResumeVM restores a suspended VM with its original media and devices.
 func (a *App) ResumeVM(name string) error {
+	if err := a.beginVMStart(); err != nil {
+		return err
+	}
+	defer a.vmStarts.Done()
 	epoch := a.vmDeleteEpoch(name)
 	prep, err := a.prep(name)
 	if err != nil {
@@ -129,8 +132,11 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail, epoch uint64) e
 		prep.Client.Env = append(prep.Client.Env, a.inputBridgeEnv(name, d.Directory, epoch)...)
 	}
 	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
-		host.ShouldUseFixedGuestMode(d.Borderless, d.Resolution, rep.PrimaryDisplay) {
+		vmstart.UsesFixedGuestMode(d.Directory, rep.Displays, d.Borderless, d.Resolution) {
 		prep.Client.Env = append(prep.Client.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	}
+	if prep.Runtime.Manifest.HasCapability("client-window-close") {
+		prep.Client.Env = append(prep.Client.Env, vmCloseRequestEnv(name)...)
 	}
 
 	startAt := time.Now()
@@ -198,6 +204,29 @@ func (a *App) beginSuspendTransition(name, state string) (func(), error) {
 		a.wakePoll()
 		a.emitStateChanged()
 	}, nil
+}
+
+func suspendProgressPercent(p qmp.MigrateProgress) (int, bool) {
+	if p.Status == "completed" {
+		return 100, true
+	}
+	if p.Total <= 0 {
+		return 0, false
+	}
+	// With mapped-ram, zero pages are skipped so Transferred stays below Total;
+	// Total - Remaining tracks actual scan/save completion across all RAM.
+	done := p.Total - p.Remaining
+	if done < 0 {
+		done = 0
+	}
+	if done > p.Total {
+		done = p.Total
+	}
+	pct := int(done * 100 / p.Total)
+	if pct >= 100 {
+		pct = 99
+	}
+	return pct, true
 }
 
 func (a *App) emitStateChanged() {

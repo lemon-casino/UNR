@@ -23,15 +23,19 @@ import (
 const (
 	wmCopyData         = 0x004A
 	wailsCopyDataID    = 1542
+	smtoAbortIfHung    = 0x0002
 	hwndMessage        = ^uintptr(2) // HWND_MESSAGE, (HWND)-3
 	detachedProcess    = 0x00000008
 	windowHandoffWorks = true
 )
 
 var (
-	user32            = syscall.NewLazyDLL("user32.dll")
-	procFindWindowExW = user32.NewProc("FindWindowExW")
-	procSendMessageW  = user32.NewProc("SendMessageW")
+	user32                  = syscall.NewLazyDLL("user32.dll")
+	procFindWindowExW       = user32.NewProc("FindWindowExW")
+	procSendMessageW        = user32.NewProc("SendMessageW")
+	procSendMessageTimeoutW = user32.NewProc("SendMessageTimeoutW")
+	procGetWindowPID        = user32.NewProc("GetWindowThreadProcessId")
+	procAllowSetForeground  = user32.NewProc("AllowSetForegroundWindow")
 )
 
 type copyDataStruct struct {
@@ -55,9 +59,23 @@ func findWindow() uintptr {
 	return h
 }
 
+// ForwardVMClose delegates both the request and the foreground permission
+// inherited from the VM window that launched this helper.
+func ForwardVMClose(name string) bool {
+	hwnd := findWindow()
+	if hwnd == 0 {
+		return false
+	}
+	var pid uint32
+	if tid, _, _ := procGetWindowPID.Call(hwnd, uintptr(unsafe.Pointer(&pid))); tid != 0 {
+		procAllowSetForeground.Call(uintptr(pid))
+	}
+	return sendToWindow(hwnd, WindowArgs{CloseVM: name}.Args(), 500) == nil
+}
+
 // sendToWindow delivers args to the running window as if a second
 // `lemon-unr.exe <args>` had been launched.
-func sendToWindow(hwnd uintptr, args []string) error {
+func sendToWindow(hwnd uintptr, args []string, timeoutMS uint32) error {
 	wd, _ := os.Getwd()
 	payload, err := json.Marshal(options.SecondInstanceData{Args: args, WorkingDirectory: wd})
 	if err != nil {
@@ -71,6 +89,16 @@ func sendToWindow(hwnd uintptr, args []string) error {
 		dwData: wailsCopyDataID,
 		cbData: uint32(len(buf) * 2),
 		lpData: uintptr(unsafe.Pointer(&buf[0])),
+	}
+	if timeoutMS != 0 {
+		var result uintptr
+		sent, _, _ := procSendMessageTimeoutW.Call(hwnd, wmCopyData, 0,
+			uintptr(unsafe.Pointer(&cds)), smtoAbortIfHung, uintptr(timeoutMS), uintptr(unsafe.Pointer(&result)))
+		runtime.KeepAlive(buf)
+		if sent == 0 {
+			return errors.New("desktop window did not respond")
+		}
+		return nil
 	}
 	procSendMessageW.Call(hwnd, wmCopyData, 0, uintptr(unsafe.Pointer(&cds)))
 	runtime.KeepAlive(buf)

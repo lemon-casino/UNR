@@ -1,4 +1,8 @@
 {
+  "window.close.title": "Close “{name}”?",
+  "window.close.description": "Shut down asks macOS to shut down. Suspend saves the session.",
+  "window.close.description_no_suspend": "The current runtime does not support suspend. Shut down asks macOS to shut down.",
+  "window.close.suspend": "Suspend",
   "doctor.gpu.probe_failed": "Vulkan probe failed ({detail}). Run vulkaninfo --summary to check the driver.",
   "doctor.title": "Lemon-UNR Host Environment Check",
   "doctor.os": "Operating System",
@@ -218,9 +222,10 @@
   },
   "err.update_relaunch": "The new version is installed but didn't reopen; start Lemon-UNR again",
   "err.commit_memory": {
-    "message": "Not enough memory to start: this VM needs {need, number, .0} GB and Windows can commit only {avail, number, .1} GB more. Close some programs, or set its memory to {rec, number, .0} GB",
+    "message": "Not enough memory to start: this VM needs {need, number, .0} GB ({mem, number, .0} GB guest memory plus overhead) and Windows can commit at most {avail, number, .1} GB more, counting how far the page file can grow. Close some programs, or set its memory to {rec, number, .0} GB",
     "$params": [
       "need",
+      "mem",
       "avail",
       "rec"
     ]
@@ -364,7 +369,7 @@
     ]
   },
   "validate.memory_exceeds_commit": {
-    "message": "Memory {mem, number, .0}G can't fit in Windows' commit limit ({limit, number, .1} GB including the page file); choose {rec, number, .0}G or less",
+    "message": "Memory {mem, number, .0}G can't fit in Windows' commit limit ({limit, number, .1} GB, counting how far the page file can grow); choose {rec, number, .0}G or less",
     "$params": [
       "mem",
       "limit",
@@ -1030,6 +1035,8 @@
     ]
   },
   "err.dataroot.busy_vms": "Stop all running virtual machines before switching the data folder",
+  "err.quit.stop_failed": "Could not shut down “{name}”. Quit canceled.",
+  "err.quit.timeout": "Shutdown timed out for “{name}”. Quit canceled.",
   "err.dataroot.busy_tasks": "Wait for active download or creation tasks to finish before switching the data folder",
   "font.script.zh_hant": "Traditional Chinese (繁體中文)",
   "font.script.zh_hans": "Simplified Chinese (简体中文)",

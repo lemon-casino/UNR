@@ -35,6 +35,12 @@ func main() {
 		os.Exit(cli.Main(args))
 	}
 	launch, _ := cli.ParseWindowArgs(args)
+	if launch.CloseVM != "" {
+		if !cli.ForwardVMClose(launch.CloseVM) {
+			os.Exit(1)
+		}
+		return
+	}
 	if launch.WaitPID != 0 {
 		// Relaunched by an in-app update: let the old window exit first, or the
 		// single-instance lock below hands this launch back to it.

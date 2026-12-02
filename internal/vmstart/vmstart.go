@@ -82,7 +82,7 @@ func (p *Prep) CheckMemory(memory string, rep host.Report) error {
 	if !ok || memGB+host.StartMarginGB <= avail {
 		return nil
 	}
-	return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.commit_memory", memGB, avail, host.RecommendedMemoryGB(rep)))
+	return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.commit_memory", memGB+host.StartMarginGB, memGB, avail, host.RecommendedMemoryGB(rep)))
 }
 
 // WaitForCommitMemory waits up to timeout for Windows to have enough free

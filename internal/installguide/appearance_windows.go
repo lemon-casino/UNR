@@ -572,7 +572,7 @@ func stylePanel(hwnd, flags uintptr) {
 		roundPanel(hwnd)
 	}
 
-	for _, id := range []uintptr{idFold, idLeft, idRight, idExtra, idJump} {
+	for _, id := range []uintptr{idFold, idLeft, idRight, idExtra, idJump, idCancel} {
 		if ctrl, _, _ := getDlgItem.Call(hwnd, id); ctrl != 0 {
 			setWindowSubclass.Call(ctrl, btnSubclassProc, id, 0)
 		}
@@ -785,6 +785,7 @@ func layoutPanel(hwnd uintptr) {
 	leftCtrl, _, _ := getDlgItem.Call(hwnd, idLeft)
 	extraCtrl, _, _ := getDlgItem.Call(hwnd, idExtra)
 	rightCtrl, _, _ := getDlgItem.Call(hwnd, idRight)
+	cancelCtrl, _, _ := getDlgItem.Call(hwnd, idCancel)
 	jumpCtrl, _, _ := getDlgItem.Call(hwnd, idJump)
 
 	// Adaptively widen cardW up to maxCardW when single-line controls (footer strip,
@@ -910,6 +911,27 @@ func layoutPanel(hwnd uintptr) {
 		}
 		if extraCtrl != 0 {
 			needInline += extraW + gap
+		}
+		if cancelCtrl != 0 {
+			setCtrlFont(cancelCtrl, fonts.btn)
+			cancelW := min(innerW, max(dp(dpi, 60), measureLineWidth(dc, fonts.btn, controlText(cancelCtrl))+btnPadX*2))
+			y += dp(dpi, 16)
+			if leftW+rightW+cancelW+gap*2 <= innerW {
+				x := cardW - padX - cancelW
+				moveControl(cancelCtrl, x, y, cancelW, btnH)
+				x -= gap + rightW
+				moveControl(rightCtrl, x, y, rightW, btnH)
+				moveControl(leftCtrl, x-gap-leftW, y, leftW, btnH)
+				y += btnH
+			} else {
+				for _, ctrl := range []uintptr{leftCtrl, rightCtrl, cancelCtrl} {
+					moveControl(ctrl, padX, y, innerW, btnH)
+					y += btnH + gap
+				}
+				y -= gap
+			}
+			setWindowPos.Call(hwnd, 0, 0, 0, uintptr(cardW), uintptr(y+dp(dpi, 16)), 0x16)
+			return
 		}
 		if extraCtrl != 0 && needInline > innerW {
 			st.extraStacked = true
@@ -1187,6 +1209,11 @@ func paintItem(it *drawItem) {
 		flags = 0x8824
 	case idRight:
 		selectGDI.Call(dc, fonts.btnBold)
+		if it.state&0x0004 != 0 { // ODS_DISABLED
+			paintRoundedBox(dc, r, btnR, pal.surface, pal.btnFill, pal.btnBorder, true, rgb{}, false)
+			fg = pal.text3
+			break
+		}
 		fill := pal.accent
 		if pressed {
 			fill = pal.accentPress
@@ -1195,7 +1222,7 @@ func paintItem(it *drawItem) {
 		}
 		paintRoundedBox(dc, r, btnR, pal.surface, fill, rgb{}, false, pal.accentHighlight, !pressed)
 		fg = rgb{255, 255, 255}
-	case idLeft:
+	case idLeft, idCancel:
 		selectGDI.Call(dc, fonts.btn)
 		fill := pal.btnFill
 		if pressed {

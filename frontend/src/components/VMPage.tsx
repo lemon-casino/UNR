@@ -7,6 +7,7 @@ import {
   Archive,
   Camera,
   Check,
+  ChevronDown,
   ChevronRight,
   Code2,
   Copy,
@@ -42,7 +43,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { I18nKey, locText, t } from '../i18n'
+import { I18nKey, localeDir, locText, t } from '../i18n'
 import {
   MACOS_ENABLE_SSH_CMD,
   controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel,
@@ -126,6 +127,40 @@ interface Props {
 type Tone = '' | ' warn' | ' high'
 const meterTone = (pct: number, warn = 75, high = 90): Tone => (pct >= high ? ' high' : pct >= warn ? ' warn' : '')
 const clampPct = (v: number) => Math.min(100, Math.max(0, v))
+
+function ShutdownButton({ locale, busyAction, onAction }: Pick<Props, 'locale' | 'busyAction' | 'onAction'>) {
+  const [mode, setMode] = useState<'stop' | 'forceStop'>('stop')
+  const forced = mode === 'forceStop'
+  const variant = forced ? 'danger' : 'secondary'
+  const label = t(locale, 'shutdownMode')
+  const Icon = forced ? Power : Square
+
+  return (
+    <div className="shutdown-button" role="group" aria-label={label}>
+      <Button variant={variant} icon={<Icon size={13} aria-hidden="true" />} busy={busyAction === mode}
+        disabled={!!busyAction} onClick={() => onAction(mode)}>{t(locale, mode)}</Button>
+      <Menu.Root dir={localeDir(locale)}>
+        <Menu.Trigger asChild>
+          <Button variant={variant} disabled={!!busyAction} aria-label={label} title={label}>
+            <ChevronDown size={13} aria-hidden="true" />
+          </Button>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content className="menu" align="end" sideOffset={4} collisionPadding={8}>
+            <Menu.RadioGroup value={mode} onValueChange={(v) => setMode(v === 'forceStop' ? 'forceStop' : 'stop')}>
+              {(['stop', 'forceStop'] as const).map((action) => (
+                <Menu.RadioItem key={action} value={action} className={`menu-item menu-item-check${action === 'forceStop' ? ' danger' : ''}`}>
+                  <Menu.ItemIndicator className="menu-check"><Check size={13} /></Menu.ItemIndicator>
+                  {t(locale, action)}
+                </Menu.RadioItem>
+              ))}
+            </Menu.RadioGroup>
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
+  )
+}
 
 interface Spec {
   key: string
@@ -220,6 +255,13 @@ export const VMPage: React.FC<Props> = ({
 
   const sshPort = detail?.ssh_port ?? 0
   const sshNetOn = !!detail?.network
+  const gtConnectedNow = !!(stats?.guest_tools_connected ?? detail?.guest_tools_connected)
+  const sshProbeRef = useRef<SSHProbeResult | null>(null)
+  sshProbeRef.current = sshProbe
+  const vmUptimeSecRef = useRef<number | null>(null)
+  vmUptimeSecRef.current = stats ? stats.uptime_seconds : null
+  const prevGtRef = useRef({ name, running, connected: running && gtConnectedNow })
+
   useEffect(() => {
     const seq = ++sshProbeSeq.current
     if (!running || !sshNetOn || sshPort <= 0) {
@@ -227,12 +269,67 @@ export const VMPage: React.FC<Props> = ({
       setSshProbeBusy(false)
       return
     }
-    setSshProbeBusy(true)
+    let cancelled = false
+    const timers: number[] = []
+    const clearTimers = () => {
+      while (timers.length > 0) window.clearTimeout(timers.pop())
+    }
+    const runProbe = (showBusy: boolean) => {
+      if (cancelled || sshProbeSeq.current !== seq) return
+      if (showBusy) setSshProbeBusy(true)
+      api.ProbeVMSSH(name)
+        .then((res) => {
+          if (cancelled || sshProbeSeq.current !== seq) return
+          setSshProbe(res)
+          if (res.status === 'ready') clearTimers()
+        })
+        .catch(() => {
+          if (cancelled || sshProbeSeq.current !== seq) return
+          setSshProbe({ status: 'port_closed', port: sshPort })
+        })
+        .finally(() => {
+          if (showBusy && !cancelled) setSshProbeBusy(false)
+        })
+    }
+
+    // Probe immediately (handles already-booted / resumed VMs), and if macOS is
+    // still booting (uptime <= 120s), re-check quietly until sshd comes online.
+    runProbe(true)
+    for (const delayMs of [12000, 25000, 42000, 65000, 90000]) {
+      timers.push(window.setTimeout(() => {
+        if (cancelled || sshProbeSeq.current !== seq) return
+        if (sshProbeRef.current?.status === 'ready') {
+          clearTimers()
+          return
+        }
+        const up = vmUptimeSecRef.current
+        if (up !== null && up > 120) {
+          clearTimers()
+          return
+        }
+        runProbe(false)
+      }, delayMs))
+    }
+    return () => {
+      cancelled = true
+      clearTimers()
+    }
+  }, [name, running, sshNetOn, sshPort])
+
+  // Re-check SSH once automatically right when Guest Tools connects after macOS finishes booting.
+  useEffect(() => {
+    const prev = prevGtRef.current
+    const curConnected = running && gtConnectedNow
+    prevGtRef.current = { name, running, connected: curConnected }
+    const justConnected = prev.name === name && prev.running && !prev.connected && curConnected
+    if (!justConnected || !sshNetOn || sshPort <= 0) return
+    if (sshProbeRef.current?.status === 'ready') return
+    const seq = ++sshProbeSeq.current
+    setSshProbeBusy(false)
     api.ProbeVMSSH(name)
       .then((res) => { if (sshProbeSeq.current === seq) setSshProbe(res) })
-      .catch(() => { if (sshProbeSeq.current === seq) setSshProbe({ status: 'port_closed', port: sshPort }) })
-      .finally(() => { if (sshProbeSeq.current === seq) setSshProbeBusy(false) })
-  }, [name, running, sshNetOn, sshPort])
+      .catch(() => {})
+  }, [name, running, sshNetOn, sshPort, gtConnectedNow])
 
   const checkSSH = async () => {
     if (!running || sshProbeBusy) return
@@ -413,7 +510,7 @@ export const VMPage: React.FC<Props> = ({
             {tr('suspend')}
           </Button>
         )}
-        <Button icon={<Square size={12} aria-hidden="true" />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')}>{tr('stop')}</Button>
+        <ShutdownButton key={name} locale={locale} busyAction={busyAction} onAction={onAction} />
       </>
     )
   } else if (state === 'broken') {
@@ -423,6 +520,7 @@ export const VMPage: React.FC<Props> = ({
   // "More" menu, grouped by purpose; destructive items last (docs/design-guidelines.md §5.2).
   const menu = (
     <Menu.Root
+      dir={localeDir(locale)}
       open={moreMenuOpen}
       onOpenChange={(o) => {
         if (o) morePointerClosed.current = false
@@ -967,7 +1065,7 @@ export const VMPage: React.FC<Props> = ({
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
         const gtAgentVersion = stats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
-        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < 10
+        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < 11
         const gtAttachPending = running && pending.some((p) => p.field === 'guest_tools' && p.to === 'attached')
         // Plugin switched off: show the state and hide controls that would only fail.
         const gtOff = !!detail.guest_tools_disabled
@@ -1048,6 +1146,7 @@ export const VMPage: React.FC<Props> = ({
                         {tr('sshOpenTerminal')}
                       </Button>
                       <Menu.Root
+                        dir={localeDir(locale)}
                         open={sshMenuOpen}
                         onOpenChange={(o) => {
                           if (o) sshPointerClosed.current = false

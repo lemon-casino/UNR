@@ -158,12 +158,20 @@ export function FocusVMWindow(arg1) {
   return window['go']['app']['App']['FocusVMWindow'](arg1);
 }
 
+export function ForceQuitApp() {
+  return window['go']['app']['App']['ForceQuitApp']();
+}
+
 export function GenerateVMSMBIOS(arg1) {
   return window['go']['app']['App']['GenerateVMSMBIOS'](arg1);
 }
 
 export function GetActiveTheme() {
   return window['go']['app']['App']['GetActiveTheme']();
+}
+
+export function GetDefenderExclusionCommand() {
+  return window['go']['app']['App']['GetDefenderExclusionCommand']();
 }
 
 export function GetLicenseTexts() {
@@ -200,6 +208,10 @@ export function GetVMAffinity(arg1) {
 
 export function GetVMDetail(arg1) {
   return window['go']['app']['App']['GetVMDetail'](arg1);
+}
+
+export function GetVMDisplay(arg1) {
+  return window['go']['app']['App']['GetVMDisplay'](arg1);
 }
 
 export function GetVMDriveShareSettings(arg1) {
@@ -332,6 +344,14 @@ export function OpenVMFolder(arg1) {
 
 export function OpenVSCodeSSH(arg1, arg2) {
   return window['go']['app']['App']['OpenVSCodeSSH'](arg1, arg2);
+}
+
+export function OpenWindowsSecurityExclusions() {
+  return window['go']['app']['App']['OpenWindowsSecurityExclusions']();
+}
+
+export function OptimizeVMDisk(arg1) {
+  return window['go']['app']['App']['OptimizeVMDisk'](arg1);
 }
 
 export function PanelBridgeCall(arg1, arg2, arg3) {
@@ -468,6 +488,10 @@ export function SetSyncHostMemorySMBIOS(arg1) {
 
 export function SetVMAffinity(arg1, arg2) {
   return window['go']['app']['App']['SetVMAffinity'](arg1, arg2);
+}
+
+export function SetVMDisplay(arg1, arg2) {
+  return window['go']['app']['App']['SetVMDisplay'](arg1, arg2);
 }
 
 export function SetVMDriveShareSettings(arg1, arg2, arg3) {

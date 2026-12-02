@@ -798,12 +798,13 @@ func (c *Client) Start(ctx context.Context, name string, stdout, stderr io.Write
 	return c.run(ctx, stdout, stderr, "start", name)
 }
 
-func (c *Client) Stop(ctx context.Context, name string, stdout, stderr io.Writer) error {
-	return c.run(ctx, stdout, stderr, "stop", name)
+func (c *Client) Stop(ctx context.Context, name string, stdout, stderr io.Writer, flags ...string) error {
+	args := append([]string{"stop"}, flags...)
+	return c.run(ctx, stdout, stderr, append(args, name)...)
 }
 
 func (c *Client) StopForce(ctx context.Context, name string, stdout, stderr io.Writer) error {
-	return c.run(ctx, stdout, stderr, "stop", "--force", name)
+	return c.Stop(ctx, name, stdout, stderr, "--force")
 }
 
 func (c *Client) Eject(ctx context.Context, name string, stdout, stderr io.Writer) error {

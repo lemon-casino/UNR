@@ -90,9 +90,13 @@ export function FinishInstall(arg1:string):Promise<void>;
 
 export function FocusVMWindow(arg1:string):Promise<void>;
 
+export function ForceQuitApp():Promise<void>;
+
 export function GenerateVMSMBIOS(arg1:string):Promise<opencore.SMBIOSIdentity>;
 
 export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
+
+export function GetDefenderExclusionCommand():Promise<string>;
 
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
@@ -111,6 +115,8 @@ export function GetTasks():Promise<Array<app.Task>>;
 export function GetVMAffinity(arg1:string):Promise<app.VMAffinityStatus>;
 
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
+
+export function GetVMDisplay(arg1:string):Promise<app.VMDisplayStatus>;
 
 export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSettings>;
 
@@ -177,6 +183,10 @@ export function OpenURL(arg1:string):Promise<void>;
 export function OpenVMFolder(arg1:string):Promise<void>;
 
 export function OpenVSCodeSSH(arg1:string,arg2:string):Promise<void>;
+
+export function OpenWindowsSecurityExclusions():Promise<void>;
+
+export function OptimizeVMDisk(arg1:string):Promise<reims.DiskCompactResult>;
 
 export function PanelBridgeCall(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
@@ -245,6 +255,8 @@ export function SetShortcutRemap(arg1:config.ShortcutRemapConfig):Promise<config
 export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;
 
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
+
+export function SetVMDisplay(arg1:string,arg2:string):Promise<app.VMDisplayStatus>;
 
 export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<string>):Promise<app.DriveShareSettings>;
 

@@ -14,6 +14,7 @@ const (
 	flagSafeMode    = "--safe-mode"
 	flagStartVM     = "--start-vm="
 	flagStartResult = "--start-result="
+	flagCloseVM     = "--close-vm="
 	flagWaitPID     = "--wait-pid="
 )
 
@@ -30,6 +31,8 @@ type WindowArgs struct {
 	// StartResult is a file the window writes a StartResult to once StartVM
 	// has returned, so the command that asked can report it.
 	StartResult string
+	// CloseVM asks the running client to show a confirmation over the VM display.
+	CloseVM string
 	// WaitPID is a Lemon-UNR process that is quitting after installing an
 	// update: the new window waits for it to exit before taking the
 	// single-instance lock, which it would otherwise hand straight back to it.
@@ -50,6 +53,11 @@ func ParseWindowArgs(args []string) (w WindowArgs, ok bool) {
 			w.StartVM = strings.TrimPrefix(a, flagStartVM)
 		case strings.HasPrefix(a, flagStartResult):
 			w.StartResult = strings.TrimPrefix(a, flagStartResult)
+		case strings.HasPrefix(a, flagCloseVM):
+			w.CloseVM = strings.TrimPrefix(a, flagCloseVM)
+			if w.CloseVM == "" {
+				return WindowArgs{}, false
+			}
 		case strings.HasPrefix(a, flagWaitPID):
 			pid, err := strconv.ParseUint(strings.TrimPrefix(a, flagWaitPID), 10, 32)
 			if err != nil || pid == 0 {
@@ -77,6 +85,9 @@ func (w WindowArgs) Args() []string {
 	}
 	if w.StartResult != "" {
 		out = append(out, flagStartResult+w.StartResult)
+	}
+	if w.CloseVM != "" {
+		out = append(out, flagCloseVM+w.CloseVM)
 	}
 	if w.WaitPID != 0 {
 		out = append(out, flagWaitPID+strconv.FormatUint(uint64(w.WaitPID), 10))

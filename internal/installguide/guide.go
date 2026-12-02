@@ -94,21 +94,23 @@ const (
 )
 
 type content struct {
-	stage     string
-	stageTone tone
-	title     string
-	body      string
-	code      string
-	left      string
-	right     string
-	extra     string
-	jump      string
-	fold      string
-	inputHint string
-	prev      page
-	next      page
-	alt       page
-	isConfirm bool
+	stage        string
+	stageTone    tone
+	title        string
+	body         string
+	code         string
+	left         string
+	right        string
+	extra        string
+	jump         string
+	fold         string
+	inputHint    string
+	prev         page
+	next         page
+	alt          page
+	isConfirm    bool
+	cancel       string
+	disableRight bool
 }
 
 func (g Guide) preferences() (i18n.Locale, Theme) {

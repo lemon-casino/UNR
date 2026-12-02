@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, Plus, PowerOff, RotateCcw, Trash2 } from 'lucide-react'
 import React, { useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { getLocaleOptions, I18nKey, t } from '../i18n'
@@ -33,6 +33,7 @@ export const AppSettingsPage: React.FC<Props> = ({
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { host, config, optimizations } = state
+  const quitMode = state.quit_mode
 
   const [shortcutBusy, setShortcutBusy] = useState(false)
   const [shortcutsExpanded, setShortcutsExpanded] = useState(false)
@@ -58,6 +59,14 @@ export const AppSettingsPage: React.FC<Props> = ({
     const dir = await api.PickDirectory(tr('hostDataRoot'))
     if (dir) await api.SetDataRoot(dir)
   })
+
+  const forceQuit = async () => {
+    try {
+      await api.ForceQuitApp()
+    } catch (e) {
+      onError(tr('quitFailed'), e)
+    }
+  }
 
   const remap: ShortcutRemapConfig = config.shortcut_remap ?? { enabled: false, bindings: [] }
   const bindings = remap.bindings ?? []
@@ -187,6 +196,17 @@ export const AppSettingsPage: React.FC<Props> = ({
                 checked={config.minimize_to_tray !== false}
                 onChange={(checked) => guard(() => api.SetMinimizeToTray(checked))()}
               />
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('forceQuitAppTitle')}</div>
+              <div className="row-sub">{tr('forceQuitAppSub')}</div>
+            </div>
+            <div className="row-right">
+              <Button variant="danger" onClick={forceQuit} busy={quitMode === 'force'} icon={<PowerOff size={14} aria-hidden="true" />}>
+                {tr(quitMode === 'force' ? 'forceQuitInProgress' : 'forceQuitAppButton')}
+              </Button>
             </div>
           </div>
         </div>

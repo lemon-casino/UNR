@@ -67,6 +67,18 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 	}{id: myID, cancel: cancel}
 	vmMonitors.mu.Unlock()
 
+	if vmstart.ReadVMDisplay(detail.Directory).TargetDisplay != "" {
+		go func() {
+			positionCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			ticker := time.NewTicker(250 * time.Millisecond)
+			defer ticker.Stop()
+			a.positionVMDisplayOnStart(positionCtx, detail, ticker.C, func(ctx context.Context) (int, error) {
+				return a.displayVMPID(ctx, detail.Name)
+			})
+		}()
+	}
+
 	go func() {
 		defer func() {
 			cancel()

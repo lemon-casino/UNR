@@ -29,10 +29,29 @@ type DiskResizeResult struct {
 }
 
 type DiskCompactResult struct {
-	Path           string `json:"path"`
-	BeforeBytes    uint64 `json:"before_bytes"`
-	AfterBytes     uint64 `json:"after_bytes"`
-	ReclaimedBytes uint64 `json:"reclaimed_bytes"`
+	ExtendedL2Enabled bool   `json:"extended_l2_enabled,omitempty"`
+	Path              string `json:"path"`
+	BeforeBytes       uint64 `json:"before_bytes"`
+	AfterBytes        uint64 `json:"after_bytes"`
+	ReclaimedBytes    uint64 `json:"reclaimed_bytes"`
+}
+
+type CompactDiskOptions struct {
+	EnableExtendedL2 bool
+}
+
+func ResolveCompactQCOW2Options(src QCOW2CreateOptions, opts CompactDiskOptions) QCOW2CreateOptions {
+	if !opts.EnableExtendedL2 {
+		return src
+	}
+	if src.Compat == "" || src.Compat == "0.10" {
+		src.Compat = "1.1"
+	}
+	src.ExtendedL2 = boolPtr(true)
+	if src.ClusterSize == 0 {
+		src.ClusterSize = 65536
+	}
+	return src
 }
 
 var reResizeSpec = regexp.MustCompile(`^(?i)(\+)?\s*(\d+)\s*([GM])$`)
@@ -370,9 +389,10 @@ func ResizeDisk(ctx context.Context, qemuImgPath string, env []string, diskPath,
 // compacted sparse qcow2 file, verifies it with `qemu-img check`, and atomically
 // swaps it into place to reclaim deleted/TRIMmed host disk space.
 func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath string, stdout, stderr io.Writer) (DiskCompactResult, error) {
-	if _, err := os.Stat(qemuImgPath); err != nil {
-		return DiskCompactResult{}, fmt.Errorf("qemu-img not found in runtime (%s): %w", qemuImgPath, err)
-	}
+	return CompactDiskWithOptions(ctx, qemuImgPath, env, diskPath, CompactDiskOptions{}, stdout, stderr)
+}
+
+func CompactDiskWithOptions(ctx context.Context, qemuImgPath string, env []string, diskPath string, compactOpts CompactDiskOptions, stdout, stderr io.Writer) (DiskCompactResult, error) {
 	before, err := host.InspectDiskUsage(diskPath)
 	if err != nil {
 		return DiskCompactResult{}, fmt.Errorf("inspect disk %s: %w", diskPath, err)
@@ -384,6 +404,12 @@ func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath
 		return DiskCompactResult{}, err
 	} else if hasBacking {
 		return DiskCompactResult{}, fmt.Errorf("cannot compact a CoW overlay disk directly (it shares a backing image); compact the base VM instead")
+	}
+	if before.SnapshotCount > 0 {
+		return DiskCompactResult{}, fmt.Errorf("cannot compact or optimize a qcow2 disk while it has %d restore point(s); delete internal snapshots first so they are not lost", before.SnapshotCount)
+	}
+	if _, err := os.Stat(qemuImgPath); err != nil {
+		return DiskCompactResult{}, fmt.Errorf("qemu-img not found in runtime (%s): %w", qemuImgPath, err)
 	}
 
 	dir := filepath.Dir(diskPath)
@@ -400,6 +426,7 @@ func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath
 	if err != nil {
 		return DiskCompactResult{}, fmt.Errorf("inspect source qcow2 options: %w", err)
 	}
+	opts = ResolveCompactQCOW2Options(opts, compactOpts)
 
 	tmpPath := diskPath + ".compact.tmp"
 	bakPath := diskPath + ".compact.bak"
@@ -432,24 +459,29 @@ func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath
 		return DiskCompactResult{}, fmt.Errorf("swap disk backup: %w", err)
 	}
 	if err := os.Rename(tmpPath, diskPath); err != nil {
-		_ = os.Rename(bakPath, diskPath)
+		if restoreErr := os.Rename(bakPath, diskPath); restoreErr != nil {
+			return DiskCompactResult{}, fmt.Errorf("replace compacted disk: %w (rollback from %s also failed: %v)", err, bakPath, restoreErr)
+		}
 		return DiskCompactResult{}, fmt.Errorf("replace compacted disk: %w", err)
 	}
 	_ = os.Remove(bakPath)
 
 	after, err := host.InspectDiskUsage(diskPath)
 	afterBytes := before.ActualBytes
+	extendedL2 := opts.ExtendedL2 != nil && *opts.ExtendedL2
 	if err == nil {
 		afterBytes = after.ActualBytes
+		extendedL2 = after.ExtendedL2
 	}
 	var reclaimed uint64
 	if before.ActualBytes > afterBytes {
 		reclaimed = before.ActualBytes - afterBytes
 	}
 	return DiskCompactResult{
-		Path:           diskPath,
-		BeforeBytes:    before.ActualBytes,
-		AfterBytes:     afterBytes,
-		ReclaimedBytes: reclaimed,
+		ExtendedL2Enabled: extendedL2,
+		Path:              diskPath,
+		BeforeBytes:       before.ActualBytes,
+		AfterBytes:        afterBytes,
+		ReclaimedBytes:    reclaimed,
 	}, nil
 }

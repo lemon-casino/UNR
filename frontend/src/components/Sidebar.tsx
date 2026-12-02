@@ -1,7 +1,7 @@
 import * as Ctx from '@radix-ui/react-context-menu'
 import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Maximize2, Pause, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
 import React, { useRef } from 'react'
-import { I18nKey, t } from '../i18n'
+import { I18nKey, localeDir, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
 import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { VersionArt } from './VersionArt'
@@ -136,7 +136,7 @@ export const Sidebar: React.FC<Props> = ({
             )
             if (!onVMContextAction) return trigger
             return (
-              <Ctx.Root key={vm.name}>
+              <Ctx.Root key={vm.name} dir={localeDir(locale)}>
                 <Ctx.Trigger
                   asChild
                   onContextMenu={(e) => {

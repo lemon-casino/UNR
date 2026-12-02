@@ -19,6 +19,7 @@ const (
 	idRight     = 112
 	idExtra     = 113
 	idJump      = 114
+	idCancel    = 2 // IDCANCEL, including Escape in the dialog message loop.
 	wmAction    = 0x8001
 )
 
@@ -50,6 +51,9 @@ func dialogTemplate(p page, c content, locale i18n.Locale) []uint16 {
 		if class == button {
 			style |= 1          // WS_TABSTOP
 			controlStyle = 0x0b // BS_OWNERDRAW
+			if id == idRight && c.disableRight {
+				style |= 0x0800 // WS_DISABLED
+			}
 		} else {
 			controlStyle = 0x0d // SS_OWNERDRAW
 		}
@@ -89,6 +93,9 @@ func dialogTemplate(p page, c content, locale i18n.Locale) []uint16 {
 	if c.right != "" {
 		item(button, idRight, c.right)
 	}
+	if c.cancel != "" {
+		item(button, idCancel, c.cancel)
+	}
 	if c.jump != "" {
 		item(button, idJump, c.jump)
 	}
@@ -127,12 +134,12 @@ var dialogProc = syscall.NewCallback(func(hwnd, msg, wp, lp uintptr) uintptr {
 		}
 	case 0x0111: // WM_COMMAND
 		id := wp & 0xffff
-		if wp>>16 == 0 && (id == idFold || id == idLeft || id == idRight || id == idExtra || id == idJump || id == 2) {
+		if wp>>16 == 0 && (id == idFold || id == idLeft || id == idRight || id == idExtra || id == idJump || id == idCancel) {
 			postMessage.Call(hwnd, wmAction, id, 0)
 			return 1
 		}
 	case 0x0010: // WM_CLOSE: leave a way to reopen the guide.
-		postMessage.Call(hwnd, wmAction, 2, 0)
+		postMessage.Call(hwnd, wmAction, idCancel, 0)
 		return 1
 	case 0x0082: // WM_NCDESTROY
 		cleanupPanelState(hwnd)

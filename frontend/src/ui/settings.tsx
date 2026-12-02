@@ -122,7 +122,10 @@ export function Segmented<V extends string | number>({ options, value, onChange,
       return next
     })
   }
-  useLayoutEffect(measure, [value, options])
+  const optionsSig = options.map((o) => `${String(o.value)}\x1f${o.label}`).join('\x1e')
+  const docDir = typeof document !== 'undefined' ? document.documentElement.dir : ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(measure, [value, optionsSig, wide, docDir])
   useEffect(() => {
     if (!box.current || typeof ResizeObserver === 'undefined') return
     let raf = 0
@@ -142,12 +145,13 @@ export function Segmented<V extends string | number>({ options, value, onChange,
   }, [])
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     const enabled = options.filter((o) => !o.disabled)
     const i = enabled.findIndex((o) => o.value === value)
     const isRTL = box.current ? getComputedStyle(box.current).direction === 'rtl' : false
-    const delta = (e.key === 'ArrowRight') !== isRTL ? 1 : -1
+    const forward = e.key === 'ArrowDown' || (e.key === 'ArrowRight' && !isRTL) || (e.key === 'ArrowLeft' && isRTL)
+    const delta = forward ? 1 : -1
     const next = enabled[(i + delta + enabled.length) % enabled.length]
     if (next) {
       onChange(next.value)
@@ -396,8 +400,9 @@ export function PopupSelect<V extends string>({ value, options, onChange, label,
   id?: string
 }) {
   const cur = options.find((o) => o.value === value)
+  const dir: 'ltr' | 'rtl' = typeof document !== 'undefined' && document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr'
   return (
-    <Menu.Root modal={false}>
+    <Menu.Root dir={dir} modal={false}>
       <Menu.Trigger asChild>
         <button type="button" id={id} className={`popup-btn${wide ? ' popup-wide' : ''}`} aria-label={label}>
           <span className="popup-value">

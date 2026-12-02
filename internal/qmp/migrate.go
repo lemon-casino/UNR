@@ -13,9 +13,14 @@ import (
 const (
 	// DefaultMultifdChannels is the parallel I/O channel count used for
 	// mapped-ram file snapshots on Windows.
-	DefaultMultifdChannels = 4
+	DefaultMultifdChannels = 8
 
-	migratePollInterval = 200 * time.Millisecond
+	// UnlimitedMigrationBandwidth disables QEMU's default 128 MiB/s throttle
+	// (RATE_LIMIT_DISABLED = 0 in migration/migration-stats.h) for paused
+	// local snapshot writes.
+	UnlimitedMigrationBandwidth = 0
+
+	migratePollInterval = 100 * time.Millisecond
 	migrateCmdTimeout   = 2 * time.Minute
 	migrateTotalTimeout = 15 * time.Minute
 )
@@ -118,7 +123,8 @@ func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgr
 		return fmt.Errorf("VM remained running after stop (status=%s)", st.Status)
 	}
 
-	if err := configureMappedRAM(c); err != nil {
+	directIO, err := configureMappedRAM(c, true)
+	if err != nil {
 		tryResumePaused(c)
 		return err
 	}
@@ -126,22 +132,21 @@ func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgr
 	args := map[string]any{
 		"channels": fileChannels(vmstatePath),
 	}
-	if err := c.ExecuteWithTimeout("migrate", args, migrateCmdTimeout); err != nil {
-		var rejected *commandError
-		if errors.As(err, &rejected) {
-			tryResumePaused(c)
-			return fmt.Errorf("%w: start snapshot save: %w", ErrIncompleteSuspend, err)
+	err = runSuspendMigration(ctx, c, args, onProgress)
+	if directIO && errors.Is(err, ErrIncompleteSuspend) && isDirectIOErr(err) {
+		// Fall back to buffered file I/O if the target volume rejects Win32
+		// direct I/O (e.g., compressed directory or unsupported filesystem).
+		if st, stErr := queryVMStatus(c); stErr == nil && !st.Running && st.Status == "paused" {
+			if disableErr := c.ExecuteWithTimeout("migrate-set-parameters", map[string]any{"direct-io": false}, 15*time.Second); disableErr == nil {
+				err = runSuspendMigration(ctx, c, args, onProgress)
+			}
 		}
-		return &unknownSuspendOutcome{fmt.Errorf("start snapshot save: %w", err)}
 	}
-
-	if err := waitMigrateDone(ctx, c, onProgress); err != nil {
-		var failed *migrationFailure
-		if errors.As(err, &failed) {
+	if err != nil {
+		if errors.Is(err, ErrIncompleteSuspend) {
 			tryResumePaused(c)
-			return fmt.Errorf("%w: save snapshot: %w", ErrIncompleteSuspend, err)
 		}
-		return &unknownSuspendOutcome{fmt.Errorf("save snapshot: %w", err)}
+		return err
 	}
 	if seal != nil {
 		if err := seal(c); err != nil {
@@ -182,7 +187,9 @@ func ResumeFromFile(ctx context.Context, vmDir, vmstatePath string, onProgress f
 }
 
 func resumeFromFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgress func(MigrateProgress)) error {
-	if err := configureMappedRAM(c); err != nil {
+	// Keep direct-io disabled on incoming resume so OS read-ahead accelerates
+	// sparse mapped-ram bitmap reads.
+	if _, err := configureMappedRAM(c, false); err != nil {
 		return err
 	}
 	args := map[string]any{
@@ -215,7 +222,7 @@ func QuitVM(ctx context.Context, vmDir string) error {
 	return nil
 }
 
-func configureMappedRAM(c *Conn) error {
+func configureMappedRAM(c *Conn, enableDirectIO bool) (bool, error) {
 	caps := map[string]any{
 		"capabilities": []map[string]any{
 			{"capability": "mapped-ram", "state": true},
@@ -223,15 +230,28 @@ func configureMappedRAM(c *Conn) error {
 		},
 	}
 	if err := c.ExecuteWithTimeout("migrate-set-capabilities", caps, 15*time.Second); err != nil {
-		return fmt.Errorf("enable mapped-ram/multifd capabilities: %w", err)
+		return false, fmt.Errorf("enable mapped-ram/multifd capabilities: %w", err)
 	}
 	params := map[string]any{
+		"max-bandwidth":    UnlimitedMigrationBandwidth,
 		"multifd-channels": DefaultMultifdChannels,
 	}
 	if err := c.ExecuteWithTimeout("migrate-set-parameters", params, 15*time.Second); err != nil {
-		return fmt.Errorf("set multifd-channels: %w", err)
+		return false, fmt.Errorf("set migration parameters: %w", err)
 	}
-	return nil
+	if !enableDirectIO {
+		return false, nil
+	}
+	if err := c.ExecuteWithTimeout("migrate-set-parameters", map[string]any{"direct-io": true}, 15*time.Second); err != nil {
+		var rejected *commandError
+		if errors.As(err, &rejected) {
+			// Older QEMU builds without Win32 direct-io reject the parameter;
+			// continue with buffered multifd I/O.
+			return false, nil
+		}
+		return false, fmt.Errorf("enable direct-io migration parameter: %w", err)
+	}
+	return true, nil
 }
 
 func fileChannels(vmstatePath string) []map[string]any {
@@ -356,6 +376,29 @@ func dialMigrateConnWithRetry(ctx context.Context, network, addr string, timeout
 		}
 		sleep(ctx, 100*time.Millisecond)
 	}
+}
+
+func runSuspendMigration(ctx context.Context, c *Conn, args map[string]any, onProgress func(MigrateProgress)) error {
+	if err := c.ExecuteWithTimeout("migrate", args, migrateCmdTimeout); err != nil {
+		var rejected *commandError
+		if errors.As(err, &rejected) {
+			return fmt.Errorf("%w: start snapshot save: %w", ErrIncompleteSuspend, err)
+		}
+		return &unknownSuspendOutcome{fmt.Errorf("start snapshot save: %w", err)}
+	}
+	if err := waitMigrateDone(ctx, c, onProgress); err != nil {
+		var failed *migrationFailure
+		if errors.As(err, &failed) {
+			return fmt.Errorf("%w: save snapshot: %w", ErrIncompleteSuspend, err)
+		}
+		return &unknownSuspendOutcome{fmt.Errorf("save snapshot: %w", err)}
+	}
+	return nil
+}
+
+func isDirectIOErr(err error) bool {
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "direct i/o") || strings.Contains(s, "direct-io") || strings.Contains(s, "o_direct")
 }
 
 func isConnClosedErr(err error) bool {

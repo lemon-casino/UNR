@@ -126,6 +126,7 @@ func Inspect(dataRoot string) Report {
 		memSpecCopy = &cp
 	}
 	rep := Report{
+		DefenderRealtimeActive:    probeDefenderRealtime(),
 		OS:                        "windows",
 		Arch:                      runtime.GOARCH,
 		LogicalCPUs:               runtime.NumCPU(),
@@ -169,9 +170,10 @@ func Inspect(dataRoot string) Report {
 	if ms, ok := memoryStatus(); ok {
 		rep.MemoryLoadPct = int(ms.MemoryLoad)
 	}
-	if limitGB, availGB, ok := probeCommitGB(); ok {
+	if limitGB, availGB, growthGB, ok := probeCommitGB(); ok {
 		rep.CommitLimitGB = limitGB
 		rep.CommitAvailGB = availGB
+		rep.PagingFileGrowthGB = growthGB
 	}
 	if freeGB, ok := probeFreeDiskGB(dataRoot); ok {
 		rep.FreeDiskGB = freeGB
@@ -443,16 +445,26 @@ func probeMemoryGB() (totalGB, availGB float64, ok bool) {
 	return float64(ms.TotalPhys) / gb, float64(ms.AvailPhys) / gb, true
 }
 
-// probeCommitGB reads the system commit limit and what is still free in it.
-// GlobalMemoryStatusEx's "page file" fields are the commit limit and the
-// available commit for the system (not the page file alone).
-func probeCommitGB() (limitGB, availGB float64, ok bool) {
+// probeCommitGB reads the commit limit Windows can reach and the commit it can
+// still grant, including what the paging files can still grow
+// (CommitHeadroom). GlobalMemoryStatusEx's "page file" fields are the current
+// commit limit and free commit (not the page file alone); growthGB is the
+// part added on top of them. When the paging files can't be read, growth is
+// taken as zero and the current values stand.
+func probeCommitGB() (limitGB, availGB, growthGB float64, ok bool) {
 	ms, ok := memoryStatus()
 	if !ok {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	const gb = 1024 * 1024 * 1024
-	return float64(ms.TotalPageFile) / gb, float64(ms.AvailPageFile) / gb, true
+	limitGB, availGB = float64(ms.TotalPageFile)/gb, float64(ms.AvailPageFile)/gb
+	files, err := probePagingFiles()
+	if err != nil {
+		return limitGB, availGB, 0, true
+	}
+	growthGB = PagingFileGrowthGB(files)
+	limitGB, availGB = CommitHeadroom(limitGB, availGB, files)
+	return limitGB, availGB, growthGB, true
 }
 
 func memoryStatus() (memoryStatusEx, bool) {
@@ -462,9 +474,10 @@ func memoryStatus() (memoryStatusEx, bool) {
 	return ms, r != 0
 }
 
-// CommitAvailGB is the commit memory free right now (for start-time checks).
+// CommitAvailGB is the commit memory Windows can grant right now, paging file
+// growth included (for start-time checks).
 func CommitAvailGB() (float64, bool) {
-	_, avail, ok := probeCommitGB()
+	_, avail, _, ok := probeCommitGB()
 	return avail, ok
 }
 

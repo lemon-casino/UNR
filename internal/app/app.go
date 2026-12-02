@@ -34,6 +34,18 @@ import (
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+func (a *App) OpenWindowsSecurityExclusions() error {
+	a.emitLog("host", "Opening Windows Security settings...")
+	return host.OpenWindowsSecurityExclusions()
+}
+
+func (a *App) GetDefenderExclusionCommand() string {
+	a.mu.Lock()
+	dataRoot := a.cfg.DataRoot
+	a.mu.Unlock()
+	return host.DefenderExclusionCommand(dataRoot)
+}
+
 type PendingChange struct {
 	Field string `json:"field"`
 	From  string `json:"from"`
@@ -41,6 +53,7 @@ type PendingChange struct {
 }
 
 type AppState struct {
+	QuitMode       string                     `json:"quit_mode,omitempty"`
 	Config         *config.Config             `json:"config"`
 	Host           host.Report                `json:"host"`
 	Optimizations  []host.Optimization        `json:"optimizations"`
@@ -87,6 +100,8 @@ type App struct {
 	dragDropBridge        *host.DragDropBridge
 	trayMgr               *tray.Manager
 	allowQuit             bool
+	quitMode              string
+	vmStarts              sync.WaitGroup
 	lastVMs               []reims.VMListItem
 	lastVMsAt             time.Time     // when pollVMs last refreshed lastVMs; zero = stale
 	pollWake              chan struct{} // wakePoll: run pollVMs now instead of at its next tick
@@ -103,6 +118,9 @@ type App struct {
 	runtimeKinds          *rt.KindRegistry
 	uiHealth              uiHealthState
 	themeMode             installguide.Theme
+	vmClosePrompts        sync.Map
+	displayHost           vmDisplayHost
+	displayPlacements     sync.Map
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -135,6 +153,7 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 		diskPaths:      make(map[string]cachedDiskPath),
 		procSamples:    make(map[string]host.ProcessSample),
 		uiHealth:       uiHealthState{windowHidden: launch.Background},
+		displayHost:    vmDisplayHost{displays: host.ConnectedDisplays, move: host.MoveProcessWindowToDisplay},
 	}
 	return a, Lifecycle{
 		OnStartup:              a.startup,
@@ -187,10 +206,17 @@ func (a *App) startIMEBridge() {
 func (a *App) beforeClose(ctx context.Context) bool {
 	a.mu.Lock()
 	allow := a.allowQuit
+	quitting := a.quitMode != ""
 	toTray := a.cfg.ShouldMinimizeToTray()
 	hasTray := a.trayMgr != nil
 	a.mu.Unlock()
-	if !allow && toTray && hasTray {
+	if allow {
+		return false
+	}
+	if quitting {
+		return true
+	}
+	if toTray && hasTray {
 		a.setWindowHidden(true)
 		wailsRuntime.WindowHide(ctx)
 		return true
@@ -683,7 +709,11 @@ func (a *App) GetState() AppState {
 		activeGuides = guideMgr.ActiveNames()
 	}
 
+	a.mu.Lock()
+	quitMode := a.quitMode
+	a.mu.Unlock()
 	return AppState{
+		QuitMode:            quitMode,
 		Config:              &cfgCopy,
 		Host:                rep,
 		Optimizations:       opts,
@@ -782,28 +812,8 @@ func (a *App) ShowMainWindow() {
 // RequestClose handles the custom titlebar close button: hides to system tray
 // when MinimizeToTray is enabled, or quits the application otherwise.
 func (a *App) RequestClose() {
-	if a.ctx == nil {
-		return
-	}
-	a.mu.Lock()
-	toTray := a.cfg.ShouldMinimizeToTray()
-	hasTray := a.trayMgr != nil
-	a.mu.Unlock()
-	if toTray && hasTray {
-		a.setWindowHidden(true)
-		wailsRuntime.WindowHide(a.ctx)
-		return
-	}
-	a.QuitApp()
-}
-
-// QuitApp exits Lemon-UNR completely (bypassing minimize-to-tray).
-func (a *App) QuitApp() {
-	a.mu.Lock()
-	a.allowQuit = true
-	a.mu.Unlock()
 	if a.ctx != nil {
-		wailsRuntime.Quit(a.ctx)
+		wailsRuntime.Quit(a.ctx) // beforeClose applies the window-close preference.
 	}
 }
 
@@ -819,9 +829,7 @@ func (a *App) startTray() {
 			}
 		},
 		OnVMAction: a.trayVMAction,
-		OnQuit: func() {
-			a.QuitApp()
-		},
+		OnQuit:     a.QuitApp,
 		GetSnapshot: func() tray.Snapshot {
 			a.mu.Lock()
 			cfgCopy := *a.cfg
@@ -1439,6 +1447,10 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 }
 
 func (a *App) StartVM(name string) error {
+	if err := a.beginVMStart(); err != nil {
+		return err
+	}
+	defer a.vmStarts.Done()
 	epoch := a.vmDeleteEpoch(name)
 	prep, err := a.prep(name)
 	if err != nil {
@@ -1568,8 +1580,11 @@ func (a *App) StartVM(name string) error {
 	}
 
 	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
-		host.ShouldUseFixedGuestMode(curDetail.Borderless, curDetail.Resolution, rep.PrimaryDisplay) {
+		vmstart.UsesFixedGuestMode(curDetail.Directory, rep.Displays, curDetail.Borderless, curDetail.Resolution) {
 		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	}
+	if prep.Runtime.Manifest.HasCapability("client-window-close") {
+		c.Env = append(c.Env, vmCloseRequestEnv(name)...)
 	}
 
 	a.mu.Lock()
@@ -1619,7 +1634,15 @@ func (a *App) StopVM(name string, force bool) error {
 	if err != nil {
 		return err
 	}
-	release, err := vmstart.LockVMForStop(a.baseCtx(), c, name, force)
+	if force {
+		return a.stopVM(a.baseCtx(), c, name, "--force")
+	}
+	return a.stopVM(a.baseCtx(), c, name)
+}
+
+func (a *App) stopVM(ctx context.Context, c *reims.Client, name string, flags ...string) error {
+	force := slices.Contains(flags, "--force")
+	release, err := vmstart.LockVMForStop(ctx, c, name, force)
 	if err != nil {
 		return err
 	}
@@ -1640,11 +1663,7 @@ func (a *App) StopVM(name string, force bool) error {
 
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
-	if force {
-		err = c.StopForce(context.Background(), name, w, w)
-	} else {
-		err = c.Stop(context.Background(), name, w, w)
-	}
+	err = c.Stop(ctx, name, w, w, flags...)
 	if err != nil {
 		a.mu.Lock()
 		delete(a.transitions, name)

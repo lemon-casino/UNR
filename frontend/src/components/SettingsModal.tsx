@@ -12,6 +12,9 @@ import {
   formatBytes,
   gpuCompatHint,
   gpuOptionValue,
+  humanDisplayFallbackName,
+  humanDisplayMeta,
+  humanDisplayTitle,
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
@@ -24,15 +27,18 @@ import {
   recommendedMemoryGB,
   recommendedResolution,
   shortGPUName,
+  sortDisplaysForPicker,
   sshCommand,
 } from '../lib/format'
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { useVMStats } from '../lib/vmStats'
-import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, PortConflict, PortForwardBindAddr, PortForwardItem, PortForwardProtocol, ProxyShareConfig, ProxyShareMode, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, SSHProbeResult, ValidationIssue, VMAffinityStatus, VMDetail, VMNetworkStatus, VMStats } from '../types'
+import { DiskCompactResult, DiskResizeResult, DisplayInfo, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, PortConflict, PortForwardBindAddr, PortForwardItem, PortForwardProtocol, ProxyShareConfig, ProxyShareMode, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, SSHProbeResult, ValidationIssue, VMAffinityStatus, VMDetail, VMNetworkStatus, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
+import type { ToastInput } from '../ui/toast'
 import { api } from '../wails'
+import type { app as WailsApp } from '../../wailsjs/go/models'
 import { formatAffinitySummary } from './AffinityDialog'
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
@@ -79,6 +85,7 @@ const FIELDS = Object.keys(FIELD_CAT) as Field[]
 
 const LOG_LEVELS = ['error', 'warn', 'info', 'debug', 'trace'] as const
 const CUSTOM = '__custom'
+const PRIMARY_DISPLAY_OPT = '__primary'
 const RES_RE = /^\s*\d{3,5}\s*[x×]\s*\d{3,5}\s*$/i
 
 const normPath = (s: string | undefined) => (s ?? '').replace(/\//g, '\\').toLowerCase()
@@ -146,11 +153,12 @@ interface Props {
   affinityVersion?: number
   /** Re-probe the host, e.g. after Windows' processor scheduling may have changed. */
   onHostChanged?: () => void
+  onToast: (toast: ToastInput) => void
   onClose: () => void
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onTypeText, typingBusy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onTypeText, typingBusy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onToast, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -161,9 +169,10 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const [err, setErr] = useState('')
   const [form, setForm] = useState<SetOpts>(base)
   const [resizeInput, setResizeInput] = useState('+64G')
-  const [diskOpBusy, setDiskOpBusy] = useState<'resize' | 'compact' | ''>('')
+  const [diskOpBusy, setDiskOpBusy] = useState<'resize' | 'compact' | 'optimize' | ''>('')
   const [resizeResult, setResizeResult] = useState<DiskResizeResult | null>(null)
   const [compactResult, setCompactResult] = useState<DiskCompactResult | null>(null)
+  const [optimizeResult, setOptimizeResult] = useState<DiskCompactResult | null>(null)
   const [driveSettings, setDriveSettings] = useState<DriveShareSettings | null>(null)
   const [driveBusy, setDriveBusy] = useState(false)
   const driveBusyRef = useRef(false)
@@ -180,6 +189,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const gtConnected = liveStats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
   const gtAgentVersion = liveStats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
   const [affinityStatus, setAffinityStatus] = useState<VMAffinityStatus | null>(null)
+  const [displayStatus, setDisplayStatus] = useState<WailsApp.VMDisplayStatus | null>(null)
+  const [displayBusy, setDisplayBusy] = useState(false)
+  const [displayErr, setDisplayErr] = useState('')
+  const displayBusyRef = useRef(false)
+  const displayReqSeqRef = useRef(0)
   const [vmPlugins, setVmPlugins] = useState<PluginInfo[]>([])
   const [vmPluginVals, setVmPluginVals] = useState<Record<string, Record<string, unknown>>>({})
   const [smbios, setSmbios] = useState<SMBIOSIdentity | null>(null)
@@ -212,6 +226,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
 
   useEffect(() => {
     let live = true
+    setResizeResult(null)
+    setCompactResult(null)
+    setOptimizeResult(null)
     Promise.all([api.ListPlugins(), api.GetVMPluginSettings(detail.name)])
       .then(([list, vals]) => {
         if (!live) return
@@ -248,11 +265,27 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     )
   }
 
-  const presets = recommendedDisplayPresets(host)
-  const fsPresets = fullscreenDisplayPresets(host)
+  const connectedDisplays = useMemo<DisplayInfo[]>(
+    () => sortDisplaysForPicker(displayStatus?.displays ?? host.displays ?? []),
+    [displayStatus, host.displays],
+  )
+  const activeTargetDisplay = displayStatus
+    ? connectedDisplays.find((d) => d.name === displayStatus.effective_display)
+    : host.primary_display
+  const displayProfile = useMemo(() => displayStatus ? {
+    ...host,
+    primary_display: activeTargetDisplay,
+    display_presets: displayStatus.display_presets,
+    fullscreen_hidpi: displayStatus.fullscreen_hidpi,
+    hidpi_advice: displayStatus.hidpi_advice,
+    recommended_resolution: undefined,
+  } : host, [host, displayStatus, activeTargetDisplay])
+  const presets = recommendedDisplayPresets(displayProfile)
+  const fsPresets = fullscreenDisplayPresets(displayProfile)
   const activePresets: FullscreenDisplayPreset[] = form.borderless ? fsPresets : presets
   const presetHit = activePresets.some((p) => same('resolution', p.resolution, form.resolution))
-  const [customRes, setCustomRes] = useState(!presetHit)
+  const [forceCustomRes, setCustomRes] = useState(false)
+  const customRes = forceCustomRes || !presetHit
   const [customLog, setCustomLog] = useState(!!form.log_level && !(LOG_LEVELS as readonly string[]).includes(form.log_level))
 
   // The detail the panel opened with can be a stale one (reopened right after
@@ -262,10 +295,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   useEffect(() => {
     if (edited.current) return
     setForm(base)
-    const list = base.borderless ? fsPresets : presets
-    setCustomRes(!list.some((p) => same('resolution', p.resolution, base.resolution)))
+    setCustomRes(false)
     setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
-  }, [base]) // presets come from host, which base already follows
+  }, [base])
 
   const set = (patch: Partial<SetOpts>) => {
     edited.current = true
@@ -276,12 +308,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const dirty = (f: Field) => !same(f, form[f], base[f])
   const reset = (f: Field) => () => {
     set({ [f]: base[f] } as Partial<SetOpts>)
-    if (f === 'resolution' || f === 'borderless') {
-      const nextBorderless = f === 'borderless' ? base.borderless : form.borderless
-      const nextRes = f === 'resolution' ? base.resolution : form.resolution
-      const list = nextBorderless ? fsPresets : presets
-      setCustomRes(!list.some((p) => same('resolution', p.resolution, nextRes)))
-    }
+    if (f === 'resolution' || f === 'borderless') setCustomRes(false)
     if (f === 'log_level') setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
   }
   const changed = FIELDS.filter(dirty)
@@ -336,6 +363,37 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       .catch(() => {})
     return () => { active = false }
   }, [detail.name, running, affinityVersion])
+
+  const hostDisplaysSig = (host.displays ?? [])
+    .map((d) => `${d.name ?? ''}:${d.friendly_name ?? ''}:${d.width}x${d.height}@${d.scale_pct}:${d.refresh_hz ?? 0}:${d.work_width ?? 0}x${d.work_height ?? 0}:${d.primary ? 1 : 0}`)
+    .join('|')
+
+  useEffect(() => {
+    displayReqSeqRef.current += 1
+    displayBusyRef.current = false
+    setDisplayStatus(null)
+    setDisplayBusy(false)
+    setDisplayErr('')
+  }, [detail.name])
+
+  useEffect(() => {
+    let active = true
+    const reqSeq = displayReqSeqRef.current
+    if (displayBusyRef.current) return () => { active = false }
+    api.GetVMDisplay(detail.name)
+      .then((st) => {
+        if (active && displayReqSeqRef.current === reqSeq) {
+          setDisplayStatus(st)
+          setDisplayErr('')
+        }
+      })
+      .catch((e) => {
+        if (active && displayReqSeqRef.current === reqSeq) {
+          setDisplayErr(parseAppError(e).summary)
+        }
+      })
+    return () => { active = false }
+  }, [detail.name, running, hostDisplaysSig, cat === 'display'])
 
   useEffect(() => {
     let active = true
@@ -637,6 +695,59 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const handleRemoveFolder = (folderID: string) =>
     runFolderOp((vmName) => api.RemoveVMSharedFolder(vmName, folderID))
 
+  const numberedDisplay = (n: number) => tr('targetDisplayNumbered', { n })
+
+  const displayErrorToast = (title: string, error: unknown) => {
+    const parsed = parseAppError(error)
+    onToast({
+      kind: 'error',
+      title,
+      description: parsed.summary,
+      errorCode: parsed.code,
+      rawDetail: parsed.rawDetail,
+      detailsLabel: tr('errRawDetailsToggle'),
+      copyDetailsLabel: tr('errCopyDetails'),
+    })
+  }
+
+  const handleTargetDisplayChange = async (nextValue: string) => {
+    if (busy || displayBusyRef.current || displayStatus === null) return
+    const nextTarget = nextValue === PRIMARY_DISPLAY_OPT ? '' : nextValue
+    const currentTarget = displayStatus.target_display ?? ''
+    if (nextTarget.toLowerCase() === currentTarget.toLowerCase()) return
+
+    const vmName = detail.name
+    const opSeq = ++displayReqSeqRef.current
+    displayBusyRef.current = true
+    setDisplayBusy(true)
+    setDisplayErr('')
+    try {
+      const next = await api.SetVMDisplay(vmName, nextTarget)
+      if (activeVMNameRef.current !== vmName || displayReqSeqRef.current !== opSeq) return
+      setDisplayStatus(next)
+      const chosenLabel = displayOptions.find((o) => o.value === nextValue)?.label
+        ?? humanDisplayFallbackName(next.target_display, numberedDisplay)
+      if (next.move_error) {
+        displayErrorToast(tr('targetDisplayToastSaved', { display: chosenLabel }), next.move_error)
+      } else {
+        onToast({
+          kind: 'ok',
+          title: next.applied_live
+            ? tr('targetDisplayToastMoved', { display: chosenLabel })
+            : tr('targetDisplayToastSaved', { display: chosenLabel }),
+        })
+      }
+    } catch (e) {
+      if (activeVMNameRef.current !== vmName || displayReqSeqRef.current !== opSeq) return
+      displayErrorToast(tr('targetDisplaySaveFailed'), e)
+    } finally {
+      if (displayReqSeqRef.current === opSeq) {
+        displayBusyRef.current = false
+        setDisplayBusy(false)
+      }
+    }
+  }
+
   // Windows-wide, not staged with Save: one UAC prompt opens Windows' own
   // Performance Options, and the new choice shows after the host refresh.
   const [openingSched, setOpeningSched] = useState(false)
@@ -653,7 +764,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   }
 
   const handleSave = async () => {
-    if (busy || changed.length === 0 || localBlock) return
+    if (busy || displayBusyRef.current || changed.length === 0 || localBlock) return
     setErr('')
     setIssues([])
     setBusy(true)
@@ -680,7 +791,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     edited.current = false
     setForm(base)
     setIssues([])
-    setCustomRes(!presets.some((p) => same('resolution', p.resolution, base.resolution)))
+    setCustomRes(false)
     setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
   }
 
@@ -907,20 +1018,71 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const selectedGPU = findGPU(host, form.gpu)
   const selectedGPUHint = gpuCompatHint(locale, selectedGPU)
   const vgpu = form.graphics !== 'vmware-svga'
-  const pd = host.primary_display
-  const hidpiAdvice = hostDisplayAdvice(host, tr)
+  const targetDisp = activeTargetDisplay
+  const hidpiAdvice = hostDisplayAdvice(displayProfile, tr)
   const resValue = customRes ? CUSTOM : activePresets.find((p) => same('resolution', p.resolution, form.resolution))?.resolution
   const toggleBorderless = (borderless: boolean) => {
     const targetPresets = borderless ? fsPresets : presets
     if (!customRes && !targetPresets.some((p) => same('resolution', p.resolution, form.resolution))) {
       const nextRes = borderless
-        ? (pd ? `${pd.width}x${pd.height}` : targetPresets[0]?.resolution ?? form.resolution)
-        : recommendedResolution(host)
+        ? (targetDisp && targetDisp.width > 0 && targetDisp.height > 0
+          ? `${targetDisp.width}x${targetDisp.height}`
+          : targetPresets[0]?.resolution ?? form.resolution)
+        : recommendedResolution(displayProfile)
       set({ borderless, resolution: nextRes })
       return
     }
     set({ borderless })
   }
+  const displayOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string; detail?: string }> = [
+      {
+        value: PRIMARY_DISPLAY_OPT,
+        label: tr('targetDisplayPrimaryDefault'),
+      },
+      ...connectedDisplays
+        .filter((d): d is DisplayInfo & { name: string } => Boolean(d.name?.trim()))
+        .map((d, idx) => ({
+          value: d.name,
+          label: humanDisplayTitle(d, idx + 1, numberedDisplay),
+          detail: humanDisplayMeta(d, d.primary ? tr('hostDisplayPrimary') : undefined),
+        })),
+    ]
+    const savedTarget = displayStatus?.target_display?.trim()
+    if (savedTarget && displayStatus?.fallback_to_primary) {
+      if (!opts.some((o) => o.value.toLowerCase() === savedTarget.toLowerCase())) {
+        opts.push({
+          value: savedTarget,
+          label: humanDisplayFallbackName(savedTarget, numberedDisplay),
+          detail: tr('targetDisplayDisconnectedOption'),
+        })
+      }
+    }
+    return opts
+  }, [connectedDisplays, displayStatus?.fallback_to_primary, displayStatus?.target_display, locale])
+  const selectedDisplayValue = useMemo(() => {
+    const saved = displayStatus?.target_display?.trim()
+    if (!saved) return PRIMARY_DISPLAY_OPT
+    return displayOptions.find((o) => o.value.toLowerCase() === saved.toLowerCase())?.value ?? saved
+  }, [displayOptions, displayStatus?.target_display])
+  const targetDisplayDesc = displayStatus?.fallback_to_primary && displayStatus.target_display
+    ? (
+      <span className="warn-text">
+        {tr('targetDisplayFallbackHint', {
+          name: humanDisplayFallbackName(displayStatus.target_display, numberedDisplay),
+        })}
+      </span>
+    )
+    : connectedDisplays.length === 0
+      ? tr('targetDisplayNoneHint')
+      : connectedDisplays.length === 1
+        ? tr('targetDisplaySingleHint')
+        : tr(running ? 'targetDisplayRunningHint' : 'targetDisplayStoppedHint')
+  const activeTargetDisplayTitle = useMemo(() => {
+    if (!activeTargetDisplay) return ''
+    const idx = connectedDisplays.findIndex((d) => d === activeTargetDisplay || (d.name && activeTargetDisplay.name && d.name.toLowerCase() === activeTargetDisplay.name.toLowerCase()))
+    return humanDisplayTitle(activeTargetDisplay, idx >= 0 ? idx + 1 : 1, numberedDisplay)
+  }, [activeTargetDisplay, connectedDisplays, locale])
   const resArt = (r: string) => {
     const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(r)
     return m ? <ScreenArt w={Number(m[1])} h={Number(m[2])} /> : <ScreenArt w={16} h={10} />
@@ -977,6 +1139,20 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       </SetGroup>
       <SetGroup title={tr('displayGroup')}>
         <SetRow
+          title={tr('targetDisplayTitle')}
+          desc={targetDisplayDesc}
+          error={displayErr || undefined}
+          disabled={busy || displayBusy || displayStatus === null || (connectedDisplays.length === 0 && !displayStatus.target_display)}
+          control={
+            <PopupSelect
+              label={tr('targetDisplayTitle')}
+              value={selectedDisplayValue}
+              onChange={(v) => void handleTargetDisplayChange(v)}
+              options={displayOptions}
+            />
+          }
+        />
+        <SetRow
           {...rowProps('borderless')}
           title={tr('fullscreenLaunch')}
           desc={form.borderless ? tr('fullscreenDecoupledHint') : tr('fullscreenLaunchHint')}
@@ -986,7 +1162,14 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           {...rowProps('resolution')}
           error={issueOf('resolution') ?? (resBad ? tr('resInvalid') : undefined)}
           title={tr('resolution')}
-          desc={hostDisplayDesc(host, tr)}
+          desc={hostDisplayDesc(host, tr, activeTargetDisplay, (d) =>
+            tr('targetDisplayHint', {
+              name: activeTargetDisplayTitle,
+              w: d.width,
+              h: d.height,
+              scale: d.scale_pct || 100,
+            }),
+          )}
           block={
             <>
               <OptionCards
@@ -1030,7 +1213,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         <SetRow
           {...rowProps('displays')}
           title={tr('displays')}
-          desc={(host.displays?.length ?? 0) > 1 ? tr('multiDisplayHint', { n: host.displays?.length ?? 1 }) : undefined}
+          desc={connectedDisplays.length > 1 ? tr('multiDisplayHint', { n: connectedDisplays.length }) : undefined}
           control={
             <Segmented
               label={tr('displays')}
@@ -1046,35 +1229,77 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
 
   const handleResizeDisk = async () => {
     if (running || diskOpBusy || !resizeInput.trim()) return
+    const vmName = detail.name
     setErr('')
     setDiskOpBusy('resize')
     try {
-      const res = await api.ResizeVMDisk(detail.name, resizeInput.trim())
-      setResizeResult(res)
+      const res = await api.ResizeVMDisk(vmName, resizeInput.trim())
+      if (activeVMNameRef.current === vmName) {
+        setResizeResult(res)
+      }
       onDiskChanged?.()
     } catch (e) {
-      setErr(parseAppError(e).summary)
+      if (activeVMNameRef.current === vmName) {
+        setErr(parseAppError(e).summary)
+      }
     } finally {
       setDiskOpBusy('')
     }
   }
 
-  const handleCompactDisk = async () => {
-    if (running || diskOpBusy) return
+  const diskStats = liveStats ?? stats
+  const isQcow2 = !diskStats?.disk_format || diskStats.disk_format === 'qcow2'
+  const diskRewriteBaseReason = running ? tr('stopBeforeDiskOp')
+    : (diskStats?.disk_snapshot_count ?? 0) > 0 ? tr('diskRewriteSnapshots')
+    : (diskStats?.disk_backing_depth ?? 0) > 0 ? tr('diskRewriteOverlay')
+    : !isQcow2 ? tr('diskCompactQcow2Only')
+    : undefined
+  const compactRowReason = diskRewriteBaseReason ?? (diskOpBusy && diskOpBusy !== 'compact' ? tr('diskRewriteBusy') : undefined)
+  const optimizeRowReason = diskRewriteBaseReason ?? (diskOpBusy && diskOpBusy !== 'optimize' ? tr('diskRewriteBusy') : undefined)
+
+  const handleCompactDisk = async (optimize: boolean) => {
+    if (diskRewriteBaseReason || diskOpBusy) return
+    const vmName = detail.name
     setErr('')
-    setDiskOpBusy('compact')
+    setDiskOpBusy(optimize ? 'optimize' : 'compact')
     try {
-      const res = await api.CompactVMDisk(detail.name)
-      setCompactResult(res)
+      if (optimize) {
+        const res = await api.OptimizeVMDisk(vmName)
+        if (activeVMNameRef.current === vmName) {
+          setOptimizeResult(res)
+          setCompactResult(null)
+        }
+      } else {
+        const res = await api.CompactVMDisk(vmName)
+        if (activeVMNameRef.current === vmName) {
+          setCompactResult(res)
+        }
+      }
       onDiskChanged?.()
     } catch (e) {
-      setErr(parseAppError(e).summary)
+      if (activeVMNameRef.current === vmName) {
+        setErr(parseAppError(e).summary)
+      }
     } finally {
       setDiskOpBusy('')
     }
   }
 
-  const isQcow2 = !stats?.disk_format || stats.disk_format === 'qcow2'
+  const handleDefender = async (copy: boolean) => {
+    setErr('')
+    try {
+      if (copy) {
+        const command = await api.GetDefenderExclusionCommand()
+        if (command) onCopy?.(command)
+      } else {
+        await api.OpenWindowsSecurityExclusions()
+      }
+    } catch (e) {
+      setErr(parseAppError(e).summary)
+    }
+  }
+
+  const extendedL2 = diskStats?.disk_extended_l2 || optimizeResult?.extended_l2_enabled
   const diskControllerDesc = detail.has_installer
     ? tr('diskControllerInstallHint')
     : form.disk_controller === 'virtio'
@@ -1193,19 +1418,47 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               })
               : tr('diskCompactNoGain')
             : tr('diskCompactDesc')}
-          disabled={running || !isQcow2}
-          reason={running ? tr('stopBeforeDiskOp') : tr('diskCompactQcow2Only')}
+          disabled={!!compactRowReason}
+          reason={compactRowReason}
           control={
             <Button
               variant="secondary"
               busy={diskOpBusy === 'compact'}
-              disabled={running || !isQcow2 || !!diskOpBusy}
-              onClick={handleCompactDisk}
+              disabled={!!compactRowReason || !!diskOpBusy}
+              onClick={() => handleCompactDisk(false)}
             >
               {tr('diskCompactAction')}
             </Button>
           }
         />
+        <SetRow
+          title={tr('diskOptimizeTitle')}
+          desc={optimizeResult ? tr('diskOptimizeDone', {
+            before: formatBytes(optimizeResult.before_bytes, locale),
+            after: formatBytes(optimizeResult.after_bytes, locale),
+            reclaimed: formatBytes(optimizeResult.reclaimed_bytes, locale),
+            status: tr(extendedL2 ? 'diskOptimizeEnabled' : 'diskOptimizeInactive'),
+          }) : tr(extendedL2 ? 'diskOptimizeEnabled' : 'diskOptimizeDesc')}
+          disabled={!extendedL2 && !!optimizeRowReason}
+          reason={extendedL2 ? undefined : optimizeRowReason}
+          control={extendedL2 ? undefined : (
+            <Button variant="secondary" busy={diskOpBusy === 'optimize'} disabled={!!optimizeRowReason || !!diskOpBusy} onClick={() => handleCompactDisk(true)}>
+              {tr('diskOptimizeAction')}
+            </Button>
+          )}
+        />
+        {host.defender_realtime_active && (
+          <SetRow
+            title={tr('defenderExclusionTitle')}
+            desc={tr('defenderExclusionDesc', { path: host.data_root })}
+            control={
+              <div className="hstack">
+                <Button variant="secondary" onClick={() => handleDefender(false)}>{tr('defenderOpenSecurity')}</Button>
+                {onCopy && <Button variant="secondary" onClick={() => handleDefender(true)}>{tr('defenderCopyCommand')}</Button>}
+              </div>
+            }
+          />
+        )}
       </SetGroup>
       <SetGroup title={tr('driveShareTitle')} note={tr('driveShareReadOnly')}>
         <SetRow
@@ -1818,7 +2071,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         title={tr('settingsTitle', { name: detail.name })}
         subtitle={`${tr(running ? 'state_running' : 'state_stopped')} · ${tr('appliesNextStart')}`}
         closeLabel={tr('close')}
-        dismissable={!busy && !confirmRWFolder && !portFwdOpen && !smbiosOpen}
+        dismissable={!busy && !displayBusy && !confirmRWFolder && !portFwdOpen && !smbiosOpen}
         onClose={onClose}
       >
       <div className="settings-split" onKeyDown={onKeyDown}>
@@ -1867,8 +2120,8 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           )}
         </span>
         <span className="hstack">
-          <Button variant="ghost" disabled={busy} onClick={onClose}>{tr('cancel')}</Button>
-          <Button variant="primary" busy={busy} disabled={changed.length === 0 || localBlock} onClick={handleSave} title="Ctrl+S">
+          <Button variant="ghost" disabled={busy || displayBusy} onClick={onClose}>{tr('cancel')}</Button>
+          <Button variant="primary" busy={busy} disabled={displayBusy || changed.length === 0 || localBlock} onClick={handleSave} title="Ctrl+S">
             {tr('save')}
           </Button>
         </span>

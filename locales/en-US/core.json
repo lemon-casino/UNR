@@ -4,6 +4,8 @@
   "sidebarHost": "Engine",
   "sidebarPlugins": "Plugins",
   "sidebarSettings": "Settings",
+  "quitInProgress": "Quitting…",
+  "quitFailed": "Quit canceled",
   "sidebarInstallers": "Installers",
   "installersRetry": "Retry",
   "emptyVMs": "No virtual machines",
@@ -87,6 +89,7 @@
   },
   "restart": "Restart",
   "forceStop": "Force shut down",
+  "shutdownMode": "Shutdown mode",
   "eject": "Eject installer",
   "settings": "Settings",
   "more": {

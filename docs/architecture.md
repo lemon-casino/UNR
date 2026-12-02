@@ -92,7 +92,7 @@ flowchart TB
 
 ### 4.4 宿主机体检与硬件调优
 - **免提权 WHPX 检测**：通过 `WinHvPlatform.dll`（`WHvGetCapability`）与系统功能查询判断状态，仅在缺失且用户确认时通过 `ShellExecuteW(..., "runas", ...)` 触发 UAC 启用。
-- **提交内存预检**：通过 `GlobalMemoryStatusEx` 检查可用提交内存（`AvailPageFile`），因为 QEMU 在 Windows 上会一次性提交整块客体内存；建机时推荐安全档位，启动前余量不足时提前拦截。
+- **提交内存预检**：QEMU 在 Windows 上会一次性提交整块客体内存，所以预检看的是 Windows 还能提交多少内存。这个值等于当前剩余可提交量（`GlobalMemoryStatusEx` 的 `AvailPageFile`）加上页面文件还能扩展的大小；后者按 `NtQuerySystemInformation(SystemPageFileInformationEx)` 给出的每个页面文件的上限计算，并受所在盘剩余空间限制。提交超出当前上限时，系统托管或设了最大值的页面文件会当场扩展，所以不能只看当前上限；页面文件为固定大小或已禁用时，扩展部分为零。建机时推荐安全档位，启动前余量不足时提前拦截。
 - **GPU 与大小核**：扫描注册表 Vulkan ICD 并过滤虚拟显示适配器；解析 `GetLogicalProcessorInformationEx` 识别 P / E / LP-E 三层混合核心，支持按 VM 实时调整进程亲和性，避免超售卡顿。
 
 ### 4.5 应用内更新

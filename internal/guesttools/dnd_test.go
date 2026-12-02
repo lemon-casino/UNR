@@ -239,3 +239,92 @@ func TestDnDGuestToHostUploadAndTarSlipGuard(t *testing.T) {
 		t.Fatalf("symlink should be skipped")
 	}
 }
+
+func TestDnDProbePrunesQueuedBaseline(t *testing.T) {
+	srv := NewServer(&memClipboard{})
+	port, err := srv.Start(-1)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer srv.Close(context.Background())
+
+	token := strings.Repeat("c", 40)
+	srv.RegisterVM(VMConfig{
+		VMName:    "mac",
+		Token:     token,
+		Port:      port,
+		SharedDir: t.TempDir(),
+	})
+
+	// Mark the VM as recently polled so RequestGuestDragOut enqueues requests
+	// while the guest is temporarily busy running a prior osascript.
+	srv.mu.Lock()
+	srv.vms["mac"].lastDnDOutPoll = time.Now()
+	srv.mu.Unlock()
+
+	baseDone := make(chan GuestDragOutResult, 1)
+	go func() {
+		res, _ := srv.RequestGuestDragOut(context.Background(), "mac", "", true)
+		baseDone <- res
+	}()
+
+	// Wait until the baseline request is queued.
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		srv.mu.Lock()
+		n := len(srv.vms["mac"].dndOutQueue)
+		srv.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Queue a real probe: it must prune the stale baseline immediately so the
+	// guest picks up the probe first when it returns to /v1/dnd/drag-out.
+	probeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	probeDone := make(chan GuestDragOutResult, 1)
+	go func() {
+		res, _ := srv.RequestGuestDragOut(probeCtx, "mac", t.TempDir(), false)
+		probeDone <- res
+	}()
+
+	select {
+	case res := <-baseDone:
+		if res.Status != "baseline" {
+			t.Fatalf("pruned baseline status = %q, want baseline", res.Status)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stale baseline was not pruned by real drag-out probe")
+	}
+
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	req, _ := http.NewRequest(http.MethodGet, baseURL+"/v1/dnd/drag-out?wait=1", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET drag-out: %v", err)
+	}
+	defer resp.Body.Close()
+	if got := resp.Header.Get("X-Drag-Mode"); got != "probe" {
+		t.Fatalf("first dequeued mode = %q, want probe", got)
+	}
+	dragID := resp.Header.Get("X-Drag-Id")
+	finReq, _ := http.NewRequest(http.MethodPost, baseURL+"/v1/dnd/drag-out/result?id="+dragID+"&status=empty", nil)
+	finReq.Header.Set("Authorization", "Bearer "+token)
+	finResp, err := http.DefaultClient.Do(finReq)
+	if err != nil {
+		t.Fatalf("POST result: %v", err)
+	}
+	_ = finResp.Body.Close()
+
+	select {
+	case res := <-probeDone:
+		if res.Status != "empty" {
+			t.Fatalf("probe result = %q, want empty", res.Status)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("probe did not complete")
+	}
+}

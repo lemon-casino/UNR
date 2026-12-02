@@ -65,6 +65,14 @@ func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error)
 // CompactVMDisk rewrites a stopped VM's standalone qcow2 image into a freshly
 // compacted sparse qcow2 file to reclaim unused/TRIMmed host disk space.
 func (a *App) CompactVMDisk(name string) (reims.DiskCompactResult, error) {
+	return a.runCompactVMDisk(name, reims.CompactDiskOptions{})
+}
+
+func (a *App) OptimizeVMDisk(name string) (reims.DiskCompactResult, error) {
+	return a.runCompactVMDisk(name, reims.CompactDiskOptions{EnableExtendedL2: true})
+}
+
+func (a *App) runCompactVMDisk(name string, opts reims.CompactDiskOptions) (reims.DiskCompactResult, error) {
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
@@ -81,10 +89,10 @@ func (a *App) CompactVMDisk(name string) (reims.DiskCompactResult, error) {
 	}
 	defer release()
 	if a.isVMRunning(ctx, c, name, d) {
-		return reims.DiskCompactResult{}, fmt.Errorf("stop %s before reclaiming disk space", name)
+		return reims.DiskCompactResult{}, fmt.Errorf("stop %s before rewriting its disk", name)
 	}
 	if a.isVMSuspended(d) {
-		return reims.DiskCompactResult{}, fmt.Errorf("resume or discard suspend state for %s before reclaiming disk space", name)
+		return reims.DiskCompactResult{}, fmt.Errorf("resume or discard suspend state for %s before rewriting its disk", name)
 	}
 	diskPath := resolveVMDiskPath(d)
 	if diskPath == "" {
@@ -93,22 +101,28 @@ func (a *App) CompactVMDisk(name string) (reims.DiskCompactResult, error) {
 
 	taskCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	_, w, finishTask := a.ctlTaskWriterWithCancel("vm-disk-compact", name, cancel)
-	a.emitLog(name, fmt.Sprintf("Compacting qcow2 disk for %s to reclaim unused space...", name))
+	taskKind := "vm-disk-compact"
+	message := "Compacting qcow2 disk to reclaim unused space"
+	if opts.EnableExtendedL2 {
+		taskKind = "vm-disk-optimize"
+		message = "Optimizing qcow2 disk with extended L2 subclusters"
+	}
+	_, w, finishTask := a.ctlTaskWriterWithCancel(taskKind, name, cancel)
+	a.emitLog(name, message+"...")
 
 	env := rt.BuildChildEnv(&cfgCopy, *active)
-	res, err := reims.CompactDisk(taskCtx, active.QemuImgPath(), env, diskPath, w, w)
+	res, err := reims.CompactDiskWithOptions(taskCtx, active.QemuImgPath(), env, diskPath, opts, w, w)
 	if err != nil {
 		finishTask(err)
-		a.emitLog(name, "Disk compact error: "+err.Error())
+		a.emitLog(name, "Disk rewrite error: "+err.Error())
 		return reims.DiskCompactResult{}, err
 	}
 	finishTask(nil)
-	a.emitLog(name, fmt.Sprintf("Compacted disk for %s: %.2f GB -> %.2f GB (reclaimed %.2f GB)",
+	a.emitLog(name, fmt.Sprintf("Rewrote disk for %s: %.2f GB -> %.2f GB (reclaimed %.2f GB, extended L2: %t)",
 		name,
 		float64(res.BeforeBytes)/float64(1<<30),
 		float64(res.AfterBytes)/float64(1<<30),
-		float64(res.ReclaimedBytes)/float64(1<<30)))
+		float64(res.ReclaimedBytes)/float64(1<<30), res.ExtendedL2Enabled))
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}

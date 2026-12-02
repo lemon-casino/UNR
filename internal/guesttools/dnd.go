@@ -234,7 +234,23 @@ func (s *Server) RequestGuestDragOut(ctx context.Context, vmName, stageRoot stri
 		uploadCh:     make(chan struct{}),
 		resultCh:     make(chan GuestDragOutResult, 1),
 	}
-	// Replace any stale unstarted probe so rapid exits never pile up.
+	// Prune stale unstarted baseline probes so a prior in-VM drag/click never
+	// stalls an urgent drag-out probe (or piles up redundant baselines).
+	if len(vm.dndOutQueue) > 0 {
+		kept := vm.dndOutQueue[:0]
+		for _, q := range vm.dndOutQueue {
+			if q.baselineOnly {
+				delete(vm.dndOutActive, q.id)
+				select {
+				case q.resultCh <- GuestDragOutResult{Status: "baseline"}:
+				default:
+				}
+				continue
+			}
+			kept = append(kept, q)
+		}
+		vm.dndOutQueue = kept
+	}
 	vm.dndOutQueue = append(vm.dndOutQueue, req)
 	vm.dndOutActive[dragID] = req
 	ch := vm.dndOutNotify
@@ -256,11 +272,13 @@ func (s *Server) RequestGuestDragOut(ctx context.Context, vmName, stageRoot stri
 		s.mu.Unlock()
 	}
 
-	// Phase 1: short timeout waiting for guest to either finish (empty/baseline)
-	// or start streaming the upload.
-	probeWait := 1200 * time.Millisecond
+	// Phase 1: wait for guest osascript probe to either finish (empty/baseline)
+	// or start streaming the tar upload. Cold JXA/AppKit launch in a VM can take
+	// 1-2s, so give real probes a generous window while staying non-blocking on
+	// the Windows mouse hook thread.
+	probeWait := 4000 * time.Millisecond
 	if baselineOnly {
-		probeWait = 800 * time.Millisecond
+		probeWait = 2000 * time.Millisecond
 	}
 	probeTimer := time.NewTimer(probeWait)
 	defer probeTimer.Stop()

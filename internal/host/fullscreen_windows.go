@@ -118,7 +118,8 @@ func hasDisplayClientArea(hwnd uintptr) bool {
 		(placement.Normal.Bottom-placement.Normal.Top)-(client.Bottom-client.Top) >= 300
 }
 
-func findDisplayWindow(pid uint32) uintptr {
+// ProcessDisplayWindow finds the VM's display window, preferring the foreground display.
+func ProcessDisplayWindow(pid uint32) uintptr {
 	if pid == 0 {
 		return 0
 	}
@@ -149,7 +150,7 @@ func liveWindowPID(hwnd uintptr) uint32 {
 // IsProcessWindowFullscreen reports whether the selected display window fills its monitor without a frame.
 func IsProcessWindowFullscreen(pid uint32) bool {
 	fullscreenState.prune(liveWindowPID)
-	hwnd := findDisplayWindow(pid)
+	hwnd := ProcessDisplayWindow(pid)
 	if hwnd == 0 {
 		return false
 	}
@@ -176,7 +177,7 @@ func IsProcessWindowFullscreen(pid uint32) bool {
 // borderless fullscreen and windowed mode.
 func ToggleProcessWindowFullscreen(pid uint32) (bool, error) {
 	fullscreenState.prune(liveWindowPID)
-	hwnd := findDisplayWindow(pid)
+	hwnd := ProcessDisplayWindow(pid)
 	if hwnd == 0 {
 		return false, fmt.Errorf("%w for pid %d", ErrDisplayWindowNotFound, pid)
 	}
@@ -224,7 +225,7 @@ func ToggleProcessWindowFullscreen(pid uint32) (bool, error) {
 	}
 	current := savedWindowState{pid: pid, style: style, exStyle: exStyle, placement: placement}
 	if wasFullscreen {
-		if hasSaved {
+		if hasSaved && !saved.wasFullscreen {
 			err = restoreWindowState(hwnd, saved)
 		} else {
 			err = resizeWindowFrame(hwnd, windowFrameStyles|wsVisible, exStyle, computeFallbackWindowRect(WindowRect(monitor.Work)))

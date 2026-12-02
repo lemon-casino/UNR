@@ -6,8 +6,65 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestResolveCompactQCOW2Options(t *testing.T) {
+	src := QCOW2CreateOptions{Compat: "0.10", ClusterSize: 131072, ExtendedL2: boolPtr(false)}
+	if got := ResolveCompactQCOW2Options(src, CompactDiskOptions{}); got.OptionString() != src.OptionString() {
+		t.Fatalf("compact changed source options: %s", got.OptionString())
+	}
+	optimize := CompactDiskOptions{EnableExtendedL2: true}
+	got := ResolveCompactQCOW2Options(src, optimize)
+	if got.Compat != "1.1" || got.ClusterSize != src.ClusterSize || got.ExtendedL2 == nil || !*got.ExtendedL2 || *src.ExtendedL2 {
+		t.Fatalf("unexpected optimized options: %s", got.OptionString())
+	}
+	got = ResolveCompactQCOW2Options(QCOW2CreateOptions{}, optimize)
+	if got.Compat != "1.1" || got.ClusterSize != 65536 || got.ExtendedL2 == nil || !*got.ExtendedL2 {
+		t.Fatalf("unexpected optimized defaults: %s", got.OptionString())
+	}
+	rich := QCOW2CreateOptions{
+		Compat:          "1.1",
+		ClusterSize:     131072,
+		LazyRefcounts:   boolPtr(true),
+		ExtendedL2:      boolPtr(true),
+		RefcountBits:    16,
+		CompressionType: "zstd",
+	}
+	got = ResolveCompactQCOW2Options(rich, optimize)
+	if got.OptionString() != rich.OptionString() {
+		t.Fatalf("optimize altered existing v3 options: got %s, want %s", got.OptionString(), rich.OptionString())
+	}
+}
+
+func TestDiskRewriteRefusesSnapshotsAndBackingFiles(t *testing.T) {
+	dir := t.TempDir()
+	disk := filepath.Join(dir, "disk.qcow2")
+	missingQemuImg := filepath.Join(dir, "missing-qemu-img")
+	hdr := make([]byte, 104)
+	copy(hdr, "QFI\xfb")
+	binary.BigEndian.PutUint32(hdr[4:8], 3)
+	binary.BigEndian.PutUint32(hdr[60:64], 2)
+	for _, want := range []string{"2 restore point(s); delete internal snapshots first", "CoW overlay"} {
+		if want == "CoW overlay" {
+			binary.BigEndian.PutUint32(hdr[60:64], 0)
+			binary.BigEndian.PutUint64(hdr[8:16], 104)
+			hdr = append(hdr, "base.qcow2"...)
+			binary.BigEndian.PutUint32(hdr[16:20], uint32(len(hdr)-104))
+		}
+		if err := os.WriteFile(disk, hdr, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, compactErr := CompactDisk(context.Background(), missingQemuImg, nil, disk, nil, nil)
+		_, optimizeErr := CompactDiskWithOptions(context.Background(), missingQemuImg, nil, disk, CompactDiskOptions{EnableExtendedL2: true}, nil, nil)
+		for _, err := range []error{compactErr, optimizeErr} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("rewrite error = %v, want %q", err, want)
+			}
+		}
+	}
+}
 
 func TestParseResizeTarget(t *testing.T) {
 	const gib = uint64(1) << 30

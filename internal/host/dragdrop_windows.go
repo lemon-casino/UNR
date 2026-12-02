@@ -4,16 +4,20 @@ package host
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 const (
+	wmNull         = 0x0000
+	wmCancelMode   = 0x001F
 	wmLButtonDown  = 0x0201
 	wmLButtonUp    = 0x0202
 	wmRButtonDown  = 0x0204
@@ -24,19 +28,25 @@ const (
 	wmAppArm       = wmApp + 1
 	wmAppMouseUp   = wmApp + 2
 	wmAppStartDrag = wmApp + 3
+	wmAppDisarm    = wmApp + 4
 
-	wsPopup          = 0x80000000
-	wsExTopmost      = 0x00000008
-	wsExLayered      = 0x00080000
-	wsExNoActivate   = 0x08000000
+	wsPopup         = 0x80000000
+	wsExTopmost     = 0x00000008
+	wsExTransparent = 0x00000020
+	wsExLayered     = 0x00080000
+	wsExNoActivate  = 0x08000000
 
-	swHide       = 0
-	swShowNoAct  = 4
-	ulwAlpha     = 0x00000002
-	acSrcOver    = 0x00
-	acSrcAlpha   = 0x01
-	gwHwndPrev   = 3
-	vkLButton    = 0x01
+	swHide      = 0
+	swShowNoAct = 4
+	swShow      = 5
+	lwaAlpha    = 0x00000002
+	ulwAlpha    = 0x00000002
+	acSrcOver   = 0x00
+	acSrcAlpha  = 0x01
+	gwHwndPrev  = 3
+	vkLButton   = 0x01
+	vkRButton   = 0x02
+	vkEscape    = 0x1B
 
 	dtCenter      = 0x00000001
 	dtVCenter     = 0x00000004
@@ -44,25 +54,31 @@ const (
 	dtEndEllipsis = 0x00008000
 	dtNoPrefix    = 0x00000800
 
-	dndDisarmTimerID = 1
-	dndExitMarginPx  = 6
+	dndDisarmTimerID   = 1
+	dndExitMarginPx    = 6
+	dndDragThresholdPx = 8
 )
 
 var (
 	dndGdi32 = windows.NewLazySystemDLL("gdi32.dll")
 
-	procRegisterClassExW      = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW       = user32.NewProc("CreateWindowExW")
-	procDestroyWindow         = user32.NewProc("DestroyWindow")
-	procDefWindowProcW        = user32.NewProc("DefWindowProcW")
-	procTranslateMessage      = user32.NewProc("TranslateMessage")
-	procDispatchMessageW      = user32.NewProc("DispatchMessageW")
-	procPostMessageW          = user32.NewProc("PostMessageW")
-	procClientToScreen        = user32.NewProc("ClientToScreen")
-	procUpdateLayeredWindow   = user32.NewProc("UpdateLayeredWindow")
-	procSetTimer              = user32.NewProc("SetTimer")
-	procKillTimer             = user32.NewProc("KillTimer")
-	procDrawTextW             = user32.NewProc("DrawTextW")
+	procRegisterClassExW           = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW            = user32.NewProc("CreateWindowExW")
+	procDestroyWindow              = user32.NewProc("DestroyWindow")
+	procDefWindowProcW             = user32.NewProc("DefWindowProcW")
+	procTranslateMessage           = user32.NewProc("TranslateMessage")
+	procDispatchMessageW           = user32.NewProc("DispatchMessageW")
+	procPostMessageW               = user32.NewProc("PostMessageW")
+	procClientToScreen             = user32.NewProc("ClientToScreen")
+	procUpdateLayeredWindow        = user32.NewProc("UpdateLayeredWindow")
+	procSetLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
+	procSetTimer                   = user32.NewProc("SetTimer")
+	procKillTimer                  = user32.NewProc("KillTimer")
+	procDrawTextW                  = user32.NewProc("DrawTextW")
+	procSetActiveWindow            = user32.NewProc("SetActiveWindow")
+	procReleaseCapture             = user32.NewProc("ReleaseCapture")
+	procGetGUIThreadInfo           = user32.NewProc("GetGUIThreadInfo")
+	procGetCursorPos               = user32.NewProc("GetCursorPos")
 
 	procCreateCompatibleDC = dndGdi32.NewProc("CreateCompatibleDC")
 	procDeleteDC           = dndGdi32.NewProc("DeleteDC")
@@ -128,17 +144,34 @@ type size2D struct {
 	cy int32
 }
 
+type guiThreadInfo struct {
+	cbSize        uint32
+	flags         uint32
+	hwndActive    uintptr
+	hwndFocus     uintptr
+	hwndCapture   uintptr
+	hwndMenuOwner uintptr
+	hwndMoveSize  uintptr
+	hwndCaret     uintptr
+	rcCaret       WindowRect
+}
+
 type pendingGuestDrag struct {
 	target IMETarget
+	vmHwnd uintptr
 	paths  []string
 }
 
 type winDragDropRunner struct {
-	bridge    *DragDropBridge
-	threadID  uint32
-	hwnd      uintptr
-	done      chan struct{}
-	closeOnce sync.Once
+	bridge       *DragDropBridge
+	staThreadID  uint32
+	hookThreadID uint32
+	hwnd         uintptr // invisible/visual IDropTarget overlay (WS_EX_NOACTIVATE)
+	dragHwnd     uintptr // activatable 1x1 click-through helper for DoDragDrop foreground handoff
+	staDone      chan struct{}
+	hookDone     chan struct{}
+	closeOnce    sync.Once
+	closing      atomic.Bool
 
 	// Guarded by stateMu: mouse-hook -> STA thread handoff.
 	stateMu      sync.Mutex
@@ -148,15 +181,23 @@ type winDragDropRunner struct {
 	dragActive   bool
 	dragOutQueue []pendingGuestDrag
 
-	// Updated inside WH_MOUSE_LL (single OS hook thread).
+	// Updated exclusively on hookThread (single OS WH_MOUSE_LL thread).
 	externalDrag   bool
 	internalDrag   bool
+	internalMoved  bool
 	internalExited bool
+	internalDownPt point
 	internalTarget IMETarget
 	internalVMHwnd uintptr
 	internalRect   WindowRect
-	lastUpHwnd     atomic.Uintptr
+
+	// Cross-thread state between hookThread, worker goroutines, and staThread.
+	lastUpHwnd      atomic.Uintptr
+	lastUpPt        atomic.Uint64
 	dragOutInFlight atomic.Bool
+	oleDragActive   atomic.Bool
+	oleDragCancel   atomic.Bool
+	oleDragWake     chan struct{}
 }
 
 func dndOverlayClassName() *uint16 {
@@ -190,14 +231,32 @@ func getDnDMouseHookCallback() uintptr {
 
 func startWinDragDropRunner(b *DragDropBridge) (*winDragDropRunner, error) {
 	r := &winDragDropRunner{
-		bridge: b,
-		done:   make(chan struct{}),
+		bridge:      b,
+		staDone:     make(chan struct{}),
+		hookDone:    make(chan struct{}),
+		oleDragWake: make(chan struct{}, 1),
 	}
 	activeDnDRunner.Store(r)
-	ready := make(chan error, 1)
-	go r.staThread(ready)
-	if err := <-ready; err != nil {
+
+	// Start the OLE STA thread first so r.hwnd and r.dragHwnd exist before
+	// WH_MOUSE_LL begins posting messages from the dedicated hook thread.
+	staReady := make(chan error, 1)
+	go r.staThread(staReady)
+	if err := <-staReady; err != nil {
 		activeDnDRunner.CompareAndSwap(r, nil)
+		return nil, err
+	}
+
+	// Keep WH_MOUSE_LL on its own ultra-lightweight OS thread so GDI rendering,
+	// cross-process COM calls, and DoDragDrop can NEVER stall Windows mouse input.
+	hookReady := make(chan error, 1)
+	go r.hookThread(hookReady)
+	if err := <-hookReady; err != nil {
+		activeDnDRunner.CompareAndSwap(r, nil)
+		if r.staThreadID != 0 {
+			_, _, _ = procPostThreadMessageW.Call(uintptr(r.staThreadID), wmQuit, 0, 0)
+		}
+		<-r.staDone
 		return nil, err
 	}
 	return r, nil
@@ -208,21 +267,95 @@ func (r *winDragDropRunner) Close() {
 		return
 	}
 	r.closeOnce.Do(func() {
+		r.closing.Store(true)
+		r.oleDragCancel.Store(true)
+		r.signalOLEDragWake()
 		activeDnDRunner.CompareAndSwap(r, nil)
-		if r.threadID != 0 {
-			_, _, _ = procPostThreadMessageW.Call(uintptr(r.threadID), wmQuit, 0, 0)
+		if r.hookThreadID != 0 {
+			_, _, _ = procPostThreadMessageW.Call(uintptr(r.hookThreadID), wmQuit, 0, 0)
 		}
-		<-r.done
+		<-r.hookDone
+		if r.staThreadID != 0 {
+			if r.oleDragActive.Load() {
+				r.abortActiveOLEDrag()
+			}
+			_, _, _ = procPostThreadMessageW.Call(uintptr(r.staThreadID), wmQuit, 0, 0)
+		}
+		<-r.staDone
 	})
+}
+
+func (r *winDragDropRunner) signalOLEDragWake() {
+	select {
+	case r.oleDragWake <- struct{}{}:
+	default:
+	}
+}
+
+func (r *winDragDropRunner) staCaptureWindow() uintptr {
+	if r.staThreadID == 0 {
+		return 0
+	}
+	var info guiThreadInfo
+	info.cbSize = uint32(unsafe.Sizeof(info))
+	if ok, _, _ := procGetGUIThreadInfo.Call(uintptr(r.staThreadID), uintptr(unsafe.Pointer(&info))); ok != 0 {
+		return info.hwndCapture
+	}
+	return 0
+}
+
+func (r *winDragDropRunner) abortActiveOLEDrag() {
+	r.oleDragCancel.Store(true)
+	if capHwnd := r.staCaptureWindow(); capHwnd != 0 {
+		procPostMessageW.Call(capHwnd, wmKeyDown, vkEscape, 0)
+		procPostMessageW.Call(capHwnd, wmCancelMode, 0, 0)
+	}
+	if r.dragHwnd != 0 {
+		procPostMessageW.Call(r.dragHwnd, wmKeyDown, vkEscape, 0)
+		procPostMessageW.Call(r.dragHwnd, wmCancelMode, 0, 0)
+	}
+	if r.staThreadID != 0 {
+		procPostThreadMessageW.Call(uintptr(r.staThreadID), wmKeyDown, vkEscape, 0)
+		procPostThreadMessageW.Call(uintptr(r.staThreadID), wmNull, 0, 0)
+	}
+}
+
+func (r *winDragDropRunner) hookThread(ready chan<- error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer close(r.hookDone)
+
+	tid, _, _ := procGetCurrentThreadId.Call()
+	r.hookThreadID = uint32(tid)
+
+	var msg winMsg
+	_, _, _ = procPeekMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, pmNoRemove)
+
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	hhook, _, err := procSetWindowsHookExW.Call(whMouseLL, getDnDMouseHookCallback(), hInst, 0)
+	if hhook == 0 {
+		ready <- fmt.Errorf("SetWindowsHookExW(WH_MOUSE_LL): %w", err)
+		return
+	}
+	defer procUnhookWindowsHookEx.Call(hhook)
+
+	ready <- nil
+
+	for {
+		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(ret) <= 0 {
+			return
+		}
+	}
 }
 
 func (r *winDragDropRunner) staThread(ready chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	defer close(r.done)
+	defer close(r.staDone)
 
 	tid, _, _ := procGetCurrentThreadId.Call()
-	r.threadID = uint32(tid)
+	r.staThreadID = uint32(tid)
 
 	var msg winMsg
 	_, _, _ = procPeekMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, pmNoRemove)
@@ -255,6 +388,24 @@ func (r *winDragDropRunner) staThread(ready chan<- error) {
 	r.hwnd = hwnd
 	defer procDestroyWindow.Call(hwnd)
 
+	// Dedicated activatable, click-through 1x1 window used exclusively to hold
+	// foreground focus when handing a guest drag over to Windows OLE DoDragDrop.
+	dragHwnd, _, err := procCreateWindowExW.Call(
+		wsExLayered|wsExToolWindow|wsExTransparent,
+		uintptr(unsafe.Pointer(dndOverlayClassName())),
+		0,
+		wsPopup,
+		0, 0, 1, 1,
+		0, 0, hInst, 0,
+	)
+	if dragHwnd == 0 {
+		ready <- fmt.Errorf("CreateWindowExW(ReimsGoDragHost): %w", err)
+		return
+	}
+	procSetLayeredWindowAttributes.Call(dragHwnd, 0, 1, lwaAlpha)
+	r.dragHwnd = dragHwnd
+	defer procDestroyWindow.Call(dragHwnd)
+
 	dt := newOLEDropTarget(
 		r.handleOLEDropEnter,
 		r.handleOLEDropLeave,
@@ -269,13 +420,6 @@ func (r *winDragDropRunner) staThread(ready chan<- error) {
 		procRevokeDragDrop.Call(hwnd)
 		dtRelease(dt.addr)
 	}()
-
-	hhook, _, err := procSetWindowsHookExW.Call(whMouseLL, getDnDMouseHookCallback(), hInst, 0)
-	if hhook == 0 {
-		ready <- fmt.Errorf("SetWindowsHookExW(WH_MOUSE_LL): %w", err)
-		return
-	}
-	defer procUnhookWindowsHookEx.Call(hhook)
 
 	ready <- nil
 
@@ -298,6 +442,9 @@ func dndOverlayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 			return 0
 		case wmAppMouseUp:
 			r.scheduleDisarmOnSTA()
+			return 0
+		case wmAppDisarm:
+			r.disarmIfInactiveOnSTA()
 			return 0
 		case wmTimer:
 			if wp == dndDisarmTimerID {
@@ -332,7 +479,7 @@ func (r *winDragDropRunner) matchVMWindowAtPoint(pt point) (uintptr, IMETarget, 
 			}
 		}
 	}
-	if hwnd == 0 || hwnd == r.hwnd {
+	if hwnd == 0 || hwnd == r.hwnd || hwnd == r.dragHwnd {
 		return 0, IMETarget{}, false
 	}
 	var pid uint32
@@ -351,6 +498,30 @@ func windowAtPoint(pt point) uintptr {
 	packed := uintptr(uint32(pt.X)) | (uintptr(uint32(pt.Y)) << 32)
 	hwnd, _, _ := procWindowFromPoint.Call(packed)
 	return hwnd
+}
+
+func packPoint(pt point) uint64 {
+	return uint64(uint32(pt.X)) | (uint64(uint32(pt.Y)) << 32)
+}
+
+func unpackPoint(v uint64) point {
+	return point{X: int32(uint32(v)), Y: int32(uint32(v >> 32))}
+}
+
+func pointInRect(pt point, rc WindowRect) bool {
+	return pt.X >= rc.Left && pt.X < rc.Right && pt.Y >= rc.Top && pt.Y < rc.Bottom
+}
+
+func absInt32(v int32) int32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func (r *winDragDropRunner) recordMouseUp(pt point) {
+	r.lastUpPt.Store(packPoint(pt))
+	r.lastUpHwnd.Store(windowAtPoint(pt))
 }
 
 func getClientScreenRect(hwnd uintptr) (WindowRect, bool) {
@@ -374,28 +545,65 @@ func getClientScreenRect(hwnd uintptr) (WindowRect, bool) {
 }
 
 func dndMouseLowLevelProc(nCode int32, wParam uintptr, ms *msLLHookStruct) uintptr {
-	if nCode == hcAction && ms != nil {
+	if nCode == hcAction && ms != nil && (ms.flags&llmhfInjected) == 0 {
 		if r := activeDnDRunner.Load(); r != nil {
+			// While our own OLE DoDragDrop is active, never arm our Host->VM
+			// overlay or mutate drag state; only observe release/cancel to wake
+			// the watchdog immediately if Windows drops a capture message.
+			if r.oleDragActive.Load() {
+				if wParam == wmLButtonUp {
+					r.recordMouseUp(ms.pt)
+					r.signalOLEDragWake()
+				} else if wParam == wmRButtonDown {
+					r.signalOLEDragWake()
+				}
+				res, _, _ := procCallNextHookEx.Call(0, uintptr(nCode), wParam, uintptr(unsafe.Pointer(ms)))
+				return res
+			}
+
 			switch wParam {
 			case wmLButtonDown, wmRButtonDown:
 				vmHwnd, target, isVM := r.matchVMWindowAtPoint(ms.pt)
 				if isVM && wParam == wmLButtonDown {
 					r.externalDrag = false
-					r.internalDrag = true
-					r.internalExited = false
-					r.internalTarget = target
-					r.internalVMHwnd = vmHwnd
-					if rect, ok := getClientScreenRect(vmHwnd); ok {
+					if rect, ok := getClientScreenRect(vmHwnd); ok && pointInRect(ms.pt, rect) {
+						r.internalDrag = true
+						r.internalMoved = false
+						r.internalExited = false
+						r.internalDownPt = ms.pt
+						r.internalTarget = target
+						r.internalVMHwnd = vmHwnd
 						r.internalRect = rect
 					} else {
-						r.internalRect = WindowRect{}
+						// Titlebar/window-frame drags move or resize the VM window;
+						// never treat them as a macOS guest file drag.
+						r.internalDrag = false
+						r.internalMoved = false
+						r.internalExited = false
 					}
 				} else if !isVM {
 					r.internalDrag = false
+					r.internalMoved = false
+					r.internalExited = false
 					r.externalDrag = true
+				} else {
+					r.internalDrag = false
+					r.internalMoved = false
+					r.internalExited = false
+					r.externalDrag = false
 				}
 			case wmMouseMove:
-				if r.externalDrag {
+				// Self-heal stale drag flags if a button-up was missed (e.g. UAC
+				// desktop switch or elevated window), preventing stuck overlays.
+				if (r.externalDrag || r.internalDrag) && !asyncKeyDown(vkLButton) && !asyncKeyDown(vkRButton) {
+					r.externalDrag = false
+					r.internalDrag = false
+					r.internalMoved = false
+					r.internalExited = false
+					if r.hwnd != 0 {
+						procPostMessageW.Call(r.hwnd, wmAppDisarm, 0, 0)
+					}
+				} else if r.externalDrag {
 					if vmHwnd, target, isVM := r.matchVMWindowAtPoint(ms.pt); isVM {
 						r.stateMu.Lock()
 						already := r.overlayShown && r.armVMHwnd == vmHwnd
@@ -405,21 +613,36 @@ func dndMouseLowLevelProc(nCode int32, wParam uintptr, ms *msLLHookStruct) uintp
 						if !already && r.hwnd != 0 {
 							procPostMessageW.Call(r.hwnd, wmAppArm, 0, 0)
 						}
+					} else {
+						r.stateMu.Lock()
+						shouldDisarm := r.overlayShown && !r.dragActive
+						r.stateMu.Unlock()
+						if shouldDisarm && r.hwnd != 0 {
+							procPostMessageW.Call(r.hwnd, wmAppDisarm, 0, 0)
+						}
 					}
-				} else if r.internalDrag && !r.internalExited && r.internalRect.Right > r.internalRect.Left {
-					rc := r.internalRect
-					outside := ms.pt.X < rc.Left-dndExitMarginPx ||
-						ms.pt.X > rc.Right+dndExitMarginPx ||
-						ms.pt.Y < rc.Top-dndExitMarginPx ||
-						ms.pt.Y > rc.Bottom+dndExitMarginPx
-					if outside {
-						r.internalExited = true
-						target := r.internalTarget
-						go r.handleGuestDragExited(target)
+				} else if r.internalDrag {
+					if !r.internalMoved &&
+						(absInt32(ms.pt.X-r.internalDownPt.X) >= dndDragThresholdPx ||
+							absInt32(ms.pt.Y-r.internalDownPt.Y) >= dndDragThresholdPx) {
+						r.internalMoved = true
+					}
+					if !r.internalExited && r.internalMoved && r.internalRect.Right > r.internalRect.Left {
+						rc := r.internalRect
+						outside := ms.pt.X < rc.Left-dndExitMarginPx ||
+							ms.pt.X > rc.Right+dndExitMarginPx ||
+							ms.pt.Y < rc.Top-dndExitMarginPx ||
+							ms.pt.Y > rc.Bottom+dndExitMarginPx
+						if outside {
+							r.internalExited = true
+							target := r.internalTarget
+							vmHwnd := r.internalVMHwnd
+							go r.handleGuestDragExited(target, vmHwnd)
+						}
 					}
 				}
 			case wmLButtonUp, wmRButtonUp:
-				r.lastUpHwnd.Store(windowAtPoint(ms.pt))
+				r.recordMouseUp(ms.pt)
 				if r.externalDrag {
 					r.externalDrag = false
 					if r.hwnd != 0 {
@@ -428,10 +651,14 @@ func dndMouseLowLevelProc(nCode int32, wParam uintptr, ms *msLLHookStruct) uintp
 				}
 				if r.internalDrag {
 					exited := r.internalExited
+					moved := r.internalMoved
 					target := r.internalTarget
 					r.internalDrag = false
+					r.internalMoved = false
 					r.internalExited = false
-					if !exited && r.bridge.cb.OnGuestDragEnd != nil {
+					// Only refresh macOS drag pasteboard baseline after an actual
+					// pointer drag inside the VM (plain clicks never start a drag).
+					if !exited && moved && r.bridge.cb.OnGuestDragEnd != nil {
 						go r.bridge.cb.OnGuestDragEnd(target)
 					}
 				}
@@ -523,6 +750,15 @@ func (r *winDragDropRunner) disarmIfIdleOnSTA() {
 	r.hideOverlayOnSTA()
 }
 
+func (r *winDragDropRunner) disarmIfInactiveOnSTA() {
+	r.stateMu.Lock()
+	shouldHide := r.overlayShown && !r.dragActive
+	r.stateMu.Unlock()
+	if shouldHide {
+		r.hideOverlayOnSTA()
+	}
+}
+
 func (r *winDragDropRunner) handleOLEDropEnter(hasFiles bool) {
 	if !hasFiles {
 		r.hideOverlayOnSTA()
@@ -561,7 +797,7 @@ func (r *winDragDropRunner) handleOLEDropComplete(paths []string) {
 	}
 }
 
-func (r *winDragDropRunner) handleGuestDragExited(target IMETarget) {
+func (r *winDragDropRunner) handleGuestDragExited(target IMETarget, vmHwnd uintptr) {
 	if r.bridge.cb.OnDragFromVM == nil {
 		return
 	}
@@ -576,10 +812,15 @@ func (r *winDragDropRunner) handleGuestDragExited(target IMETarget) {
 	}
 
 	// If the user is still holding the left mouse button, hand off to native
-	// Windows OLE DoDragDrop so they can drop into ANY Windows folder or app.
+	// Windows OLE DoDragDrop on the STA thread so they can drop into ANY
+	// Windows folder or app.
 	if asyncKeyDown(vkLButton) && r.hwnd != 0 {
 		r.stateMu.Lock()
-		r.dragOutQueue = append(r.dragOutQueue, pendingGuestDrag{target: target, paths: paths})
+		r.dragOutQueue = append(r.dragOutQueue, pendingGuestDrag{
+			target: target,
+			vmHwnd: vmHwnd,
+			paths:  paths,
+		})
 		r.stateMu.Unlock()
 		procPostMessageW.Call(r.hwnd, wmAppStartDrag, 0, 0)
 		return
@@ -589,6 +830,144 @@ func (r *winDragDropRunner) handleGuestDragExited(target IMETarget) {
 	// large folder). Copy directly to the Windows Desktop or Explorer folder under
 	// the release cursor, and put CF_HDROP onto the clipboard for non-shell apps.
 	r.deliverGuestDragFallback(target, paths)
+}
+
+func (r *winDragDropRunner) isManagedDragForeground(fgHwnd, vmHwnd uintptr) bool {
+	if fgHwnd == 0 {
+		return false
+	}
+	if fgHwnd == vmHwnd || fgHwnd == r.dragHwnd || fgHwnd == r.hwnd {
+		return true
+	}
+	pid := windowPID(fgHwnd)
+	if pid == 0 {
+		return false
+	}
+	if pid == uint32(os.Getpid()) {
+		return true
+	}
+	if r.bridge != nil {
+		if m := r.bridge.targetByPID.Load(); m != nil {
+			if _, ok := (*m)[pid]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// acquireDragForegroundOnSTA transfers foreground focus and mouse capture from
+// the VM window to our invisible click-through dragHwnd so ole32!DoDragDrop
+// actually receives WM_MOUSEMOVE / WM_LBUTTONUP. If Windows refuses foreground
+// ownership, it returns false so the caller NEVER enters a hung DoDragDrop.
+func (r *winDragDropRunner) acquireDragForegroundOnSTA(vmHwnd uintptr) bool {
+	if r.dragHwnd == 0 || !asyncKeyDown(vkLButton) {
+		return false
+	}
+	fgHwnd, _, _ := procGetForegroundWindow.Call()
+	if !r.isManagedDragForeground(fgHwnd, vmHwnd) {
+		return false
+	}
+	curTid, _, _ := procGetCurrentThreadId.Call()
+	var fgTid uintptr
+	if fgHwnd != 0 {
+		fgTid, _, _ = procGetWindowThreadProcessId.Call(fgHwnd, 0)
+	}
+
+	procShowWindow.Call(r.dragHwnd, swShow)
+
+	attached := false
+	if fgTid != 0 && fgTid != curTid {
+		if ok, _, _ := procAttachThreadInput.Call(curTid, fgTid, 1); ok != 0 {
+			attached = true
+		}
+	}
+	// Release QEMU's mouse capture within the shared input queue so Windows
+	// routes mouse movement and LMB-up to ole32!DoDragDrop instead of QEMU.
+	procReleaseCapture.Call()
+	procBringWindowToTop.Call(r.dragHwnd)
+	procSetForegroundWin.Call(r.dragHwnd)
+	procSetActiveWindow.Call(r.dragHwnd)
+	if attached {
+		procAttachThreadInput.Call(curTid, fgTid, 0)
+	}
+
+	nowFg, _, _ := procGetForegroundWindow.Call()
+	if nowFg != r.dragHwnd {
+		procShowWindow.Call(r.dragHwnd, swHide)
+		return false
+	}
+	return true
+}
+
+// watchOLEDrag guarantees ole32!DoDragDrop can never hang and leave Explorer's
+// IDropTarget locked in DragEnter (which would break all host file dragging).
+func (r *winDragDropRunner) watchOLEDrag(done <-chan struct{}) {
+	ticker := time.NewTicker(30 * time.Millisecond)
+	defer ticker.Stop()
+
+	startedAt := time.Now()
+	var releasedAt time.Time
+	wakeDropPosted := false
+	forceCancelPosted := false
+
+	for {
+		select {
+		case <-done:
+			return
+		case <-r.oleDragWake:
+		case <-ticker.C:
+		}
+
+		if r.closing.Load() || time.Since(startedAt) > 60*time.Second {
+			r.abortActiveOLEDrag()
+			return
+		}
+
+		if asyncKeyDown(vkLButton) {
+			continue
+		}
+		if releasedAt.IsZero() {
+			releasedAt = time.Now()
+		}
+
+		elapsed := time.Since(releasedAt)
+		if !wakeDropPosted && elapsed >= 80*time.Millisecond {
+			wakeDropPosted = true
+			var pt point
+			procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+			lParam := uintptr(uint16(pt.X)) | (uintptr(uint16(pt.Y)) << 16)
+			if capHwnd := r.staCaptureWindow(); capHwnd != 0 {
+				procPostMessageW.Call(capHwnd, wmLButtonUp, 0, lParam)
+			}
+			if r.dragHwnd != 0 {
+				procPostMessageW.Call(r.dragHwnd, wmLButtonUp, 0, lParam)
+			}
+			if r.staThreadID != 0 {
+				procPostThreadMessageW.Call(uintptr(r.staThreadID), wmMouseMove, 0, lParam)
+			}
+		}
+		if !forceCancelPosted && elapsed >= 300*time.Millisecond {
+			forceCancelPosted = true
+			r.abortActiveOLEDrag()
+		}
+	}
+}
+
+func (r *winDragDropRunner) waitReleaseAndDeliverFallback(item pendingGuestDrag) {
+	deadline := time.Now().Add(30 * time.Second)
+	for asyncKeyDown(vkLButton) {
+		if r.closing.Load() || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if r.closing.Load() {
+		return
+	}
+	// Give WH_MOUSE_LL a brief moment to record lastUpHwnd/lastUpPt if LMB just released.
+	time.Sleep(20 * time.Millisecond)
+	r.deliverGuestDragFallback(item.target, item.paths)
 }
 
 func (r *winDragDropRunner) drainGuestDragOutOnSTA() {
@@ -607,10 +986,27 @@ func (r *winDragDropRunner) drainGuestDragOutOnSTA() {
 			continue
 		}
 
-		// Ensure OLE DoDragDrop can cleanly capture the pointer while dragging.
 		r.hideOverlayOnSTA()
-		_, _, _ = procSetForegroundWin.Call(r.hwnd)
-		_, dropped := runOLEDoDragDrop(item.paths)
+		if !r.acquireDragForegroundOnSTA(item.vmHwnd) {
+			// Foreground takeover was refused; never call DoDragDrop without
+			// foreground ownership (which would stall Explorer's drop target).
+			go r.waitReleaseAndDeliverFallback(item)
+			continue
+		}
+
+		r.oleDragCancel.Store(false)
+		r.oleDragActive.Store(true)
+		watchDone := make(chan struct{})
+		go r.watchOLEDrag(watchDone)
+
+		hr, _, dropped := runOLEDoDragDrop(item.paths, &r.oleDragCancel)
+
+		close(watchDone)
+		r.oleDragActive.Store(false)
+		r.oleDragCancel.Store(false)
+		procReleaseCapture.Call()
+		procShowWindow.Call(r.dragHwnd, swHide)
+
 		if dropped {
 			if r.bridge.cb.OnGuestDropComplete != nil {
 				names := make([]string, len(item.paths))
@@ -619,10 +1015,12 @@ func (r *winDragDropRunner) drainGuestDragOutOnSTA() {
 				}
 				go r.bridge.cb.OnGuestDropComplete(item.target, names)
 			}
-		} else if !asyncKeyDown(vkLButton) {
-			// If DoDragDrop returned immediately because LMB was released right as
-			// it started, fall back cleanly to the target Desktop/Explorer folder.
-			go r.deliverGuestDragFallback(item.target, item.paths)
+		} else if hr != dragDropSCancel && !r.closing.Load() {
+			if asyncKeyDown(vkLButton) {
+				go r.waitReleaseAndDeliverFallback(item)
+			} else {
+				go r.deliverGuestDragFallback(item.target, item.paths)
+			}
 		}
 	}
 }
@@ -637,7 +1035,20 @@ func baseName(p string) string {
 }
 
 func (r *winDragDropRunner) deliverGuestDragFallback(target IMETarget, paths []string) {
-	destDir, isShellTarget := resolveDropDestination(r.lastUpHwnd.Load())
+	upHwnd := r.lastUpHwnd.Load()
+	upPt := unpackPoint(r.lastUpPt.Load())
+	if upHwnd == 0 {
+		var pt point
+		if ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ok != 0 {
+			upPt = pt
+			upHwnd = windowAtPoint(pt)
+		}
+	}
+	// If the user dragged back into the VM window before releasing, treat as cancelled.
+	if _, _, isVM := r.matchVMWindowAtPoint(upPt); isVM {
+		return
+	}
+	destDir, isShellTarget := resolveDropDestination(upHwnd)
 	if destDir == "" {
 		return
 	}

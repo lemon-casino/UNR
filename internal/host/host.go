@@ -58,7 +58,8 @@ type LogicalCPUInfo struct {
 }
 
 type Report struct {
-	OS                string           `json:"os"`
+	DefenderRealtimeActive bool             `json:"defender_realtime_active,omitempty"`
+	OS                     string           `json:"os"`
 	Arch              string           `json:"arch"`
 	LogicalCPUs       int              `json:"logical_cpus"`
 	PhysicalCores     int              `json:"physical_cores"`
@@ -81,9 +82,12 @@ type Report struct {
 	// Commit memory: QEMU commits all guest RAM at start (CreateFileMapping), so
 	// a VM needs its memory free in the commit charge, not just in physical RAM.
 	// Measured 2026-11-28: 14.7 GiB commit free with 17.3 GiB physical free, and a
-	// 16G guest failed ("Cannot set up guest memory"). portable-runtime-spec.md §5.1.
-	CommitAvailGB             float64          `json:"commit_avail_gb"`
-	CommitLimitGB             float64          `json:"commit_limit_gb"`
+	// 16G guest failed ("Cannot set up guest memory"); the paging file setup of
+	// that host was not recorded. Both values include what the paging files can
+	// still grow (CommitHeadroom): Windows grows them when a commit needs it.
+	CommitAvailGB             float64             `json:"commit_avail_gb"`
+	CommitLimitGB             float64             `json:"commit_limit_gb"`
+	PagingFileGrowthGB        float64             `json:"paging_file_growth_gb,omitempty"` // part of both values above
 	DataRoot                  string              `json:"data_root"`
 	DataRootDriveType         string              `json:"data_root_drive_type,omitempty"`
 	DeepBackingChains         []BackingChainIssue `json:"deep_backing_chains,omitempty"`

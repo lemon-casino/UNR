@@ -44,8 +44,8 @@ print $mounts "$url on $target (webdav, read-only)\n";
 		t.Fatal(err)
 	}
 	script := string(GuestAgentScript())
-	if DriveShareAgentVersion != 7 || !strings.Contains(script, `"agent_version\":10}`) {
-		t.Fatal("Windows drive sharing requires version 7 and the generated agent reports version 10")
+	if DriveShareAgentVersion != 8 || !strings.Contains(script, `"agent_version\":11}`) {
+		t.Fatal("Windows drive sharing requires version 8 and the generated agent reports version 11")
 	}
 	harness := `set -eu
 PATH="$PWD:/usr/bin:/bin:$PATH"
@@ -123,6 +123,20 @@ test "$(wc -l <"$MOUNT_STATE")" -eq 1
 	if err != nil || len(lines) != 4 || !strings.HasPrefix(string(out), wantLog) ||
 		!strings.HasSuffix(lines[3], "/home with spaces/ReimsWindowsDrives/F") {
 		t.Fatalf("guest drive mount failed: %v\n%s", err, out)
+	}
+}
+
+func TestShellSingleQuoteAndAgentVersion(t *testing.T) {
+	if !strings.Contains(string(GuestAgentScript()), `\"agent_version\":11}`) {
+		t.Fatal("GuestAgentScript must report agent_version 11")
+	}
+	if DriveShareAgentVersion != 8 {
+		t.Fatalf("DriveShareAgentVersion = %d, want 8", DriveShareAgentVersion)
+	}
+	got := shellSingleQuote(`mac's "$(id)"` + " `uname` \\")
+	want := `'mac'\''s "$(id)"` + " `uname` \\'"
+	if got != want {
+		t.Fatalf("shellSingleQuote = %s, want %s", got, want)
 	}
 }
 

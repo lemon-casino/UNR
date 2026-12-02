@@ -7,7 +7,7 @@ import (
 )
 
 // DriveShareAgentVersion is the minimum agent version recommended for drive sharing.
-const DriveShareAgentVersion = 7
+const DriveShareAgentVersion = 8
 
 // NormalizeDriveLetter accepts C, C:, or C:\ and returns the canonical letter C.
 func NormalizeDriveLetter(raw string) (string, bool) {

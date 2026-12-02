@@ -24,6 +24,8 @@ func TestParseWindowArgs(t *testing.T) {
 		{[]string{"--background", "vm", "list"}, WindowArgs{}, false},
 		{[]string{"--help"}, WindowArgs{}, false},
 		{[]string{"--start-vm", "m0"}, WindowArgs{}, false}, // value must be joined with =
+		{[]string{"--close-vm=mac os"}, WindowArgs{CloseVM: "mac os"}, true},
+		{[]string{"--close-vm="}, WindowArgs{}, false},
 		{[]string{"--wait-pid=4242"}, WindowArgs{WaitPID: 4242}, true},
 		{[]string{"--background", "--wait-pid=7"}, WindowArgs{Background: true, WaitPID: 7}, true},
 		{[]string{"--wait-pid=0"}, WindowArgs{}, false},
@@ -37,6 +39,13 @@ func TestParseWindowArgs(t *testing.T) {
 		if IsCommand(c.args) == c.isPlain {
 			t.Errorf("IsCommand(%q) = %v", c.args, !c.isPlain)
 		}
+	}
+}
+
+func TestCloseWindowArgsRoundTrip(t *testing.T) {
+	want := WindowArgs{CloseVM: "macOS Test"}
+	if got, ok := ParseWindowArgs(want.Args()); !ok || got != want {
+		t.Fatalf("close request round trip = %+v, %v", got, ok)
 	}
 }
 

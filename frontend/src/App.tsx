@@ -1081,7 +1081,12 @@ export const App: React.FC = () => {
             selected={selected}
             hostReady={hostReady}
             canSuspend={canSuspend}
-            onSelect={setSelected}
+            onSelect={(id) => {
+              setSelected(id)
+              if (sidebarOpen && window.matchMedia('(max-width: 768px)').matches) {
+                toggleSidebar()
+              }
+            }}
             displayNames={displayNames}
             macosMajors={macosMajors}
             onActivate={primaryAction}
@@ -1295,6 +1300,7 @@ export const App: React.FC = () => {
             onOpenAffinity={() => setAffinityTarget(detail.name)}
             affinityVersion={affinityVersion}
             onHostChanged={refresh}
+            onToast={toasts.push}
             onClose={() => setShowSettings(false)}
             onSaved={() => {
               setShowSettings(false)
