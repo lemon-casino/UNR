@@ -757,6 +757,13 @@ func (a *App) populateVMDetail(d *reims.VMDetail, epoch uint64) {
 	a.populateGuestToolsDetail(d, epoch)
 	a.populateGuestLangDetail(d)
 	a.populateSuspendDetail(d)
+	populateNestedVirtDetail(d)
+}
+
+func populateNestedVirtDetail(d *reims.VMDetail) {
+	cfg, err := vmstart.ReadVMNestedVirt(d.Directory)
+	d.NestedVirtInvalid = err != nil
+	d.NestedVirt = cfg.Enabled
 }
 
 func (a *App) SetLocale(raw string) error {
@@ -958,6 +965,7 @@ func (a *App) SetDataRoot(dir string) error {
 	curAppUpdateChannel := a.cfg.AppUpdateChannel
 	curMinToTray := a.cfg.MinimizeToTray
 	curSyncHostMemSMBIOS := a.cfg.SyncHostMemorySMBIOS
+	curHostDNS := a.hostDNSConfigLocked()
 	for _, v := range a.lastVMs {
 		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
 			a.mu.Unlock()
@@ -999,6 +1007,7 @@ func (a *App) SetDataRoot(dir string) error {
 		nextCfg.AppUpdateChannel = curAppUpdateChannel
 		nextCfg.MinimizeToTray = curMinToTray
 		nextCfg.SyncHostMemorySMBIOS = curSyncHostMemSMBIOS
+		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = curHostDNS.Mode, curHostDNS.DoHURL
 	}
 	if err := nextCfg.EnsureDirs(); err != nil {
 		return err
@@ -1015,6 +1024,9 @@ func (a *App) SetDataRoot(dir string) error {
 
 	a.mu.Lock()
 	a.cfg = nextCfg
+	if a.guestTools != nil {
+		a.guestTools.SetHostDNSConfig(a.hostDNSConfigLocked())
+	}
 	a.mu.Unlock()
 
 	if filepath.Clean(prev) != filepath.Clean(dir) {
@@ -1201,6 +1213,12 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 			return err
 		}
 	}
+	if opts.NestedVirt != nil {
+		if err := vmstart.SaveVMNestedVirt(cur.Directory, vmstart.VMNestedVirtConfig{Enabled: *opts.NestedVirt}); err != nil {
+			a.emitLog(opts.Name, "Nested virtualization error: "+err.Error())
+			return err
+		}
+	}
 	if opts.SSHPort != nil && *opts.SSHPort > 0 && *opts.SSHPort != cur.SSHPort {
 		a.SyncManagedSSHConfigPort(opts.Name, *opts.SSHPort)
 	}
@@ -1243,6 +1261,9 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		}
 		if opts.Borderless != nil && *opts.Borderless != cur.Borderless {
 			diffs = append(diffs, PendingChange{Field: "borderless", From: fmt.Sprintf("%v", cur.Borderless), To: fmt.Sprintf("%v", *opts.Borderless)})
+		}
+		if opts.NestedVirt != nil && *opts.NestedVirt != cur.NestedVirt {
+			diffs = append(diffs, PendingChange{Field: "nested_virt", From: fmt.Sprintf("%v", cur.NestedVirt), To: fmt.Sprintf("%v", *opts.NestedVirt)})
 		}
 		if opts.Audio != nil && *opts.Audio != cur.Audio {
 			diffs = append(diffs, PendingChange{Field: "audio", From: fmt.Sprintf("%v", cur.Audio), To: fmt.Sprintf("%v", *opts.Audio)})
@@ -1508,12 +1529,14 @@ func (a *App) StartVM(name string) error {
 
 		rtCaps := prep.Runtime.Manifest.EffectiveCapabilities()
 		hostFacts := buildHostFacts(rep, rtCaps)
+		userExtraArgs := plugin.UserExtraArgs(baseExtraArgs, ledger)
+		hostFacts["vm.user_extra_args"] = userExtraArgs
 		a.mu.Lock()
 		syncHostMem := a.cfg.SyncHostMemorySMBIOS
 		a.mu.Unlock()
 		if syncHostMem && rep.MemorySpec != nil && rep.MemorySpec.SpeedMHz > 0 {
 			hostFacts["runtime.smbios_memory_type"] = reims.ProbeQEMUSupportsSMBIOSMemoryType(prep.Runtime.QemuPath(), c.Env)
-			hostFacts["vm.user_has_smbios_type17"] = reims.HasSMBIOSType17Arg(plugin.UserExtraArgs(baseExtraArgs, ledger))
+			hostFacts["vm.user_has_smbios_type17"] = reims.HasSMBIOSType17Arg(userExtraArgs)
 		}
 		intents, blockErr := mgr.Registry().Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
 			VMName:        name,

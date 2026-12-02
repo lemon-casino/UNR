@@ -546,6 +546,7 @@ func buildHostFacts(rep host.Report, rtCaps []string) map[string]any {
 		"host.whpx":              string(rep.WHPX),
 		"host.whpx_irqchip":      rep.WHPXCaps.KernelIrqchipAvailable,
 		"host.whpx_nested_virt":  rep.WHPXCaps.NestedVirtProperty,
+		"host.whpx_nested_vmx":   rep.WHPXCaps.NestedVMX,
 		"host.needs_cold_reboot": rep.NeedsColdRebootWorkaround,
 		"host.gpu_kind":          gpuKind,
 		"runtime.capabilities":   rtCaps,

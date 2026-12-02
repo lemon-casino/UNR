@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
 	"github.com/lemon-casino/UNR/internal/installer"
 	"github.com/lemon-casino/UNR/internal/opencore"
@@ -214,6 +215,7 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 					stepGuestLang(ctx, cb, p, &in)
 					stepWHPXFallback(cb, p, &in)
 					stepWin10ColdReboot(cb, p, &in)
+					stepNestedVirt(cb, p, &in)
 					stepHostMemorySMBIOS(cb, p, &in)
 					return in, nil
 				},
@@ -404,6 +406,17 @@ func stepWin10ColdReboot(cb HostCallbacks, p plugin.BeforeStartPayload, in *plug
 // stepHostMemorySMBIOS appends `-smbios type=17,speed=...,memory_type=...`
 // when SyncHostMemorySMBIOS is enabled in app config, overriding reims-ctl's
 // hardcoded 2666 MHz DDR4 default with the host's probed RAM spec.
+func stepNestedVirt(cb HostCallbacks, p plugin.BeforeStartPayload, in *plugin.StartIntent) {
+	nestedVMX, _ := p.HostFacts["host.whpx_nested_vmx"].(bool)
+	needsColdReboot, _ := p.HostFacts["host.needs_cold_reboot"].(bool)
+	userArgs, _ := p.HostFacts["vm.user_extra_args"].(string)
+	rep := host.Report{
+		WHPXCaps:                  host.WHPXCapabilities{NestedVMX: nestedVMX},
+		NeedsColdRebootWorkaround: needsColdReboot,
+	}
+	vmstart.AppendNestedVirtIntent(in, coreLocale(cb), p.VMDir, userArgs, rep)
+}
+
 func stepHostMemorySMBIOS(cb HostCallbacks, p plugin.BeforeStartPayload, in *plugin.StartIntent) {
 	if cb.GetConfig == nil || !cb.GetConfig().SyncHostMemorySMBIOS {
 		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)

@@ -23,6 +23,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lemon-casino/UNR/internal/host"
 )
 
 const (
@@ -75,10 +77,12 @@ type VMConfig struct {
 	Port                int                  `json:"port"`
 	SharedDir           string               `json:"shared_dir"`
 	PreventSleep        bool                 `json:"prevent_sleep"`
+	HostDNSEnabled      bool                 `json:"host_dns_enabled,omitempty"`
 	DriveSharingEnabled bool                 `json:"drive_sharing_enabled"`
 	SharedDrives        []string             `json:"shared_drives,omitempty"`
 	DriveVolumes        map[string]string    `json:"drive_volumes,omitempty"`
 	SharedFolders       []SharedFolderConfig `json:"shared_folders,omitempty"`
+	GuestTimezone       string               `json:"guest_timezone,omitempty"`
 	// DriveRoots is a runtime-only test/platform override keyed by NormalizeDriveLetter.
 	// Persisted configuration stores drive letters only, never arbitrary host roots.
 	DriveRoots       map[string]string                          `json:"-"`
@@ -89,12 +93,19 @@ type VMConfig struct {
 
 // GuestStatus summarizes live Guest Tools connection and capability state.
 type GuestStatus struct {
-	Connected    bool      `json:"connected"`
-	MountMode    string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
-	PreventSleep bool      `json:"prevent_sleep"`
-	SleepActive  bool      `json:"sleep_active"`
-	AgentVersion int       `json:"agent_version,omitempty"`
-	LastSeen     time.Time `json:"last_seen,omitempty"`
+	Connected           bool      `json:"connected"`
+	MountMode           string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
+	PreventSleep        bool      `json:"prevent_sleep"`
+	SleepActive         bool      `json:"sleep_active"`
+	AgentVersion        int       `json:"agent_version,omitempty"`
+	LastSeen            time.Time `json:"last_seen,omitempty"`
+	TimezoneApplied     string    `json:"timezone_applied,omitempty"`
+	TimezoneHelperReady bool      `json:"timezone_helper_ready,omitempty"`
+	TimezoneError       string    `json:"timezone_error,omitempty"`
+	HostDNSEnabled      bool      `json:"host_dns_enabled"`
+	HostDNSActive       bool      `json:"host_dns_active"`
+	HostDNSReported     bool      `json:"host_dns_reported"`
+	HostDNSConfigStale  bool      `json:"host_dns_config_stale"`
 }
 
 // LoadOrCreateVMConfig loads an existing per-VM Guest Tools config or generates
@@ -211,6 +222,14 @@ type registeredVM struct {
 	sharedDir           string
 	sharedRoot          sharedRoot
 	preventSleep        bool
+	hostDNSEnabled      bool
+	hostDNSActive       bool
+	hostDNSReported     bool
+	hostDNSConfigStale  bool
+	guestTimezone       string
+	timezoneApplied     string
+	timezoneHelperReady bool
+	timezoneError       string
 	driveSharingEnabled bool
 	sharedDriveRoots    map[string]string
 	driveVolumeGUIDs    map[string]string
@@ -221,6 +240,7 @@ type registeredVM struct {
 	sleepActive         bool
 	agentVersion        int
 	lastSeen            time.Time
+	lastStatus          time.Time
 
 	injectMu     sync.Mutex
 	textSeq      uint64
@@ -271,6 +291,8 @@ type Server struct {
 	watchCancel      context.CancelFunc
 	clipNotify       chan struct{}
 	onHostText       func(vmName, text string)
+	hostDNSConfig    HostDNSConfig
+	hostDNS          hostDNS
 }
 
 // NewServer constructs a Guest Tools HTTP bridge with clipboard active by default.
@@ -289,6 +311,7 @@ func NewServer(clip Clipboard) *Server {
 		vmClipPolicies:   make(map[string]ClipboardPolicy),
 		proxyURLs:        make(map[string]string),
 		clipNotify:       make(chan struct{}),
+		hostDNS:          defaultHostDNS,
 	}
 	s.dynamicRoutes["/v1/clipboard"] = s.handleClipboard
 	return s
@@ -336,6 +359,7 @@ func (s *Server) Start(preferredPort int) (int, error) {
 	mux.HandleFunc("/v1/config", s.handleConfig)
 	mux.HandleFunc("/v1/folders", s.handleFolders)
 	mux.HandleFunc("/v1/status", s.handleStatus)
+	mux.HandleFunc("/v1/dns-query", s.handleDNSQuery)
 	mux.HandleFunc("/v1/clipboard", s.dispatchDynamicRoute("/v1/clipboard", "clipboard"))
 	mux.HandleFunc("/v1/text-input", s.handleTextInput)
 	mux.HandleFunc("/v1/text-input/ack", s.handleTextInputAck)
@@ -514,6 +538,8 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	cur.sharedDir = cfg.SharedDir
 	cur.sharedRoot = root
 	cur.preventSleep = cfg.PreventSleep
+	cur.hostDNSEnabled = cfg.HostDNSEnabled
+	cur.guestTimezone = cfg.GuestTimezone
 	cur.driveSharingEnabled = cfg.DriveSharingEnabled
 	cur.sharedDriveRoots = driveRoots
 	cur.driveVolumeGUIDs = cloneStringMap(cfg.DriveVolumes)
@@ -732,13 +758,27 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 		return GuestStatus{}
 	}
 	connected := !vm.lastSeen.IsZero() && time.Since(vm.lastSeen) <= maxAge
+	freshStatus := connected && !vm.lastStatus.IsZero() && time.Since(vm.lastStatus) <= maxAge
+	var timezone, timezoneError string
+	if freshStatus {
+		timezone = vm.timezoneApplied
+		timezoneError = vm.timezoneError
+	}
+	dnsReported := freshStatus && vm.hostDNSReported
 	return GuestStatus{
-		Connected:    connected,
-		MountMode:    vm.mountMode,
-		PreventSleep: vm.preventSleep,
-		SleepActive:  connected && vm.sleepActive,
-		AgentVersion: vm.agentVersion,
-		LastSeen:     vm.lastSeen,
+		Connected:           connected,
+		MountMode:           vm.mountMode,
+		PreventSleep:        vm.preventSleep,
+		SleepActive:         connected && vm.sleepActive,
+		AgentVersion:        vm.agentVersion,
+		LastSeen:            vm.lastSeen,
+		TimezoneApplied:     timezone,
+		TimezoneHelperReady: freshStatus && vm.timezoneHelperReady,
+		TimezoneError:       timezoneError,
+		HostDNSEnabled:      vm.hostDNSEnabled,
+		HostDNSActive:       dnsReported && vm.hostDNSActive,
+		HostDNSReported:     dnsReported,
+		HostDNSConfigStale:  dnsReported && vm.hostDNSConfigStale,
 	}
 }
 
@@ -750,15 +790,25 @@ func (s *Server) touchLastSeen(vmName string) {
 	s.mu.Unlock()
 }
 
-func (s *Server) authenticate(r *http.Request) *registeredVM {
-	var tok string
+func bearerToken(r *http.Request) string {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	const bearerPrefix = "Bearer "
-	if strings.HasPrefix(auth, bearerPrefix) {
-		tok = strings.TrimSpace(auth[len(bearerPrefix):])
-	} else if _, pass, ok := r.BasicAuth(); ok {
+	token, ok := strings.CutPrefix(auth, "Bearer ")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+func (s *Server) authenticate(r *http.Request) *registeredVM {
+	tok := bearerToken(r)
+	if tok == "" {
+		_, pass, _ := r.BasicAuth()
 		tok = strings.TrimSpace(pass)
 	}
+	return s.authenticateToken(tok)
+}
+
+func (s *Server) authenticateToken(tok string) *registeredVM {
 	if tok == "" {
 		return nil
 	}
@@ -776,6 +826,8 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 				sharedDir:           vm.sharedDir,
 				sharedRoot:          vm.sharedRoot,
 				preventSleep:        vm.preventSleep,
+				hostDNSEnabled:      vm.hostDNSEnabled,
+				guestTimezone:       vm.guestTimezone,
 				driveSharingEnabled: vm.driveSharingEnabled,
 				sharedDriveRoots:    cloneStringMap(vm.sharedDriveRoots),
 				driveVolumeGUIDs:    cloneStringMap(vm.driveVolumeGUIDs),
@@ -850,6 +902,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"vm":                    vm.name,
 		"prevent_sleep":         vm.preventSleep,
+		"host_dns_enabled":      vm.hostDNSEnabled,
+		"timezone":              effectiveTimezone(vm.guestTimezone),
 		"webdav_path":           "/dav/" + vm.name + "/",
 		"shared_drives":         enabledDriveLetters(vm),
 		"shared_folders_count":  len(vm.resolvedFolders),
@@ -872,9 +926,14 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		MountMode    string `json:"mount_mode"`
-		SleepActive  bool   `json:"sleep_active"`
-		AgentVersion int    `json:"agent_version"`
+		MountMode           string `json:"mount_mode"`
+		SleepActive         bool   `json:"sleep_active"`
+		AgentVersion        int    `json:"agent_version"`
+		TimezoneApplied     string `json:"timezone_applied"`
+		TimezoneHelperReady bool   `json:"timezone_helper_ready"`
+		TimezoneError       string `json:"timezone_error"`
+		HostDNSActive       *bool  `json:"host_dns_active"`
+		HostDNSConfigStale  bool   `json:"host_dns_config_stale"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
@@ -884,16 +943,27 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if mode != "webdav" && mode != "sync" {
 		mode = ""
 	}
+	if !host.ValidateIANATimezone(req.TimezoneApplied) {
+		req.TimezoneApplied = ""
+	}
 	s.mu.Lock()
-	if cur := s.vms[vm.name]; cur != nil {
+	if cur := s.vms[vm.name]; cur != nil && cur.token == vm.token {
 		if mode != "" {
 			cur.mountMode = mode
 		}
 		cur.sleepActive = req.SleepActive
+		cur.hostDNSReported = req.HostDNSActive != nil
+		cur.hostDNSActive = cur.hostDNSReported && *req.HostDNSActive
+		cur.hostDNSConfigStale = req.HostDNSConfigStale
+		cur.timezoneApplied = req.TimezoneApplied
+		cur.timezoneHelperReady = req.TimezoneHelperReady
+		cur.timezoneError = req.TimezoneError
 		if req.AgentVersion > 0 {
 			cur.agentVersion = req.AgentVersion
 		}
-		cur.lastSeen = time.Now()
+		now := time.Now()
+		cur.lastSeen = now
+		cur.lastStatus = now
 	}
 	s.mu.Unlock()
 	w.WriteHeader(http.StatusOK)

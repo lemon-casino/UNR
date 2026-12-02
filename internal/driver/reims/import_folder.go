@@ -65,6 +65,7 @@ var legacySidecarMapping = []struct {
 	{".reims-go-tools.json", ".lemon-unr-tools.json", 0o600},
 	{".reims-go-affinity.json", ".lemon-unr-affinity.json", 0o644},
 	{".reims-go-display.json", ".lemon-unr-display.json", 0o644},
+	{".reims-go-nested-virt.json", ".lemon-unr-nested-virt.json", 0o644},
 	{".reims-go-arg-ledger.json", ".lemon-unr-arg-ledger.json", 0o644},
 	{".reims-go-guest-lang", ".lemon-unr-guest-lang", 0o644},
 	{".reims-go-macos", ".lemon-unr-macos", 0o644},

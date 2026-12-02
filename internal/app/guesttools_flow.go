@@ -101,6 +101,7 @@ func (a *App) startGuestToolsServer() (srv *guesttools.Server, port int, created
 			a.injectRemoteText(vmName, "", text)
 		})
 		a.guestTools = srv
+		srv.SetHostDNSConfig(a.hostDNSConfigLocked())
 		created = true
 	}
 	a.mu.Unlock()

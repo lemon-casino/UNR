@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,8 +23,8 @@ func TestGuestAgentClipboardScript(t *testing.T) {
 	if start < 0 || end <= start {
 		t.Fatal("missing generated clipboard code")
 	}
-	if !strings.Contains(agent, `"agent_version\":11}`) {
-		t.Fatal("missing agent version 11")
+	if !strings.Contains(agent, `"agent_version\":`+strconv.Itoa(CurrentAgentVersion)+",") {
+		t.Fatal("missing current agent version")
 	}
 	if !strings.Contains(agent[start:end], `-H "Content-Type: $ct" ${1+"$@"}`) {
 		t.Fatal("POST must guard empty positional arguments under Bash 3.2 set -u")

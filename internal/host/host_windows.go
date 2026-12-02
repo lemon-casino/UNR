@@ -131,6 +131,7 @@ func Inspect(dataRoot string) Report {
 		Arch:                      runtime.GOARCH,
 		LogicalCPUs:               runtime.NumCPU(),
 		DataRoot:                  dataRoot,
+		Timezone:                  DetectHostTimezone(),
 		WHPX:                      probeWHPX(),
 		NeedsColdRebootWorkaround: st.needsColdReboot,
 		GPUs:                      gpusCopy,

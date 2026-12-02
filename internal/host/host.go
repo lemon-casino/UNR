@@ -47,6 +47,7 @@ type WHPXCapabilities struct {
 	APICEmulation          bool   `json:"apic_emulation"`
 	KernelIrqchipAvailable bool   `json:"kernel_irqchip_available"`
 	NestedVirtProperty     bool   `json:"nested_virt_property"`
+	NestedVMX              bool   `json:"nested_vmx"`
 	NestedVirtProbeError   string `json:"nested_virt_probe_error,omitempty"`
 }
 
@@ -60,8 +61,9 @@ type LogicalCPUInfo struct {
 type Report struct {
 	DefenderRealtimeActive bool             `json:"defender_realtime_active,omitempty"`
 	OS                     string           `json:"os"`
-	Arch              string           `json:"arch"`
-	LogicalCPUs       int              `json:"logical_cpus"`
+	Arch                   string           `json:"arch"`
+	Timezone               string           `json:"timezone,omitempty"`
+	LogicalCPUs            int              `json:"logical_cpus"`
 	PhysicalCores     int              `json:"physical_cores"`
 	HasHybridCores    bool             `json:"has_hybrid_cores"`
 	PCoreCount        int              `json:"p_core_count"`

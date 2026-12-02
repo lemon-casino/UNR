@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/lemon-casino/UNR/internal/installer"
@@ -24,11 +25,21 @@ const (
 //go:embed file_sync.sh
 var guestFileSync string
 
+//go:embed dns-proxy.pl
+var guestDNSProxy []byte
+
+//go:embed Apply-Host-DNS.command
+var guestApplyHostDNS []byte
+
+//go:embed Disable-Host-DNS.command
+var guestDisableHostDNS []byte
+
 // BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, Guest Tools 10 POSIX agent script
+// containing the per-VM Bearer token config, the POSIX guest agent script
 // (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
-// sync, caffeinate prevent-sleep daemon, optional host proxy shell sync, and
-// bidirectional drag-and-drop), plus install/uninstall/pmset scripts.
+// sync, caffeinate prevent-sleep daemon, optional host proxy shell sync,
+// bidirectional drag-and-drop, timezone sync, and Host DNS status), plus
+// install/uninstall/pmset/DNS/timezone scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
@@ -71,11 +82,40 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 			Size: int64(len(pmsetBytes)),
 			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(pmsetBytes)), nil },
 		},
+		{
+			Name: "set-timezone.sh",
+			Mode: 0o100755,
+			Size: int64(len(guestTimezoneHelper)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(guestTimezoneHelper)), nil },
+		},
+		{
+			Name: "Apply-Timezone.command",
+			Mode: 0o100755,
+			Size: int64(len(guestApplyTimezone)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(guestApplyTimezone)), nil },
+		},
+	}
+	for _, script := range []struct {
+		name string
+		data []byte
+	}{
+		{"dns-proxy.pl", guestDNSProxy},
+		{"Apply-Host-DNS.command", guestApplyHostDNS},
+		{"Disable-Host-DNS.command", guestDisableHostDNS},
+	} {
+		// The Windows checkout may have CRLF line endings.
+		data := bytes.ReplaceAll(script.data, []byte("\r\n"), []byte("\n"))
+		files = append(files, installer.HFSFile{
+			Name: script.name,
+			Mode: 0o100755,
+			Size: int64(len(data)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil },
+		})
 	}
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the Guest Tools 10 stock-macOS POSIX shell daemon
+// GuestAgentScript returns the Guest Tools 12 stock-macOS POSIX shell daemon
 // (no Xcode or Python required):
 //   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
 //   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
@@ -84,9 +124,10 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 //   - Host-controlled optional shell proxy env sync (one-click enable/clear)
 //   - Bidirectional file & folder drag-and-drop (Windows <-> macOS Desktop)
 //   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
+//   - Timezone sync and Host DNS status reporting
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools 10: clipboard, WebDAV shares, Windows drives, proxy sync, bidirectional DnD, prevent-sleep.
+# Reims Guest Tools 12: clipboard, WebDAV shares, Windows drives, proxy sync, bidirectional DnD, prevent-sleep, timezone sync, Host DNS.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -114,6 +155,7 @@ CAFFEINATE_PID=""
 TEXT_INPUT_PID=""
 DND_INBOX_PID=""
 DND_OUT_PID=""
+` + guestTimezoneAgent + guestTimezoneConfig + `
 
 cleanup() {
     if [ -n "$CAFFEINATE_PID" ]; then
@@ -416,6 +458,7 @@ apply_host_config() {
     folders_count=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"shared_folders_count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
     sync_folder_mounts "${folders_count:-0}"
     sync_proxy_config "$cfg_json"
+    sync_timezone "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"clipboard_enabled"[[:space:]]*:[[:space:]]*false'; then
         clip_enabled="0"
     else
@@ -444,10 +487,25 @@ apply_host_config() {
 
 report_status() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
-    curl -fsS -m 3 -X POST \
+    host_dns_active=false
+    host_dns_config_stale=false
+    dns_plist=/Library/LaunchDaemons/com.lemonunr.dns-proxy.plist
+    if [ -f "$dns_plist" ]; then
+        if launchctl print system/com.lemonunr.dns-proxy 2>/dev/null | grep -q 'state = running'; then
+            host_dns_active=true
+        fi
+        dns_port=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:REIMS_HOST_PORT' "$dns_plist" 2>/dev/null || true)
+        dns_token_sha=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:REIMS_TOKEN_SHA256' "$dns_plist" 2>/dev/null || true)
+        cur_token_sha=$(printf '%s' "$REIMS_TOKEN" | /usr/bin/shasum -a 256 2>/dev/null | awk '{print $1}' || true)
+        if [ "$host_dns_active" != true ] || [ "$dns_port" != "$REIMS_HOST_PORT" ] || [ "$dns_token_sha" != "$cur_token_sha" ]; then
+            host_dns_config_stale=true
+        fi
+    fi
+    timezone_applied=$(current_timezone)
+    curl -fsS -m "${1:-3}" -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":11}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\",\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -780,21 +838,40 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools 11 installed and connected!"
+    echo "Reims Guest Tools ` + strconv.Itoa(CurrentAgentVersion) + ` installed and connected!"
     echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
     echo "Drag & drop: files and folders between Windows and macOS Desktop"
     echo "Prevent-sleep: controlled live from Lemon-UNR host UI"
 else
-    echo "Reims Guest Tools 11 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools ` + strconv.Itoa(CurrentAgentVersion) + ` installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+fi
+` + guestTimezoneSelection + `
+if [ -t 0 ]; then
+    if tz=$(requested_timezone) && [ -n "$tz" ]; then
+        printf 'Apply timezone %s and enable future sync with sudo? [y/N] ' "$tz"
+        if read -r answer; then
+            case "$answer" in
+                y|Y|yes|YES)
+                    if ! /bin/sh "$SRC/Apply-Timezone.command" "$tz"; then
+                        echo "Timezone setup failed. You can retry with $SRC/Apply-Timezone.command." >&2
+                    fi
+                    ;;
+            esac
+        fi
+    fi
 fi
 `)
 }
 
-// GuestUninstallScript cleanly removes the LaunchAgent while preserving user files.
+// GuestUninstallScript removes Guest Tools and restores DNS while preserving user files.
 func GuestUninstallScript() []byte {
 	return []byte(`#!/bin/sh
 set -e
+case "$#:$*" in
+    0:|1:--user-only) ;;
+    *) echo "Usage: Uninstall-Reims-Tools.command [--user-only]" >&2; exit 1 ;;
+esac
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 CONF="$APP_DIR/config"
 PLIST="$HOME/Library/LaunchAgents/com.lemonunr.guest-tools.plist"
@@ -804,6 +881,18 @@ DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 FOLDER_MOUNT_ROOT="$HOME/ReimsSharedFolders"
 FOLDER_MODE_DIR="$APP_DIR/folder_modes"
 FOLDER_DESKTOP_LINK="$HOME/Desktop/ReimsSharedFolders"
+DNS_PLIST=/Library/LaunchDaemons/com.lemonunr.dns-proxy.plist
+DNS_DIR=/private/etc/reims-host-dns
+if [ -f "$DNS_PLIST" ] || [ -f "$DNS_DIR/dns-proxy.previous-dns" ]; then
+    DNS_DISABLE="$DNS_DIR/Disable-Host-DNS.command"
+    if [ ! -x "$DNS_DISABLE" ]; then
+        DNS_DISABLE=/Volumes/REIMSTOOLS/Disable-Host-DNS.command
+    fi
+    if [ ! -x "$DNS_DISABLE" ] || ! "$DNS_DISABLE"; then
+        echo "Could not disable Host DNS. If needed, attach REIMSTOOLS, then retry uninstalling and approve the administrator prompt." >&2
+        exit 1
+    fi
+fi
 [ ! -f "$CONF" ] || . "$CONF"
 ` + guestURLencode + folderMountHelpers + proxyShellHelpers + shareUnmountScript + `
 uid=$(id -u)
@@ -819,6 +908,7 @@ if owns_folder_link; then
 fi
 rm -f "$PLIST" "$LEGACY_PLIST"
 rm -rf "$APP_DIR"
+` + guestTimezoneUninstall + `
 echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."
 `)
 }

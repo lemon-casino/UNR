@@ -7,6 +7,7 @@ import {reims} from '../models';
 import {plugin} from '../models';
 import {version} from '../models';
 import {driver} from '../models';
+import {guesttools} from '../models';
 import {config} from '../models';
 import {runtime} from '../models';
 import {installer} from '../models';
@@ -98,6 +99,10 @@ export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
 
 export function GetDefenderExclusionCommand():Promise<string>;
 
+export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSStatus>;
+
+export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
+
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
 export function GetPluginSettings(arg1:string,arg2:string):Promise<Record<string, any>>;
@@ -137,6 +142,8 @@ export function GetVMSharedFolderSettings(arg1:string):Promise<app.SharedFolderS
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
+
+export function GetVMTimezone(arg1:string):Promise<app.VMTimezoneStatus>;
 
 export function ImportVMFolder(arg1:string,arg2:string):Promise<string>;
 
@@ -242,6 +249,10 @@ export function SetDataRoot(arg1:string):Promise<void>;
 
 export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
 
+export function SetGuestToolsHostDNS(arg1:string,arg2:boolean):Promise<void>;
+
+export function SetHostDNSConfig(arg1:guesttools.HostDNSConfig):Promise<void>;
+
 export function SetLocale(arg1:string):Promise<void>;
 
 export function SetMinimizeToTray(arg1:boolean):Promise<void>;
@@ -268,6 +279,8 @@ export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
 
 export function SetVMSharedFolderMode(arg1:string,arg2:string,arg3:string):Promise<app.SharedFolderSettings>;
 
+export function SetVMTimezone(arg1:string,arg2:string):Promise<app.VMTimezoneStatus>;
+
 export function ShowMainWindow():Promise<void>;
 
 export function StartVM(arg1:string):Promise<void>;
@@ -283,6 +296,8 @@ export function SuggestSSHPort(arg1:string):Promise<number>;
 export function SuspendVM(arg1:string):Promise<void>;
 
 export function SyncManagedSSHConfigPort(arg1:string,arg2:number):Promise<boolean>;
+
+export function TestHostDNS(arg1:guesttools.HostDNSConfig):Promise<guesttools.HostDNSTestResult>;
 
 export function ToggleBorderless(arg1:string,arg2:boolean):Promise<void>;
 

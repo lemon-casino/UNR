@@ -601,6 +601,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		networkFlag := fs.String("network", "", "Enable or disable NAT network (true/false)")
 		sshPortFlag := fs.Int("ssh-port", -1, "Forward localhost TCP port to guest SSH (0 to disable)")
 		guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
+		nestedVirt := fs.Bool("nested-virt", false, "Enable nested virtualization on the next cold start (macOS only)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -632,6 +633,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			p := *sshPortFlag
 			setOpts.SSHPort = &p
 		}
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "nested-virt" {
+				v := *nestedVirt
+				setOpts.NestedVirt = &v
+			}
+		})
 		d, release, err := vmstart.LockVM(ctx, client, setOpts.Name)
 		if err != nil {
 			return err
@@ -645,6 +652,11 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		}
 		if reims.HasCtlSetChanges(setOpts) {
 			if err := client.Set(ctx, setOpts, os.Stdout, os.Stderr); err != nil {
+				return err
+			}
+		}
+		if setOpts.NestedVirt != nil {
+			if err := vmstart.SaveVMNestedVirt(d.Directory, vmstart.VMNestedVirtConfig{Enabled: *setOpts.NestedVirt}); err != nil {
 				return err
 			}
 		}

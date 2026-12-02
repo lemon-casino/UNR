@@ -160,7 +160,36 @@ func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *r
 	if !p.SkipWHPXFallback {
 		p.applyProbedWHPXCompat(ctx, name, rep, cur)
 	}
+	p.syncNestedVirt(ctx, name, rep, cur)
 	p.syncHostMemorySMBIOS(ctx, name, rep, cur)
+}
+
+func (p *Prep) syncNestedVirt(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) {
+	ledger := &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
+	if cur.Directory != "" {
+		if loaded, err := plugin.LoadArgLedger(cur.Directory); err == nil && loaded != nil {
+			ledger = loaded
+		}
+	}
+	in := plugin.StartIntent{PluginID: corePluginID}
+	AppendNestedVirtIntent(&in, p.cfg.Locale, cur.Directory, plugin.UserExtraArgs(cur.ExtraArgs, ledger), rep)
+	for _, warn := range in.Warnings {
+		p.log(warn)
+	}
+	var nextFrag *plugin.ArgFragment
+	if len(in.Args) > 0 {
+		nextFrag = &in.Args[0]
+	}
+	merged, ledgerChanged := reconcileCoreArgFragment(cur.ExtraArgs, ledger, KeyNestedVirt, nextFrag)
+	if merged != strings.TrimSpace(cur.ExtraArgs) {
+		if err := p.setExtraArgs(ctx, name, merged); err != nil {
+			return
+		}
+		cur.ExtraArgs = merged
+	}
+	if ledgerChanged && cur.Directory != "" {
+		_ = plugin.SaveArgLedger(cur.Directory, ledger)
+	}
 }
 
 const (
@@ -251,7 +280,7 @@ func hasTokenSubsequence(tokens, sub []string) bool {
 		return false
 	}
 	for i := 0; i <= len(tokens)-len(sub); i++ {
-		if slices.Equal(tokens[i:i+len(sub)], sub) {
+		if vmTokensEqual(tokens[i:i+len(sub)], sub) {
 			return true
 		}
 	}
@@ -264,7 +293,7 @@ func removeTokenSubsequence(tokens, sub []string) []string {
 	}
 	out := make([]string, 0, len(tokens))
 	for i := 0; i < len(tokens); {
-		if i+len(sub) <= len(tokens) && slices.Equal(tokens[i:i+len(sub)], sub) {
+		if i+len(sub) <= len(tokens) && vmTokensEqual(tokens[i:i+len(sub)], sub) {
 			i += len(sub)
 			continue
 		}
@@ -272,6 +301,36 @@ func removeTokenSubsequence(tokens, sub []string) []string {
 		i++
 	}
 	return out
+}
+
+func vmTokensEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] && unquoteVMToken(a[i]) != unquoteVMToken(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func unquoteVMToken(token string) string {
+	if len(token) < 2 || token[0] != token[len(token)-1] {
+		return token
+	}
+	quote, value := token[0], token[1:len(token)-1]
+	switch quote {
+	case '\'':
+		if !strings.ContainsRune(value, '\'') {
+			return value
+		}
+	case '"':
+		if !strings.ContainsAny(value, "\\\"") {
+			return value
+		}
+	}
+	return token
 }
 
 func (p *Prep) setExtraArgs(ctx context.Context, name, args string) error {

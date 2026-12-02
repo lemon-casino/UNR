@@ -471,6 +471,7 @@ export function pendingChangeText(locale: Locale, p: { field: string; from: stri
   const fields: Record<string, { label: I18nKey; fmt: (v: string) => string }> = {
     cpus: { label: 'factCPU', fmt: (v) => tr('cores', { n: v }) },
     memory: { label: 'factMemory', fmt: (v) => formatMemory(v, locale) },
+    nested_virt: { label: 'nestedVirtLabel', fmt: bool },
     resolution: { label: 'resolution', fmt: resolutionLabel },
     gpu: { label: 'factGraphics', fmt: (v) => gpuLabel(locale, v, host) },
     displays: { label: 'displays', fmt: (v) => v },

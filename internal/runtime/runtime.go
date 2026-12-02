@@ -39,6 +39,7 @@ type Manifest struct {
 	// Schema 2 (docs/portable-runtime-spec.md §3.1, §5, §7): what the package
 	// was really built from. A package with patches is not "pure upstream".
 	VendorQemuCommit string  `json:"vendor_qemu_commit,omitempty"`
+	SuspendCompatID  string  `json:"suspend_compat_id,omitempty"`
 	UtilCommit       string  `json:"util_commit,omitempty"`
 	MetalCommit      string  `json:"metal2vulkan_commit,omitempty"`
 	Patches          []Patch `json:"patches,omitempty"`
