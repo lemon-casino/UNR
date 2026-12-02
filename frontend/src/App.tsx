@@ -55,6 +55,7 @@ const failKey: Record<VMAction, I18nKey> = {
   enterRecovery: 'failEnterRecovery',
   attachInstaller: 'failAttachInstaller',
   attachGuestTools: 'failGuestTools',
+  attachAndRestartGuestTools: 'failGuestTools',
   detachGuestTools: 'failGuestTools',
   openSharedFolder: 'failOpenFolder',
   upgradeNVMe: 'failUpgradeNVMe',
@@ -691,6 +692,27 @@ export const App: React.FC = () => {
       case 'enterRecovery': return runVMAction(name, action, () => api.EnterRecovery(name), tr(isRunning ? 'toastEnterRecoveryNextStart' : 'toastEnterRecovery'))
       case 'attachInstaller': return attachInstaller(name, isRunning)
       case 'attachGuestTools': return runVMAction(name, action, () => api.AttachGuestTools(name), tr(isRunning ? 'toastGuestToolsAttachedNextStart' : 'toastGuestToolsAttached'))
+      case 'attachAndRestartGuestTools': return (async () => {
+        const token = beginVMBusy(name, action)
+        if (token === null) return
+        try {
+          await api.AttachGuestTools(name)
+          await refresh()
+        } catch (e) {
+          fail(tr('failGuestTools'), e)
+          endVMBusy(name, token)
+          return
+        }
+        try {
+          await api.RestartVM(name)
+          await refresh()
+        } catch (e) {
+          fail(tr('failRestart'), e)
+          await refresh()
+        } finally {
+          endVMBusy(name, token)
+        }
+      })()
       case 'detachGuestTools': return runVMAction(name, action, () => api.DetachGuestTools(name), tr(isRunning ? 'toastGuestToolsDetachedNextStart' : 'toastGuestToolsDetached'))
       case 'openSharedFolder':
         return api.OpenSharedFolder(name).catch((e) => fail(tr('failOpenFolder'), e))

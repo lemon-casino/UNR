@@ -54,6 +54,7 @@ import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions,
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
+import { GUEST_TOOLS_INSTALL_CMD, GUEST_TOOLS_TARGET_VERSION, GuestToolsDialog } from './GuestToolsDialog'
 import { VersionArt } from './VersionArt'
 
 export type VMAction =
@@ -72,6 +73,7 @@ export type VMAction =
   | 'enterRecovery'
   | 'attachInstaller'
   | 'attachGuestTools'
+  | 'attachAndRestartGuestTools'
   | 'detachGuestTools'
   | 'openSharedFolder'
   | 'upgradeNVMe'
@@ -85,7 +87,6 @@ export type VMAction =
 // Runs from Lemon-UNR's pre-extracted HFS+ helper disk (REIMSHELP), bypassing
 // macOS Recovery's `installer -target` fallback to read-only `/` and missing `pkgutil`.
 const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
-const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 const HOST_DNS_APPLY_CMD = 'sh /Volumes/REIMSTOOLS/Apply-Host-DNS.command'
 const HOST_DNS_DISABLE_CMD = 'sh /Volumes/REIMSTOOLS/Disable-Host-DNS.command'
 export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
@@ -200,13 +201,18 @@ export const VMPage: React.FC<Props> = ({
   } | null>(null)
   const [hostDNSLoadErr, setHostDNSLoadErr] = useState('')
   const [hostDNSBusy, setHostDNSBusy] = useState(false)
+  const [guestToolsDialogOpen, setGuestToolsDialogOpen] = useState(false)
   const hostDNSWriteSeq = useRef(0)
   useEffect(() => {
     hostDNSWriteSeq.current += 1
     setHostDNS(null)
     setHostDNSLoadErr('')
     setHostDNSBusy(false)
+    setGuestToolsDialogOpen(false)
   }, [name])
+  useEffect(() => {
+    if (detail?.guest_tools_disabled) setGuestToolsDialogOpen(false)
+  }, [detail?.guest_tools_disabled])
   useEffect(() => {
     if (!canUseHostDNS) {
       setHostDNS(null)
@@ -1152,14 +1158,18 @@ export const VMPage: React.FC<Props> = ({
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
         const gtAgentVersion = stats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
-        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < 12
-        const gtAttachPending = running && pending.some((p) => p.field === 'guest_tools' && p.to === 'attached')
+        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < GUEST_TOOLS_TARGET_VERSION
+        const gtAttachPending = running && pending.some(
+          (p) => p.field === 'guest_tools' && (p.to === 'attached' || p.to === 'updated'),
+        )
         // Plugin switched off: show the state and hide controls that would only fail.
         const gtOff = !!detail.guest_tools_disabled
         const gtAttached = detail.guest_tools_attached
-        const showToolsAction = !gtOff && (gtAttached || !gtConnected || needsUpgrade)
-        const toolsAction = gtAttached ? 'detachGuestTools' : 'attachGuestTools'
-        const toolsActionLabel = gtAttached ? 'detachGuestTools' : needsUpgrade ? 'gtUpdate' : 'gtInstall'
+        const needsInstallOrUpgrade = !gtConnected || needsUpgrade
+        const showGuideButton = !gtOff && needsInstallOrUpgrade
+        const showEjectButton = !gtOff && gtAttached
+        const showToolsAction = showGuideButton || showEjectButton
+        const guideButtonLabel: I18nKey = needsUpgrade ? 'gtUpdate' : 'gtInstall'
 
         // One status word per state; how files are shared goes in the tooltip.
         let gtTone: 'ok' | 'warn' | 'idle' = 'idle'
@@ -1168,9 +1178,14 @@ export const VMPage: React.FC<Props> = ({
         if (gtOff) {
           gtStatus = tr('gtStatusOff'); gtTip = tr('gtStatusOffTip')
         } else if (needsUpgrade) {
-          gtTone = 'warn'; gtStatus = tr('gtStatusUpgrade'); gtTip = tr('guestToolsUpgradeHint')
+          gtTone = 'warn'
+          gtStatus = tr('gtStatusUpgrade')
+          gtTip = `${tr('gtDialogVersionBadge', { cur: gtAgentVersion, target: GUEST_TOOLS_TARGET_VERSION })} · ${tr('guestToolsUpgradeHint')}`
         } else if (gtConnected) {
-          gtTone = 'ok'; gtStatus = tr('gtStatusConnected')
+          gtTone = 'ok'
+          gtStatus = gtAgentVersion > 0
+            ? tr('gtDialogConnectedBadge', { ver: gtAgentVersion })
+            : tr('gtStatusConnected')
           gtTip = gtMountMode === 'webdav' ? tr('guestToolsModeWebDAV') : gtMountMode === 'sync' ? tr('guestToolsModeSync') : tr('gtStatusConnected')
         } else if (detail.guest_tools_configured) {
           gtStatus = running ? tr('gtStatusWaiting') : tr('gtStatusEnabled')
@@ -1178,7 +1193,8 @@ export const VMPage: React.FC<Props> = ({
         } else {
           gtStatus = tr('gtStatusNone'); gtTip = tr('gtNotInstalledDesc')
         }
-        const showInstallCmd = !gtOff && detail.guest_tools_attached && !gtAttachPending && (!gtConnected || needsUpgrade)
+        const showPendingSub = !gtOff && gtAttachPending
+        const showInstallCmd = !gtOff && detail.guest_tools_attached && !gtAttachPending && needsInstallOrUpgrade
         const sshText = sshUser ? `ssh -p ${detail.ssh_port} ${sshUser}@127.0.0.1` : sshCommand(detail.ssh_port)
         const sshTone: 'ok' | 'err' | 'idle' = !sshProbe
           ? 'idle'
@@ -1333,25 +1349,53 @@ export const VMPage: React.FC<Props> = ({
                     <span id={guestToolsHintId} className="hint">{tr('suspendedGuestToolsHint')}</span>
                   )}
                   <div className="conn-ctrl">
-                    {showToolsAction && (
+                    {showGuideButton && (
                       <Button
                         variant={gtAttached || detail.guest_tools_configured || guestToolsLocked ? 'secondary' : 'primary'}
-                        icon={gtAttached ? undefined : <Disc size={13} aria-hidden="true" />}
-                        busy={busyAction === toolsAction}
+                        icon={<Disc size={13} aria-hidden="true" />}
+                        busy={busyAction === 'attachGuestTools' || busyAction === 'attachAndRestartGuestTools'}
                         disabled={busy || guestToolsLocked}
                         aria-describedby={suspended ? guestToolsHintId : undefined}
-                        onClick={() => onAction(toolsAction)}
+                        onClick={() => setGuestToolsDialogOpen(true)}
                       >
-                        {tr(toolsActionLabel)}
+                        {tr(guideButtonLabel)}
                       </Button>
                     )}
+                    {showEjectButton && (
+                      <Button
+                        variant="secondary"
+                        busy={busyAction === 'detachGuestTools'}
+                        disabled={busy || guestToolsLocked}
+                        aria-describedby={suspended ? guestToolsHintId : undefined}
+                        onClick={() => onAction('detachGuestTools')}
+                      >
+                        {tr('detachGuestTools')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {tools && showPendingSub && (
+                <div className="conn-row conn-sub">
+                  <div className="conn-main">
+                    <span className="conn-meta">{tr('gtInstallPendingSub')}</span>
+                  </div>
+                  <div className="conn-ctrl">
+                    <Button
+                      icon={<RotateCw size={13} aria-hidden="true" />}
+                      busy={busyAction === 'restart' || busyAction === 'attachAndRestartGuestTools'}
+                      disabled={busy}
+                      onClick={() => onAction('restart')}
+                    >
+                      {tr('restartToApply')}
+                    </Button>
                   </div>
                 </div>
               )}
               {tools && showInstallCmd && (
                 <div className="conn-row conn-sub">
                   <div className="conn-main">
-                    <span className="conn-meta">{tr('gtInstallSub')}</span>
+                    <span className="conn-meta">{tr(running ? 'gtInstallSub' : 'gtInstallStoppedSub')}</span>
                   </div>
                   <div className="conn-ctrl conn-ctrl-grow">
                     <div className="ssh-pill">
@@ -1646,6 +1690,23 @@ export const VMPage: React.FC<Props> = ({
             </Alert.Content>
           </Alert.Portal>
         </Alert.Root>
+      )}
+
+      {guestToolsDialogOpen && detail && !detail.guest_tools_disabled && (
+        <GuestToolsDialog
+          locale={locale}
+          vmName={name}
+          displayName={shownName}
+          state={state}
+          detail={detail}
+          stats={stats}
+          pending={pending}
+          busyAction={busyAction}
+          onClose={() => setGuestToolsDialogOpen(false)}
+          onAction={onAction}
+          onCopy={onCopy}
+          onTypeText={onTypeText}
+        />
       )}
 
       {restoreTarget && (

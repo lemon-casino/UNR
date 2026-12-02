@@ -468,6 +468,15 @@ export function pendingChangeText(locale: Locale, p: { field: string; from: stri
   const bool = (v: string) => tr(v === 'true' || v === 'on' ? 'on' : 'off')
   const lang = (v: string) => resolveGuestLang(locale, v).label
   const port = (v: string) => (!v || v === '0' ? tr('off') : v)
+  const gtState = (v: string) => {
+    switch (v) {
+      case 'detached': return tr('gtPendingDetached')
+      case 'attached': return tr('gtPendingAttached')
+      case 'updated': return tr('gtPendingUpdated')
+      case 'ejected': return tr('gtPendingEjected')
+      default: return v
+    }
+  }
   const fields: Record<string, { label: I18nKey; fmt: (v: string) => string }> = {
     cpus: { label: 'factCPU', fmt: (v) => tr('cores', { n: v }) },
     memory: { label: 'factMemory', fmt: (v) => formatMemory(v, locale) },
@@ -481,6 +490,7 @@ export function pendingChangeText(locale: Locale, p: { field: string; from: stri
     network: { label: 'fieldNetwork', fmt: bool },
     ssh_port: { label: 'sshForward', fmt: port },
     guest_lang: { label: 'specLang', fmt: lang },
+    guest_tools: { label: 'guestToolsTitle', fmt: gtState },
   }
   const f = fields[p.field]
   if (!f) return `${p.field} ${p.from} → ${p.to}`

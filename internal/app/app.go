@@ -1569,9 +1569,11 @@ func (a *App) StartVM(name string) error {
 			} else {
 				curDetail.ExtraArgs = reconciled.ExtraArgs
 				_ = plugin.SaveArgLedger(curDetail.Directory, ledger)
+				a.pruneStagedGuestToolsImages(name, a.guestToolsImagePath(name))
 			}
 		} else {
 			_ = plugin.SaveArgLedger(curDetail.Directory, ledger)
+			a.pruneStagedGuestToolsImages(name, a.guestToolsImagePath(name))
 		}
 		for _, act := range reconciled.PostStart {
 			if act.Kind == "qmp.watch_cold_reboot" {

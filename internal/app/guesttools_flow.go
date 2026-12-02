@@ -79,6 +79,86 @@ func (a *App) guestToolsImagePath(name string) string {
 	return filepath.Join(cacheDir, "lemon-unr", "guest-tools", name+"-tools.img")
 }
 
+func (a *App) stagedGuestToolsImagePath(name string) string {
+	a.mu.Lock()
+	cacheDir := a.cfg.XDGCacheDir()
+	a.mu.Unlock()
+	return filepath.Join(cacheDir, "lemon-unr", "guest-tools", fmt.Sprintf("%s-tools-%d.img", name, time.Now().UnixMilli()))
+}
+
+// pruneStagedGuestToolsImages removes older staged `<name>-tools-*.img` files
+// left over from rebuilding REIMSTOOLS while QEMU held the canonical disk open.
+func (a *App) pruneStagedGuestToolsImages(name, keepPath string) {
+	if name == "" {
+		return
+	}
+	dir := filepath.Dir(a.guestToolsImagePath(name))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	prefix := strings.ToLower(name + "-tools-")
+	keepClean := filepath.Clean(keepPath)
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		low := strings.ToLower(ent.Name())
+		if !strings.HasPrefix(low, prefix) || !strings.HasSuffix(low, ".img") {
+			continue
+		}
+		full := filepath.Clean(filepath.Join(dir, ent.Name()))
+		if strings.EqualFold(full, keepClean) {
+			continue
+		}
+		_ = os.Remove(full)
+	}
+}
+
+// coalesceGuestToolsPending updates per-VM pending changes for Guest Tools
+// attach/detach while running so opposite toggles cancel cleanly and never
+// leave contradictory or duplicate `guest_tools` entries behind.
+func coalesceGuestToolsPending(prev []PendingChange, attaching, currentlyAttached, imageChanged bool) []PendingChange {
+	liveAttached := currentlyAttached
+	var kept []PendingChange
+	for _, p := range prev {
+		if p.Field != "guest_tools" {
+			kept = append(kept, p)
+			continue
+		}
+		switch p.From {
+		case "detached":
+			liveAttached = false
+		case "attached":
+			liveAttached = true
+		}
+	}
+	if attaching {
+		if !liveAttached {
+			kept = append(kept, PendingChange{Field: "guest_tools", From: "detached", To: "attached"})
+		} else if imageChanged {
+			kept = append(kept, PendingChange{Field: "guest_tools", From: "attached", To: "updated"})
+		}
+	} else if liveAttached {
+		kept = append(kept, PendingChange{Field: "guest_tools", From: "attached", To: "ejected"})
+	}
+	return kept
+}
+
+func (a *App) updateGuestToolsPending(name string, attaching, currentlyAttached, imageChanged bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pendingChanges == nil {
+		a.pendingChanges = make(map[string][]PendingChange)
+	}
+	next := coalesceGuestToolsPending(a.pendingChanges[name], attaching, currentlyAttached, imageChanged)
+	if len(next) == 0 {
+		delete(a.pendingChanges, name)
+	} else {
+		a.pendingChanges[name] = next
+	}
+}
+
 // startGuestToolsServer starts the shared localhost HTTP bridge once. Only the
 // Guest Tools plugin and the no-plugin-manager fallback may call it; created
 // reports whether this call made a new server.
@@ -305,6 +385,7 @@ func (a *App) syncGuestTools(c *reims.Client, name string, cur *reims.VMDetail, 
 			cur.ExtraArgs = merged
 		}
 	}
+	a.pruneStagedGuestToolsImages(name, imgPath)
 }
 
 // AttachGuestTools prepares the per-VM Bearer token, ensures the shared folder
@@ -334,26 +415,43 @@ func (a *App) AttachGuestTools(name string) error {
 		return err
 	}
 
-	imgPath := a.guestToolsImagePath(name)
+	ctx := context.Background()
+	running := a.isVMRunning(ctx, c, name, d)
+	alreadyAttached := reims.HasGuestToolsArgs(d.ExtraArgs)
+
+	// Avoid mutating or overwriting an image currently mounted by a running QEMU
+	// (which also hits Windows file-sharing locks). Write a sibling staged image
+	// while running; the next VM start switches back to the canonical path and
+	// cleans up staged images once QEMU has released the old handle.
+	canonicalPath := a.guestToolsImagePath(name)
+	imgPath := canonicalPath
+	if running && alreadyAttached {
+		imgPath = a.stagedGuestToolsImagePath(name)
+	}
 	if err := guesttools.BuildToolsDiskImage(imgPath, cfg); err != nil {
-		return fmt.Errorf("build REIMSTOOLS disk: %w", err)
+		if imgPath == canonicalPath {
+			staged := a.stagedGuestToolsImagePath(name)
+			if sErr := guesttools.BuildToolsDiskImage(staged, cfg); sErr == nil {
+				imgPath = staged
+				err = nil
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("build REIMSTOOLS disk: %w", err)
+		}
 	}
 	merged := reims.MergeGuestToolsArgs(d.ExtraArgs, imgPath)
+	imageChanged := merged != d.ExtraArgs || imgPath != canonicalPath
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
-	ctx := context.Background()
 	if merged != d.ExtraArgs {
 		if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &merged}, w, w); err != nil {
 			return err
 		}
 	}
-	if a.isVMRunning(ctx, c, name, d) {
-		a.mu.Lock()
-		a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
-			Field: "guest_tools",
-			From:  "detached",
-			To:    "attached",
-		})
-		a.mu.Unlock()
+	if !running {
+		a.pruneStagedGuestToolsImages(name, imgPath)
+	} else {
+		a.updateGuestToolsPending(name, true, alreadyAttached, imageChanged)
 	}
 	a.emitLog(name, fmt.Sprintf("Guest Tools disk (REIMSTOOLS) attached on 127.0.0.1:%d; shared folder: %s", port, sharedDir))
 	if a.ctx != nil {
@@ -374,6 +472,7 @@ func (a *App) DetachGuestTools(name string) error {
 		return err
 	}
 	defer release()
+	alreadyAttached := reims.HasGuestToolsArgs(d.ExtraArgs)
 	stripped := reims.StripGuestToolsArgs(d.ExtraArgs)
 	ctx := context.Background()
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
@@ -382,13 +481,7 @@ func (a *App) DetachGuestTools(name string) error {
 			return err
 		}
 		if a.isVMRunning(ctx, c, name, d) {
-			a.mu.Lock()
-			a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
-				Field: "guest_tools",
-				From:  "attached",
-				To:    "ejected",
-			})
-			a.mu.Unlock()
+			a.updateGuestToolsPending(name, false, alreadyAttached, false)
 		}
 	}
 	a.emitLog(name, "Guest Tools disk (REIMSTOOLS) ejected; clipboard & shared folder bridge remains active")
