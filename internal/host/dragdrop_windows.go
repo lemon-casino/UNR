@@ -574,6 +574,8 @@ func dndMouseLowLevelProc(nCode int32, wParam uintptr, ms *msLLHookStruct) uintp
 						r.internalTarget = target
 						r.internalVMHwnd = vmHwnd
 						r.internalRect = rect
+						r.lastUpHwnd.Store(0)
+						r.lastUpPt.Store(0)
 					} else {
 						// Titlebar/window-frame drags move or resize the VM window;
 						// never treat them as a macOS guest file drag.
@@ -994,6 +996,9 @@ func (r *winDragDropRunner) drainGuestDragOutOnSTA() {
 			continue
 		}
 
+		deskDir := WindowsDesktopDir()
+		newDeskNames := filterNewDesktopNames(deskDir, item.paths)
+
 		r.oleDragCancel.Store(false)
 		r.oleDragActive.Store(true)
 		watchDone := make(chan struct{})
@@ -1008,6 +1013,20 @@ func (r *winDragDropRunner) drainGuestDragOutOnSTA() {
 		procShowWindow.Call(r.dragHwnd, swHide)
 
 		if dropped {
+			if len(newDeskNames) > 0 {
+				upHwnd := r.lastUpHwnd.Load()
+				upPt := unpackPoint(r.lastUpPt.Load())
+				if upHwnd == 0 || upHwnd == r.hwnd || upHwnd == r.dragHwnd {
+					var pt point
+					if ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ok != 0 {
+						upPt = pt
+						upHwnd = windowAtPoint(pt)
+					}
+				}
+				if dst, kind := resolveDropDestination(upHwnd); kind == dropTargetDesktop && dst != "" {
+					go positionDesktopItemsAtPoint(dst, newDeskNames, upPt, true)
+				}
+			}
 			if r.bridge.cb.OnGuestDropComplete != nil {
 				names := make([]string, len(item.paths))
 				for i, p := range item.paths {
@@ -1043,12 +1062,14 @@ func (r *winDragDropRunner) deliverGuestDragFallback(target IMETarget, paths []s
 			upPt = pt
 			upHwnd = windowAtPoint(pt)
 		}
+	} else if upHwnd == r.hwnd || upHwnd == r.dragHwnd {
+		upHwnd = windowAtPoint(upPt)
 	}
 	// If the user dragged back into the VM window before releasing, treat as cancelled.
 	if _, _, isVM := r.matchVMWindowAtPoint(upPt); isVM {
 		return
 	}
-	destDir, isShellTarget := resolveDropDestination(upHwnd)
+	destDir, targetKind := resolveDropDestination(upHwnd)
 	if destDir == "" {
 		return
 	}
@@ -1062,8 +1083,13 @@ func (r *winDragDropRunner) deliverGuestDragFallback(target IMETarget, paths []s
 	if len(copied) == 0 {
 		return
 	}
+	if targetKind == dropTargetDesktop {
+		// Position the newly copied Desktop icons at the exact release spot
+		// (when Windows Desktop Auto Arrange is off).
+		go positionDesktopItemsAtPoint(destDir, append([]string(nil), copied...), upPt, false)
+	}
 	copiedClip := false
-	if !isShellTarget {
+	if targetKind == dropTargetOther {
 		// Also place the destination paths on the Windows clipboard so Ctrl+V works
 		// immediately in apps like Chrome/WeChat if the user released before transfer finished.
 		full := make([]string, len(copied))

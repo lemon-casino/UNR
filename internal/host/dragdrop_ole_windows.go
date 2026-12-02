@@ -867,19 +867,29 @@ func dsGiveFeedback(_ uintptr, _ uintptr) uintptr {
 }
 
 // runOLEDoDragDrop initiates a native Windows OLE file/folder drag operation
-// on the calling STA thread.
+// on the calling STA thread. It prefers a native Windows Shell IDataObject
+// (SHBindToParent + IShellFolder::GetUIObjectOf) so Explorer preserves exact
+// Desktop drop coordinates and drag feedback, falling back to our CF_HDROP
+// IDataObject if paths span multiple directories or Shell creation fails.
 func runOLEDoDragDrop(paths []string, forceCancel *atomic.Bool) (uintptr, uint32, bool) {
 	if len(paths) == 0 {
 		return dragDropSCancel, dropEffectNone, false
 	}
-	do := newOLEDataObject(paths)
-	defer doRelease(do.addr)
+	var dataObjAddr uintptr
+	if shellObj := createShellDataObject(paths); shellObj != nil {
+		dataObjAddr = uintptr(unsafe.Pointer(shellObj))
+		defer releaseCOMDataObject(shellObj)
+	} else {
+		do := newOLEDataObject(paths)
+		dataObjAddr = do.addr
+		defer doRelease(do.addr)
+	}
 	ds := newOLEDropSource(forceCancel)
 	defer dsRelease(ds.addr)
 
 	var effect uint32
 	hr, _, _ := procDoDragDrop.Call(
-		do.addr,
+		dataObjAddr,
 		ds.addr,
 		dropEffectCopy,
 		uintptr(unsafe.Pointer(&effect)),
@@ -953,9 +963,17 @@ func resolveExplorerFolderPath(rootHwnd uintptr) string {
 	return ""
 }
 
+type dropTargetKind int
+
+const (
+	dropTargetOther dropTargetKind = iota
+	dropTargetDesktop
+	dropTargetExplorer
+)
+
 // resolveDropDestination inspects the Windows window under the mouse release
-// point and returns (destDir, isKnownShellTarget).
-func resolveDropDestination(hwnd uintptr) (string, bool) {
+// point and returns (destDir, targetKind).
+func resolveDropDestination(hwnd uintptr) (string, dropTargetKind) {
 	if hwnd != 0 {
 		root, _, _ := procGetAncestor.Call(hwnd, gaRoot)
 		if root == 0 {
@@ -964,13 +982,13 @@ func resolveDropDestination(hwnd uintptr) (string, bool) {
 		cls := windowClassName(root)
 		switch cls {
 		case "Progman", "WorkerW":
-			return WindowsDesktopDir(), true
+			return WindowsDesktopDir(), dropTargetDesktop
 		case "CabinetWClass":
 			if dir := resolveExplorerFolderPath(root); dir != "" {
-				return dir, true
+				return dir, dropTargetExplorer
 			}
-			return WindowsDesktopDir(), true
+			return WindowsDesktopDir(), dropTargetOther
 		}
 	}
-	return WindowsDesktopDir(), false
+	return WindowsDesktopDir(), dropTargetOther
 }
