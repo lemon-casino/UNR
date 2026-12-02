@@ -55,6 +55,7 @@ import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
 import { GUEST_TOOLS_INSTALL_CMD, GUEST_TOOLS_TARGET_VERSION, GuestToolsDialog } from './GuestToolsDialog'
+import { SSHGuideDialog } from './SSHGuideDialog'
 import { VersionArt } from './VersionArt'
 
 export type VMAction =
@@ -329,6 +330,7 @@ export const VMPage: React.FC<Props> = ({
   // Remembered SSH username (.lemon-unr-ssh-user) and live guest port-22 check
   const [sshUser, setSshUser] = useState('')
   const [sshUserDialog, setSshUserDialog] = useState(false)
+  const [sshGuideDialogOpen, setSshGuideDialogOpen] = useState(false)
   const [sshUserDraft, setSshUserDraft] = useState('')
   const [sshProbe, setSshProbe] = useState<SSHProbeResult | null>(null)
   const [sshProbeBusy, setSshProbeBusy] = useState(false)
@@ -338,6 +340,7 @@ export const VMPage: React.FC<Props> = ({
     setMoreMenuOpen(false)
     setSshMenuOpen(false)
     setSshUserDialog(false)
+    setSshGuideDialogOpen(false)
     setSshProbe(null)
   }, [name])
   useEffect(() => {
@@ -424,17 +427,17 @@ export const VMPage: React.FC<Props> = ({
       .catch(() => {})
   }, [name, running, sshNetOn, sshPort, gtConnectedNow])
 
-  const checkSSH = async () => {
-    if (!running || sshProbeBusy) return
+  const checkSSH = async (quiet = false) => {
+    if (!running || (!quiet && sshProbeBusy)) return
     const seq = ++sshProbeSeq.current
-    setSshProbeBusy(true)
+    if (!quiet) setSshProbeBusy(true)
     try {
       const res = await api.ProbeVMSSH(name)
       if (sshProbeSeq.current === seq) setSshProbe(res)
     } catch {
       if (sshProbeSeq.current === seq) setSshProbe({ status: 'port_closed', port: sshPort })
     } finally {
-      if (sshProbeSeq.current === seq) setSshProbeBusy(false)
+      if (!quiet && sshProbeSeq.current === seq) setSshProbeBusy(false)
     }
   }
 
@@ -1215,7 +1218,11 @@ export const VMPage: React.FC<Props> = ({
             : sshProbe?.status === 'port_closed'
               ? tr('sshStatusPortClosedTip', { port: sshProbe.port || detail.ssh_port })
               : tr('sshStatusIdleTip')
-        const showSSHEnableCmd = running && sshProbe?.status === 'guest_ssh_disabled'
+        const sshPortPending = running && pending.some((p) => p.field === 'ssh_port' || p.field === 'network')
+        const showSSHGuideBtn = running && sshNetOn && (
+          sshPortPending || sshProbe?.status === 'guest_ssh_disabled' || sshProbe?.status === 'port_closed'
+        )
+        const showSSHEnableCmd = running && !sshPortPending && sshProbe?.status === 'guest_ssh_disabled'
 
         return (
           <section className="section" aria-labelledby="conn-title">
@@ -1240,8 +1247,17 @@ export const VMPage: React.FC<Props> = ({
                         <code>{sshText}</code>
                         <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(sshText)} />
                       </div>
+                      {showSSHGuideBtn && (
+                        <Button
+                          icon={<LifeBuoy size={13} aria-hidden="true" />}
+                          disabled={busy}
+                          onClick={() => setSshGuideDialogOpen(true)}
+                        >
+                          {tr(sshProbe?.status === 'guest_ssh_disabled' && !sshPortPending ? 'sshEnableBtn' : 'sshFixBtn')}
+                        </Button>
+                      )}
                       {running && sshNetOn && (
-                        <Button icon={<Activity size={13} aria-hidden="true" />} busy={sshProbeBusy} onClick={() => void checkSSH()}>
+                        <Button icon={<Activity size={13} aria-hidden="true" />} busy={sshProbeBusy} onClick={() => void checkSSH(false)}>
                           {tr('sshCheckBtn')}
                         </Button>
                       )}
@@ -1302,6 +1318,9 @@ export const VMPage: React.FC<Props> = ({
                             <Menu.Item className="menu-item" onSelect={openVSCodeSSH}>
                               <Code2 size={14} /> {tr('sshOpenVSCode')}
                             </Menu.Item>
+                            <Menu.Item className="menu-item" onSelect={() => setSshGuideDialogOpen(true)}>
+                              <LifeBuoy size={14} /> {tr('sshGuideMenu')}
+                            </Menu.Item>
                             <Menu.Separator className="menu-sep" />
                             <Menu.Item className="menu-item" onSelect={() => { setSshUserDraft(sshUser); setSshUserDialog(true) }}>
                               <UserRound size={14} /> {tr('sshSetUser')}
@@ -1311,6 +1330,23 @@ export const VMPage: React.FC<Props> = ({
                       </Menu.Root>
                     </div>
                   </div>
+                  {sshPortPending && (
+                    <div className="conn-row conn-sub">
+                      <div className="conn-main">
+                        <span className="conn-meta">{tr('sshPendingSub')}</span>
+                      </div>
+                      <div className="conn-ctrl">
+                        <Button
+                          icon={<RotateCw size={13} aria-hidden="true" />}
+                          busy={busyAction === 'restart'}
+                          disabled={busy}
+                          onClick={() => onAction('restart')}
+                        >
+                          {tr('restartToApply')}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   {showSSHEnableCmd && (
                     <div className="conn-row conn-sub">
                       <div className="conn-main">
@@ -1690,6 +1726,28 @@ export const VMPage: React.FC<Props> = ({
             </Alert.Content>
           </Alert.Portal>
         </Alert.Root>
+      )}
+
+      {sshGuideDialogOpen && detail && detail.ssh_port > 0 && (
+        <SSHGuideDialog
+          locale={locale}
+          vmName={name}
+          displayName={shownName}
+          state={state}
+          networkOn={!!detail.network}
+          sshPort={detail.ssh_port}
+          sshCommandText={sshUser ? `ssh -p ${detail.ssh_port} ${sshUser}@127.0.0.1` : sshCommand(detail.ssh_port)}
+          sshProbe={sshProbe}
+          sshProbeBusy={sshProbeBusy}
+          pending={pending}
+          busyAction={busyAction}
+          onClose={() => setSshGuideDialogOpen(false)}
+          onAction={onAction}
+          onCheckSSH={(quiet) => void checkSSH(quiet)}
+          onOpenTerminal={openSSHTerminal}
+          onCopy={onCopy}
+          onTypeText={onTypeText}
+        />
       )}
 
       {guestToolsDialogOpen && detail && !detail.guest_tools_disabled && (
