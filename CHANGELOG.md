@@ -2,6 +2,12 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/lemon-casino/UNR/releases)。
 
+## v0.2.15 — 2026-12-03
+
+### 优化与修复
+
+- 运行时下载改为并发查询 `lemon-casino` 与官方运行时仓库，自动选取最新版本，提升运行时获取的及时性与可用性。
+
 ## v0.2.14 — 2026-12-02
 
 ### 新功能
