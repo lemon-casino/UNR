@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lemon-casino/UNR/internal/config"
@@ -35,6 +36,7 @@ import (
 
 const (
 	DefaultReleasesRepo = "yxc0915/reims-vgpu"
+	LemonReleasesRepo   = "lemon-casino/reims-vgpu"
 	DefaultAPIBase      = "https://api.github.com"
 	DefaultWebBase      = "https://github.com"
 	runtimeTagPrefix    = "runtime-"
@@ -90,6 +92,102 @@ func DefaultSource() Source {
 	}
 }
 
+// DefaultSources returns all GitHub runtime sources checked automatically
+// (newest release across sources wins). When LEMON_UNR_RELEASES_REPO is set,
+// only that repository is queried.
+func DefaultSources() []Source {
+	client := netproxy.NewClient()
+	if repo := strings.TrimSpace(os.Getenv("LEMON_UNR_RELEASES_REPO")); repo != "" {
+		return []Source{{
+			APIBase: DefaultAPIBase,
+			WebBase: DefaultWebBase,
+			Repo:    repo,
+			Client:  client,
+		}}
+	}
+	return []Source{
+		{
+			APIBase: DefaultAPIBase,
+			WebBase: DefaultWebBase,
+			Repo:    LemonReleasesRepo,
+			Client:  client,
+		},
+		{
+			APIBase: DefaultAPIBase,
+			WebBase: DefaultWebBase,
+			Repo:    DefaultReleasesRepo,
+			Client:  client,
+		},
+	}
+}
+
+// ListDefaultRemote queries all DefaultSources concurrently and returns their
+// merged releases sorted newest-first (whichever source has the latest build
+// wins). A single failing source does not block results from healthy sources.
+func ListDefaultRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+	return ListRemoteFromSources(ctx, DefaultSources(), includeAlpha)
+}
+
+// ListRemoteFromSources queries every source in sources and merges their
+// published runtimes newest-first, deduplicating identical runtime IDs.
+func ListRemoteFromSources(ctx context.Context, sources []Source, includeAlpha bool) ([]Remote, error) {
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	if len(sources) == 1 {
+		return sources[0].ListRemote(ctx, includeAlpha)
+	}
+	type result struct {
+		list []Remote
+		err  error
+	}
+	results := make([]result, len(sources))
+	var wg sync.WaitGroup
+	for i, src := range sources {
+		wg.Add(1)
+		go func(idx int, s Source) {
+			defer wg.Done()
+			list, err := s.ListRemote(ctx, includeAlpha)
+			results[idx] = result{list: list, err: err}
+		}(i, src)
+	}
+	wg.Wait()
+
+	var (
+		merged   []Remote
+		firstErr error
+		anyOK    bool
+	)
+	for _, r := range results {
+		if r.err != nil {
+			if firstErr == nil {
+				firstErr = r.err
+			}
+			continue
+		}
+		anyOK = true
+		merged = append(merged, r.list...)
+	}
+	if !anyOK {
+		return nil, firstErr
+	}
+	sortRemotesNewestFirst(merged)
+	deduped := make([]Remote, 0, len(merged))
+	for _, item := range merged {
+		seen := false
+		for _, prev := range deduped {
+			if sameRuntimeID(prev.Commit, item.Commit) {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			deduped = append(deduped, item)
+		}
+	}
+	return deduped, nil
+}
+
 // Remote is a runtime package published as a release.
 type Remote struct {
 	Commit      string `json:"commit"`
@@ -97,6 +195,7 @@ type Remote struct {
 	Channel     string `json:"channel"`
 	PublishedAt string `json:"published_at"`
 	PageURL     string `json:"page_url"`
+	SourceRepo  string `json:"source_repo,omitempty"`
 	ArchiveName string `json:"archive_name"`
 	ArchiveURL  string `json:"archive_url"`
 	ArchiveSize int64  `json:"archive_size"`
@@ -195,6 +294,7 @@ func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 			Tag:         r.TagName,
 			PublishedAt: pub,
 			PageURL:     pageURL,
+			SourceRepo:  s.Repo,
 			Channel:     ChannelStable,
 		}
 		if isAlphaRelease(r.Prerelease, r.Name) {
@@ -333,6 +433,7 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 			Channel:     channel,
 			PublishedAt: e.Updated,
 			PageURL:     pageURL,
+			SourceRepo:  s.Repo,
 		}
 		for _, m := range reExpandedAssetHref.FindAllStringSubmatch(expHTML, -1) {
 			href := m[1]

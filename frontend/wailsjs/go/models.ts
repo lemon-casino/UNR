@@ -3342,6 +3342,7 @@ export namespace runtime {
 	    channel: string;
 	    published_at: string;
 	    page_url: string;
+	    source_repo?: string;
 	    archive_name: string;
 	    archive_url: string;
 	    archive_size: number;
@@ -3360,6 +3361,7 @@ export namespace runtime {
 	        this.channel = source["channel"];
 	        this.published_at = source["published_at"];
 	        this.page_url = source["page_url"];
+	        this.source_repo = source["source_repo"];
 	        this.archive_name = source["archive_name"];
 	        this.archive_url = source["archive_url"];
 	        this.archive_size = source["archive_size"];

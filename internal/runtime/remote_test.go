@@ -71,9 +71,85 @@ func TestDefaultSourceUsesRuntimeFork(t *testing.T) {
 	if got := DefaultSource().Repo; got != "yxc0915/reims-vgpu" {
 		t.Fatalf("default runtime repository = %q", got)
 	}
+	sources := DefaultSources()
+	if len(sources) != 2 || sources[0].Repo != LemonReleasesRepo || sources[1].Repo != DefaultReleasesRepo {
+		t.Fatalf("DefaultSources() = %+v", sources)
+	}
 	t.Setenv("LEMON_UNR_RELEASES_REPO", "example/runtime")
 	if got := DefaultSource().Repo; got != "example/runtime" {
 		t.Fatalf("overridden runtime repository = %q", got)
+	}
+	sources = DefaultSources()
+	if len(sources) != 1 || sources[0].Repo != "example/runtime" {
+		t.Fatalf("overridden DefaultSources() = %+v", sources)
+	}
+}
+
+func TestListRemoteFromSourcesPicksNewestDeduplicatesAndToleratesFailure(t *testing.T) {
+	release := func(commit string, pre bool, pub, base string) string {
+		return fmt.Sprintf(`{"tag_name":"runtime-%[1]s","prerelease":%[2]t,"published_at":"%[3]s","assets":[
+   {"name":"reims-runtime-win-x64-%[1]s.tar.zst","size":10,"browser_download_url":"%[4]s/%[1]s.tar.zst"},
+   {"name":"reims-runtime-src-%[1]s.tar.zst","size":5,"browser_download_url":"%[4]s/%[1]s-src.tar.zst"},
+   {"name":"SHA256SUMS.txt","size":64,"browser_download_url":"%[4]s/%[1]s-sums.txt"}]}`, commit, pre, pub, base)
+	}
+
+	mux := http.NewServeMux()
+	var srv *httptest.Server
+	mux.HandleFunc("/repos/lemon/vgpu/releases", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "["+
+			release("8a2ae45", true, "2026-12-03T10:00:00Z", srv.URL+"/lemon")+","+
+			release("2df30ff", false, "2026-12-02T08:00:00Z", srv.URL+"/lemon")+
+			"]")
+	})
+	mux.HandleFunc("/repos/upstream/vgpu/releases", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "["+
+			release("9999new", false, "2026-12-04T09:00:00Z", srv.URL+"/upstream")+","+
+			release("2df30ff", false, "2026-12-02T07:00:00Z", srv.URL+"/upstream")+
+			"]")
+	})
+	mux.HandleFunc("/repos/broken/vgpu/releases", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+
+	lemonSrc := Source{APIBase: srv.URL, Repo: "lemon/vgpu", Client: srv.Client()}
+	upSrc := Source{APIBase: srv.URL, Repo: "upstream/vgpu", Client: srv.Client()}
+	brokenSrc := Source{APIBase: srv.URL, Repo: "broken/vgpu", Client: srv.Client()}
+
+	// Stable: upstream's newer 9999new beats lemon's 2df30ff, and duplicate 2df30ff appears once (newer lemon copy kept).
+	stable, err := ListRemoteFromSources(context.Background(), []Source{lemonSrc, upSrc}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stable) != 2 || stable[0].Commit != "9999new" || stable[0].SourceRepo != "upstream/vgpu" {
+		t.Fatalf("stable merged = %+v", stable)
+	}
+	if stable[1].Commit != "2df30ff" || stable[1].SourceRepo != "lemon/vgpu" {
+		t.Fatalf("stable dedup = %+v", stable)
+	}
+
+	// Alpha: ordered newest-first across both repos: 9999new (Dec 4) > 8a2ae45 (Dec 3) > 2df30ff (Dec 2).
+	all, err := ListRemoteFromSources(context.Background(), []Source{lemonSrc, upSrc}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[0].Commit != "9999new" || all[1].Commit != "8a2ae45" || all[2].Commit != "2df30ff" {
+		t.Fatalf("all merged = %+v", all)
+	}
+
+	// Partial failure: broken source does not block healthy source.
+	partial, err := ListRemoteFromSources(context.Background(), []Source{brokenSrc, lemonSrc}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(partial) != 2 || partial[0].Commit != "8a2ae45" || partial[0].SourceRepo != "lemon/vgpu" {
+		t.Fatalf("partial = %+v", partial)
+	}
+
+	// All failing: returns error.
+	if _, err := ListRemoteFromSources(context.Background(), []Source{brokenSrc, brokenSrc}, false); err == nil {
+		t.Fatal("expected error when every source fails")
 	}
 }
 

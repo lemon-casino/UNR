@@ -54,7 +54,7 @@ func (a *App) ListRemoteRuntimes() ([]rt.Remote, error) {
 	if remoteCache.list != nil && remoteCache.alpha == alpha && time.Since(remoteCache.at) < remoteCacheTTL {
 		return remoteCache.list, nil
 	}
-	list, err := rt.DefaultSource().ListRemote(a.baseCtx(), alpha)
+	list, err := rt.ListDefaultRemote(a.baseCtx(), alpha)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 	step("Looking up runtime releases")
 	// An explicit commit may be an alpha even on the stable channel: the
 	// user asked for it by name.
-	list, err := src.ListRemote(ctx, rt.NormalizeChannel(cfg.RuntimeChannel) == rt.ChannelAlpha || (commit != "" && commit != "latest"))
+	list, err := rt.ListDefaultRemote(ctx, rt.NormalizeChannel(cfg.RuntimeChannel) == rt.ChannelAlpha || (commit != "" && commit != "latest"))
 	if err != nil {
 		return "", err
 	}
@@ -178,7 +178,11 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 	if err != nil {
 		return "", err
 	}
-	a.emitLog("runtime", fmt.Sprintf("Runtime %s (%s) installed and active", r.Commit, r.Channel))
+	if r.SourceRepo != "" {
+		a.emitLog("runtime", fmt.Sprintf("Runtime %s (%s, %s) installed and active", r.Commit, r.Channel, r.SourceRepo))
+	} else {
+		a.emitLog("runtime", fmt.Sprintf("Runtime %s (%s) installed and active", r.Commit, r.Channel))
+	}
 	return r.Commit, nil
 }
 

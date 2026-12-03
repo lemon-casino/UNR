@@ -21,7 +21,7 @@ func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) err
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
-	list, err := rt.DefaultSource().ListRemote(context.Background(), *alpha)
+	list, err := rt.ListDefaultRemote(context.Background(), *alpha)
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	src := rt.DefaultSource()
-	list, err := src.ListRemote(ctx, *alpha || explicit)
+	list, err := rt.ListDefaultRemote(ctx, *alpha || explicit)
 	if err != nil {
 		return err
 	}
