@@ -136,6 +136,35 @@ func TestGPUCompatibilityGradingAndRecommendation(t *testing.T) {
 	if len(merged) != 2 || merged[0].Compat != GPUCompatWarn || merged[1].Compat != GPUCompatSupported {
 		t.Fatalf("merged = %+v", merged)
 	}
+	// 10. MergeRegistryAndVulkanGPUs never cross-matches distinct PCI IDs by generic name,
+	// while still matching uppercase PCI IDs and falling back to name when PCI IDs are absent.
+	noCross := MergeRegistryAndVulkanGPUs(
+		[]GPUInfo{
+			{Name: "AMD Radeon(TM) Graphics", VulkanICD: `C:\old-amd.json`, VendorID: "1002", DeviceID: "164e"},
+			{Name: "NVIDIA GeForce RTX 3060", VulkanICD: `C:\nv-vk64.json`, VendorID: "10DE", DeviceID: "2504"},
+			{Name: "Intel(R) UHD Graphics 770", VulkanICD: `C:\igvk64.json`},
+		},
+		[]VulkanDeviceProbe{
+			{Name: "AMD Radeon(TM) Graphics", VendorID: 0x1002, DeviceID: 0x13c0, DeviceType: 1, APIVersion: v13, Extensions: allReqExts},
+			{Name: "NVIDIA GeForce RTX 3060", VendorID: 0x10de, DeviceID: 0x2504, DeviceType: 2, APIVersion: v13, Extensions: allReqExts},
+			{Name: "Intel(R) UHD Graphics 770", VendorID: 0x8086, DeviceID: 0x4680, DeviceType: 1, APIVersion: v13, Extensions: allReqExts},
+		},
+	)
+	if len(noCross) != 4 {
+		t.Fatalf("expected 4 GPUs (unmatched 164e + matched 2504 + name-matched 4680 + vulkan-only 13c0), got %+v", noCross)
+	}
+	if noCross[0].DeviceID != "164e" || noCross[0].Compat != GPUCompatUnknown || noCross[0].VulkanVersion != "" {
+		t.Fatalf("164e must not cross-match 13c0 probe: %+v", noCross[0])
+	}
+	if noCross[1].DeviceID != "2504" || noCross[1].Compat != GPUCompatSupported {
+		t.Fatalf("uppercase PCI ID should match 2504 probe: %+v", noCross[1])
+	}
+	if noCross[2].DeviceID != "4680" || noCross[2].Compat != GPUCompatSupported {
+		t.Fatalf("missing PCI ID should fall back to name match: %+v", noCross[2])
+	}
+	if noCross[3].DeviceID != "13c0" || noCross[3].Compat != GPUCompatSupported || noCross[3].VulkanICD != "" {
+		t.Fatalf("13c0 probe should remain separate with no stale ICD: %+v", noCross[3])
+	}
 }
 
 func TestAffinityMaskHelpers(t *testing.T) {

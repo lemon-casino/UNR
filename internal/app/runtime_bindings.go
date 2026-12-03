@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/i18n"
 	"github.com/lemon-casino/UNR/internal/installer"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 	"github.com/lemon-casino/UNR/internal/version"
@@ -161,6 +162,9 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 		step("Installing runtime " + r.Commit)
 		inst, err := rt.InstallFromArchive(cfg, path)
 		if err != nil {
+			if errors.Is(err, rt.ErrRuntimeInUse) {
+				return "", i18n.NewCodedError(a.locale(), "E_RUNTIME_IN_USE", "runtime.install_in_use", nil, err)
+			}
 			return "", err
 		}
 		_ = os.Remove(path) // the unpacked runtime is what's kept

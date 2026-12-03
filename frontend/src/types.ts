@@ -209,6 +209,7 @@ export type VMCardContribution = plugin.VMCardContribution
 export type PanelContribution = plugin.PanelContribution
 export type StatusItemContribution = plugin.StatusItemContribution
 export type PluginUIContributions = app.PluginUIContributions
+export type MCPClientInfo = app.MCPClientInfo
 export type DriverSummary = driver.DriverSummary
 export type DriverCreateRequest = driver.CreateRequest
 export type RuntimeKindSpec = runtime.KindSpec

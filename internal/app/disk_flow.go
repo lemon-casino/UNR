@@ -15,9 +15,11 @@ import (
 // returns the macOS `diskutil` command needed to grow the APFS container inside
 // the guest.
 func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error) {
+	loc := a.locale()
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
+	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return reims.DiskResizeResult{}, err
@@ -36,10 +38,15 @@ func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error)
 	if a.isVMSuspended(d) {
 		return reims.DiskResizeResult{}, fmt.Errorf("resume or discard suspend state for %s before resizing its disk", name)
 	}
-	diskPath := resolveVMDiskPath(d)
+	diskPath := d.DiskPath()
 	if diskPath == "" {
 		return reims.DiskResizeResult{}, fmt.Errorf("VM %s has no disk path", name)
 	}
+	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
+	if err != nil {
+		return reims.DiskResizeResult{}, err
+	}
+	defer releaseDisk()
 
 	taskCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -73,9 +80,11 @@ func (a *App) OptimizeVMDisk(name string) (reims.DiskCompactResult, error) {
 }
 
 func (a *App) runCompactVMDisk(name string, opts reims.CompactDiskOptions) (reims.DiskCompactResult, error) {
+	loc := a.locale()
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
+	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return reims.DiskCompactResult{}, err
@@ -94,10 +103,15 @@ func (a *App) runCompactVMDisk(name string, opts reims.CompactDiskOptions) (reim
 	if a.isVMSuspended(d) {
 		return reims.DiskCompactResult{}, fmt.Errorf("resume or discard suspend state for %s before rewriting its disk", name)
 	}
-	diskPath := resolveVMDiskPath(d)
+	diskPath := d.DiskPath()
 	if diskPath == "" {
 		return reims.DiskCompactResult{}, fmt.Errorf("VM %s has no disk path", name)
 	}
+	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
+	if err != nil {
+		return reims.DiskCompactResult{}, err
+	}
+	defer releaseDisk()
 
 	taskCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

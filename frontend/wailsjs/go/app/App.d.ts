@@ -105,6 +105,8 @@ export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
 
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
+export function GetMCPClientInfo():Promise<app.MCPClientInfo>;
+
 export function GetPluginSettings(arg1:string,arg2:string):Promise<Record<string, any>>;
 
 export function GetPluginUIContributions():Promise<app.PluginUIContributions>;
@@ -152,6 +154,8 @@ export function InspectPluginArchive(arg1:string):Promise<plugin.ScanReport>;
 export function InspectVMFolder(arg1:string):Promise<reims.VMFolderInfo>;
 
 export function InstallAppUpdate():Promise<void>;
+
+export function InstallMCPToLCode(arg1:string):Promise<app.MCPClientInfo>;
 
 export function InstallMarketPlugin(arg1:string,arg2:boolean):Promise<plugin.PluginInfo>;
 
@@ -214,6 +218,8 @@ export function QuitApp():Promise<void>;
 export function ReadPluginLog(arg1:string):Promise<string>;
 
 export function ReadVMLogs(arg1:string,arg2:boolean):Promise<string>;
+
+export function RegenerateMCPHTTPToken():Promise<app.MCPClientInfo>;
 
 export function RemovePlugin(arg1:string,arg2:boolean):Promise<void>;
 

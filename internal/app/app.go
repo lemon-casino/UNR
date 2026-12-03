@@ -16,12 +16,14 @@ import (
 
 	"github.com/lemon-casino/UNR/internal/cli"
 	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/control"
 	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
 	"github.com/lemon-casino/UNR/internal/installguide"
+	"github.com/lemon-casino/UNR/internal/mcp"
 	"github.com/lemon-casino/UNR/internal/netproxy"
 	"github.com/lemon-casino/UNR/internal/plugin"
 	"github.com/lemon-casino/UNR/internal/plugin/builtin"
@@ -114,6 +116,15 @@ type App struct {
 	logCaptures           map[string][]*logCapture // emitLog source → captures (window_launch.go)
 	pluginMgr             *plugin.Manager
 	pluginMarket          *plugin.MarketClient
+	controlServer         *control.Server
+	computerUseCloneMu    sync.Mutex
+	computerUseOwnedVMs   map[string]map[string]bool
+	mcpHTTPMu             sync.Mutex
+	mcpHTTP               *mcp.HTTPServer
+	mcpHTTPPort           int
+	mcpHTTPToken          string
+	mcpHTTPTarget         *mcp.Server
+	mcpHTTPErr            string
 	driverRouter          *driver.Router
 	runtimeKinds          *rt.KindRegistry
 	uiHealth              uiHealthState
@@ -318,6 +329,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			continue
 		}
 		enrichVMListStates(vms)
+		a.syncComputerUseOwnership(vms)
 		watchExits(ctx, vms, exitWatched, a.wakePoll)
 		type pinCandidate struct {
 			name string
@@ -1075,11 +1087,15 @@ func (a *App) OpenProcessorScheduling() error {
 func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 	a.mu.Lock()
 	cfg := a.cfg
+	loc := i18n.EffectiveLocale(cfg.Locale)
 	a.mu.Unlock()
 	a.emitLog("runtime", "Installing portable runtime: "+archivePath)
 	inst, err := rt.InstallFromArchive(cfg, archivePath)
 	if err != nil {
 		a.emitLog("runtime", "Install failed: "+err.Error())
+		if errors.Is(err, rt.ErrRuntimeInUse) {
+			return nil, i18n.NewCodedError(loc, "E_RUNTIME_IN_USE", "runtime.install_in_use", nil, err)
+		}
 		return nil, err
 	}
 	a.mu.Lock()
@@ -1787,6 +1803,7 @@ func (a *App) deleteVM(name string, keepFiles bool, deleteVM func(context.Contex
 	delete(a.diskPaths, name)
 	delete(a.procSamples, name)
 	a.mu.Unlock()
+	a.forgetComputerUseOwnedVM(name)
 	releaseVMTyping(name)
 	releaseVMThumbnail(name)
 	a.stopVMProxyRelay(name)

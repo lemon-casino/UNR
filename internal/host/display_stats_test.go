@@ -141,6 +141,8 @@ func TestRecommendDisplayPresets(t *testing.T) {
 
 func TestShouldUseFixedGuestMode(t *testing.T) {
 	uhd := &DisplayInfo{Width: 3840, Height: 2160, ScalePct: 150, WorkWidth: 3840, WorkHeight: 2088, Primary: true}
+	qhd := &DisplayInfo{Width: 2560, Height: 1440, ScalePct: 125, WorkWidth: 2560, WorkHeight: 1380, Primary: true}
+	wqxga := &DisplayInfo{Width: 2560, Height: 1600, ScalePct: 150, WorkWidth: 2560, WorkHeight: 1528}
 	cases := []struct {
 		name       string
 		borderless bool
@@ -152,6 +154,11 @@ func TestShouldUseFixedGuestMode(t *testing.T) {
 		{"fullscreen 4K native stays 1:1", true, "3840x2160", uhd, false},
 		{"fullscreen 4K upscaled 1440p", true, "2560x1440", uhd, true},
 		{"windowed fits monitor", false, "3200x1800", uhd, false},
+		{"windowed 1440p native exceeds work area", false, "2560x1440", qhd, true},
+		{"windowed 1600p native exceeds work area", false, "2560x1600", wqxga, true},
+		{"windowed 1440p fit stays ordinary", false, "1920x1080", qhd, false},
+		{"fullscreen 1440p native stays 1:1", true, "2560x1440", qhd, false},
+		{"windowed 1440p work area fallback", false, "2560x1440", &DisplayInfo{Width: 2560, Height: 1440, ScalePct: 125}, true},
 		{"windowed exceeds monitor supersampled", false, "5120x2880", uhd, true},
 		{"invalid resolution", true, "bad", uhd, false},
 		{"fullscreen unknown display", true, "5120x2880", nil, true},

@@ -72,6 +72,7 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
+	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return err
@@ -90,13 +91,18 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	if a.isVMSuspended(d) {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
 	}
-	diskPath := resolveVMDiskPath(d)
+	diskPath := d.DiskPath()
 	if diskPath == "" {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_NO_DISK", "err.clone.no_disk", i18n.Vars{"name": name}, nil)
 	}
 	if !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_QCOW2_ONLY", "err.snapshot.qcow2_only", nil, nil)
 	}
+	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
+	if err != nil {
+		return err
+	}
+	defer releaseDisk()
 	env := rt.BuildChildEnv(&cfgCopy, *active)
 	if err := reims.RunDiskSnapshot(ctx, active.QemuImgPath(), env, flag, cleanSnap, diskPath); err != nil {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_QEMU_IMG", "err.snapshot.qemu_img_failed", i18n.Vars{"snap": cleanSnap}, err)

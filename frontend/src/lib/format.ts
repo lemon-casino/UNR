@@ -285,7 +285,8 @@ export function hostDisplayDesc(
 
 // How to get a HiDPI (sharp-text) macOS desktop when no window size gives
 // one on this screen; undefined when one does.
-export function hostDisplayAdvice(host: HostReport, tr: Tr): string | undefined {
+export function hostDisplayAdvice(host: HostReport, tr: Tr, windowPresets: DisplayPreset[] = recommendedDisplayPresets(host)): string | undefined {
+  if (host.hidpi_advice === 'fullscreen' && windowPresets.some((p) => p.hidpi)) return undefined
   const tip: Record<string, I18nKey> = {
     fullscreen: 'hidpiTipFullscreen',
     scale: 'hidpiTipScale',
@@ -311,6 +312,28 @@ export function recommendedDisplayPresets(host: HostReport): DisplayPreset[] {
 export interface FullscreenDisplayPreset extends DisplayPreset {
   native?: boolean
   scaleBadge?: string
+  scaleToFit?: boolean
+}
+
+/** Scaling into a window is opt-in, not an automatic fullscreen-to-window fallback. */
+export function canKeepDisplayPreset(preset: FullscreenDisplayPreset, resolution: string | undefined, borderless: boolean): boolean {
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, '').replace('×', 'x')
+  return resolution !== undefined && normalize(preset.resolution) === normalize(resolution) && (borderless || !preset.scaleToFit)
+}
+
+/** Preserve fit recommendations; fixed-mode runtimes can scale native guest pixels into a window. */
+export function windowDisplayPresets(host: HostReport, fixedModeSupported: boolean): FullscreenDisplayPreset[] {
+  const presets = recommendedDisplayPresets(host)
+  const d = host.primary_display
+  if (!fixedModeSupported || !d || d.width < 2560 || d.height < 1440 || d.width > 5120 || d.height > 3200) return presets
+  const resolution = `${d.width}x${d.height}`
+  if (presets.some((p) => p.resolution === resolution)) return presets
+  return [...presets, {
+    resolution,
+    label: `${d.width} × ${d.height}`,
+    hidpi: !!host.fullscreen_hidpi,
+    scaleToFit: true,
+  }]
 }
 
 /**

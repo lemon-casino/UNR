@@ -85,6 +85,9 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		inst, err := rt.InstallFromArchive(cfg, path)
 		if err != nil {
+			if errors.Is(err, rt.ErrRuntimeInUse) {
+				return i18n.NewCodedError(loc, "E_RUNTIME_IN_USE", "runtime.install_in_use", nil, err)
+			}
 			return err
 		}
 		_ = os.Remove(path)

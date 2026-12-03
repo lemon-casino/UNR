@@ -19,7 +19,7 @@ import (
 )
 
 // PluginAPIVersion is the protocol version spoken by this SDK.
-const PluginAPIVersion = "1.0.0"
+const PluginAPIVersion = "1.1.0"
 
 // Handler handles one inbound JSON-RPC method from the Lemon-UNR host.
 type Handler func(ctx context.Context, params json.RawMessage) (any, error)

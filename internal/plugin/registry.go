@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -103,6 +104,7 @@ type Registry struct {
 	guestDrivers   map[string]any // holds driver.Driver without circular imports
 	hooks          *HookBus
 	commands       map[string]RegisteredCommand
+	channels       map[string]ChannelHandler
 	menus          []MenuContribution
 	vmCards        []VMCardContribution
 	settingsPages  []SettingsPageContribution
@@ -123,6 +125,7 @@ func NewRegistry(logger func(source, line string)) *Registry {
 		runtimeKinds: make(map[string]RuntimeKindContribution),
 		guestDrivers: make(map[string]any),
 		commands:     make(map[string]RegisteredCommand),
+		channels:     make(map[string]ChannelHandler),
 	}
 	r.hooks = NewHookBus(r)
 	return r
@@ -760,6 +763,47 @@ func (r *Registry) Themes() []ThemeContribution {
 	return out
 }
 
+// PluginOwnsTheme reports whether pluginID declares or currently registers
+// themeID. Works even when external plugins are not activated (e.g. safe mode).
+func (r *Registry) PluginOwnsTheme(pluginID, themeID string) bool {
+	if pluginID == "" || themeID == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if th, ok := r.themes[themeID]; ok && th.PluginID == pluginID {
+		return true
+	}
+	if e, ok := r.entries[pluginID]; ok {
+		for _, th := range e.def.Manifest.Contributes.Themes {
+			if th.ID == themeID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ThemeOwner returns the plugin ID that registers or declares themeID, or "".
+func (r *Registry) ThemeOwner(themeID string) string {
+	if themeID == "" {
+		return ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if th, ok := r.themes[themeID]; ok && th.PluginID != "" {
+		return th.PluginID
+	}
+	for pid, e := range r.entries {
+		for _, th := range e.def.Manifest.Contributes.Themes {
+			if th.ID == themeID {
+				return pid
+			}
+		}
+	}
+	return ""
+}
+
 func (r *Registry) RegisterUIScript(sc *Scope, us UIScriptContribution) {
 	if us.ID == "" {
 		return
@@ -1022,6 +1066,34 @@ func (r *Registry) DeclaredDriverIDs(pluginID string) []string {
 		}
 	}
 	return out
+}
+
+// ChannelHandler processes one JSONL message on a registered builtin channel.
+type ChannelHandler func(ctx context.Context, message json.RawMessage) (json.RawMessage, error)
+
+// RegisterChannel binds an in-process JSONL channel handler to a plugin scope.
+// The handler is automatically removed when the scope is disposed.
+func (r *Registry) RegisterChannel(sc *Scope, channelID string, handler ChannelHandler) {
+	if channelID == "" || handler == nil {
+		return
+	}
+	key := sc.PluginID() + ":" + channelID
+	r.mu.Lock()
+	r.channels[key] = handler
+	r.mu.Unlock()
+	sc.OnDispose(func() {
+		r.mu.Lock()
+		delete(r.channels, key)
+		r.mu.Unlock()
+	})
+}
+
+// LookupChannel returns the in-process handler for (pluginID, channelID), if any.
+func (r *Registry) LookupChannel(pluginID, channelID string) (ChannelHandler, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	h, ok := r.channels[pluginID+":"+channelID]
+	return h, ok
 }
 
 func (r *Registry) RegisterCommand(sc *Scope, contrib CommandContribution, handler CommandHandler) {

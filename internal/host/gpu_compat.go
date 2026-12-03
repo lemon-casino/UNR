@@ -209,22 +209,30 @@ func MergeRegistryAndVulkanGPUs(regGPUs []GPUInfo, vkProbes []VulkanDeviceProbe)
 	matchProbe := func(g GPUInfo) *VulkanDeviceProbe {
 		// 1. Exact PCI vendor:device match.
 		if g.VendorID != "" && g.DeviceID != "" {
+			wantVen := strings.ToLower(g.VendorID)
+			wantDev := strings.ToLower(g.DeviceID)
 			for i := range vkProbes {
 				if used[i] {
 					continue
 				}
-				if fmt.Sprintf("%04x", vkProbes[i].VendorID) == g.VendorID &&
-					fmt.Sprintf("%04x", vkProbes[i].DeviceID) == g.DeviceID {
+				if fmt.Sprintf("%04x", vkProbes[i].VendorID) == wantVen &&
+					fmt.Sprintf("%04x", vkProbes[i].DeviceID) == wantDev {
 					used[i] = true
 					return &vkProbes[i]
 				}
 			}
 		}
-		// 2. Case-insensitive name fallback when MatchingDeviceId was absent.
+		// 2. Case-insensitive name fallback only when PCI IDs are absent on either side;
+		// never cross-match two different PCI devices that share a generic marketing name
+		// (e.g. "AMD Radeon(TM) Graphics").
 		lowName := strings.ToLower(strings.TrimSpace(g.Name))
 		if lowName != "" {
 			for i := range vkProbes {
 				if used[i] {
+					continue
+				}
+				if g.VendorID != "" && g.DeviceID != "" &&
+					vkProbes[i].VendorID != 0 && vkProbes[i].DeviceID != 0 {
 					continue
 				}
 				pName := strings.ToLower(strings.TrimSpace(vkProbes[i].Name))

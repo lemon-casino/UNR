@@ -15,7 +15,7 @@ import (
 
 const (
 	// PluginAPIVersion is the host plugin API contract version (SemVer).
-	PluginAPIVersion = "1.0.0"
+	PluginAPIVersion = "1.1.0"
 	// UIAPIVersion is the frontend UI contract version (SemVer).
 	UIAPIVersion = "1.0.0"
 	// ManifestSchemaVersion is the current plugin.json schema version.
@@ -310,6 +310,7 @@ func (m Manifest) InferTier(isBuiltin bool) Tier {
 // Contributes enumerates all extension-point declarations in plugin.json (§4.2).
 type Contributes struct {
 	Themes         []ThemeContribution         `json:"themes,omitempty"`
+	Channels       []ChannelContribution       `json:"channels,omitempty"`
 	UIScripts      []UIScriptContribution      `json:"uiScripts,omitempty"`
 	Locales        []LocaleContribution        `json:"locales,omitempty"`
 	InputFilters   []InputFilterContribution   `json:"inputFilters,omitempty"`
@@ -327,6 +328,13 @@ type Contributes struct {
 	StatusItems    []StatusItemContribution    `json:"statusItems,omitempty"`
 	Panels         []PanelContribution         `json:"panels,omitempty"`
 	Diagnostics    []DiagnosticsContribution   `json:"diagnostics,omitempty"`
+}
+
+// ChannelContribution declares a structured message channel exposed via the
+// host local control pipe (e.g. "mcp" with "jsonl" framing).
+type ChannelContribution struct {
+	ID      string `json:"id"`
+	Framing string `json:"framing"` // "jsonl"
 }
 
 // ThemeContribution describes a L1 token/style theme or tier-3 interactive theme (§5.1).
@@ -652,7 +660,7 @@ func ClassifyPermission(perm string) PermissionLevel {
 		return PermLow
 	case "vm:intent", "runtime:source", "ui:slot", "input:filter":
 		return PermMedium
-	case "driver:vm", "runtime:provider", "process:spawn", "vm:control",
+	case "driver:vm", "runtime:provider", "process:spawn", "vm:control", "vm:screen",
 		"qmp:write", "fs:vm_dir", "fs:shared", "host:clipboard", "ui:script":
 		return PermHigh
 	}

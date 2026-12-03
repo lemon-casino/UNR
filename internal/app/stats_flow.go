@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/lemon-casino/UNR/internal/driver/reims"
@@ -37,23 +35,7 @@ type VMStats struct {
 }
 
 func resolveVMDiskPath(d reims.VMDetail) string {
-	raw := strings.TrimSpace(d.Disk)
-	// `reims-ctl show` formats disk like "disk.qcow2 (nvme, 128G)" or an absolute path.
-	if idx := strings.Index(raw, " ("); idx > 0 {
-		raw = strings.TrimSpace(raw[:idx])
-	}
-	if raw != "" {
-		if filepath.IsAbs(raw) {
-			return raw
-		}
-		if d.Directory != "" {
-			return filepath.Join(d.Directory, raw)
-		}
-	}
-	if d.Directory != "" {
-		return filepath.Join(d.Directory, "disk.qcow2")
-	}
-	return ""
+	return d.DiskPath()
 }
 
 // GetVMStats samples QEMU CPU/memory usage (when running), disk actual vs

@@ -186,6 +186,10 @@ export function GetLicenseTexts() {
   return window['go']['app']['App']['GetLicenseTexts']();
 }
 
+export function GetMCPClientInfo() {
+  return window['go']['app']['App']['GetMCPClientInfo']();
+}
+
 export function GetPluginSettings(arg1, arg2) {
   return window['go']['app']['App']['GetPluginSettings'](arg1, arg2);
 }
@@ -280,6 +284,10 @@ export function InspectVMFolder(arg1) {
 
 export function InstallAppUpdate() {
   return window['go']['app']['App']['InstallAppUpdate']();
+}
+
+export function InstallMCPToLCode(arg1) {
+  return window['go']['app']['App']['InstallMCPToLCode'](arg1);
 }
 
 export function InstallMarketPlugin(arg1, arg2) {
@@ -404,6 +412,10 @@ export function ReadPluginLog(arg1) {
 
 export function ReadVMLogs(arg1, arg2) {
   return window['go']['app']['App']['ReadVMLogs'](arg1, arg2);
+}
+
+export function RegenerateMCPHTTPToken() {
+  return window['go']['app']['App']['RegenerateMCPHTTPToken']();
 }
 
 export function RemovePlugin(arg1, arg2) {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,20 +26,50 @@ type Client struct {
 	Env    []string
 	Locale i18n.Locale
 
-	probeGPUs func() []host.GPUInfo
-	statFile  func(string) (os.FileInfo, error)
+	imagesDir   string
+	registryDir string
+	probeGPUs   func() []host.GPUInfo
+	statFile    func(string) (os.FileInfo, error)
 }
 
 func NewClient(cfg *config.Config, installed rt.Installed) *Client {
-	var loc i18n.Locale
-	if cfg != nil {
-		loc = cfg.Locale
-	}
-	return &Client{
+	c := &Client{
 		Binary: installed.ReimsCtlPath(),
 		Env:    rt.BuildChildEnv(cfg, installed),
-		Locale: loc,
 	}
+	if cfg != nil {
+		c.Locale = cfg.Locale
+		if cfg.DataRoot != "" {
+			c.imagesDir = cfg.ImagesDir()
+			c.registryDir = filepath.Join(cfg.XDGConfigDir(), "reims-ctl")
+			for _, entry := range c.Env {
+				key, value, _ := strings.Cut(entry, "=")
+				if strings.EqualFold(key, "REIMS_CTL_CONFIG_DIR") {
+					c.registryDir = value
+				}
+			}
+		}
+	}
+	return c
+}
+
+// DiskPath resolves the system disk path returned by reims-ctl show.
+func (d VMDetail) DiskPath() string {
+	raw := strings.TrimSpace(d.Disk)
+	if idx := strings.LastIndex(raw, " ("); idx > 0 && strings.HasSuffix(raw, ")") {
+		raw = strings.TrimSpace(raw[:idx])
+	}
+	raw = config.ExpandHomePath(raw)
+	if filepath.IsAbs(raw) {
+		return raw
+	}
+	if d.Directory == "" {
+		return ""
+	}
+	if raw == "" {
+		raw = "disk.qcow2"
+	}
+	return filepath.Join(d.Directory, raw)
 }
 
 type VMListItem struct {
@@ -764,7 +795,53 @@ func (c *Client) Show(ctx context.Context, name string) (VMDetail, error) {
 	if err := c.run(ctx, &out, &errBuf, "show", name); err != nil {
 		return VMDetail{}, fmt.Errorf("reims-ctl show %s: %w (%s)", name, err, strings.TrimSpace(errBuf.String()))
 	}
-	return ParseShow(name, out.String()), nil
+	d := ParseShow(name, out.String())
+	applyBorderlessResolutionFallback(&d)
+	return d, nil
+}
+
+func applyBorderlessResolutionFallback(d *VMDetail) {
+	if !d.Borderless || d.Directory == "" || reResIn.FindString(d.Display) != "" {
+		return
+	}
+	if res := readVMDisplayResolution(d.Directory); res != "" {
+		d.Resolution = res
+	}
+}
+
+func readVMDisplayResolution(vmDir string) string {
+	data, err := os.ReadFile(filepath.Join(vmDir, "vm.toml"))
+	if err != nil {
+		return ""
+	}
+	inDisplay := false
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if idx := strings.IndexByte(line, '#'); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section := strings.TrimSpace(line[1 : len(line)-1])
+			inDisplay = strings.EqualFold(section, "display")
+			continue
+		}
+		if !inDisplay {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "resolution") {
+			continue
+		}
+		res := strings.TrimSpace(strings.Trim(strings.TrimSpace(v), `"'`))
+		if reRes.MatchString(res) {
+			return res
+		}
+		return ""
+	}
+	return ""
 }
 
 func (c *Client) ReadLogs(ctx context.Context, name string, serial bool) (string, error) {
@@ -788,7 +865,10 @@ func (c *Client) Create(ctx context.Context, o CreateOpts, stdout, stderr io.Wri
 	if err != nil {
 		return err
 	}
-	return c.run(ctx, stdout, stderr, args...)
+	if c.imagesDir == "" || o.Disk == "" {
+		return c.run(ctx, stdout, stderr, args...)
+	}
+	return c.createWithDisk(ctx, o, args, stdout, stderr)
 }
 
 func (c *Client) Set(ctx context.Context, o SetOpts, stdout, stderr io.Writer) error {
@@ -800,6 +880,11 @@ func (c *Client) Set(ctx context.Context, o SetOpts, stdout, stderr io.Writer) e
 }
 
 func (c *Client) Start(ctx context.Context, name string, stdout, stderr io.Writer) error {
+	release, err := c.LockDiskForWrite(ctx, name, "")
+	if err != nil {
+		return err
+	}
+	defer release()
 	return c.run(ctx, stdout, stderr, "start", name)
 }
 
@@ -849,5 +934,11 @@ func BuildDeleteArgs(name string, keepFiles bool) []string {
 }
 
 func (c *Client) Delete(ctx context.Context, name string, keepFiles bool, stdout, stderr io.Writer) error {
-	return c.run(ctx, stdout, stderr, BuildDeleteArgs(name, keepFiles)...)
+	removeVM := func() error {
+		return c.run(ctx, stdout, stderr, BuildDeleteArgs(name, keepFiles)...)
+	}
+	if c.imagesDir == "" {
+		return removeVM()
+	}
+	return c.deleteWithCoW(ctx, name, keepFiles, removeVM)
 }

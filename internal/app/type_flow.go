@@ -76,6 +76,10 @@ func (a *App) TypeText(name, text string) (int, error) {
 }
 
 func (a *App) injectTextIntoVM(name, knownDir, text string, fromRemoteIME bool) (int, error) {
+	return a.injectTextIntoVMWithOptions(name, knownDir, text, fromRemoteIME, false, false)
+}
+
+func (a *App) injectTextIntoVMWithOptions(name, knownDir, text string, fromRemoteIME, forceQMP, suppressLog bool) (int, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	if text == "" {
@@ -112,8 +116,10 @@ func (a *App) injectTextIntoVM(name, knownDir, text string, fromRemoteIME bool) 
 	//  - any non-ASCII (Chinese, CJK punctuation, emoji), OR
 	//  - remote IME text (unless it's a bare Enter/Tab control key, which must
 	//    press the physical key so forms/terminals submit properly).
-	wantGuestPaste := !isControlOnlyText(text) && (hasNonASCII(text) || fromRemoteIME)
-	if !wantGuestPaste && !isControlOnlyText(text) && utf8.RuneCountInString(text) > 16 {
+	// When forceQMP is true (e.g. DPAPI login password unlock), skip Guest Tools
+	// clipboard injection completely so secrets never touch the guest clipboard.
+	wantGuestPaste := !forceQMP && !isControlOnlyText(text) && (hasNonASCII(text) || fromRemoteIME)
+	if !forceQMP && !wantGuestPaste && !isControlOnlyText(text) && utf8.RuneCountInString(text) > 16 {
 		// Long ASCII text is also much faster and immune to guest Chinese IME
 		// interception when Guest Tools is connected.
 		wantGuestPaste = true
@@ -126,24 +132,24 @@ func (a *App) injectTextIntoVM(name, knownDir, text string, fromRemoteIME bool) 
 		if srv != nil {
 			pasteCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 			mode, err := srv.InjectText(pasteCtx, name, text, func(c context.Context) error {
-				return qmp.SendPasteShortcut(c, vmDir)
+				return a.sendPasteShortcutVM(c, vmDir)
 			})
 			cancel()
 			if err == nil {
 				n := utf8.RuneCountInString(text)
-				if !fromRemoteIME {
+				if !fromRemoteIME && !suppressLog {
 					a.emitLog(name, fmt.Sprintf("Injected %d character(s) into %s via Guest Tools (%s) + Cmd+V.", n, name, mode))
 				}
 				return n, nil
 			}
-			if !errors.Is(err, guesttools.ErrGuestToolsNotConnected) {
+			if !errors.Is(err, guesttools.ErrGuestToolsNotConnected) && !suppressLog {
 				a.emitLog(name, fmt.Sprintf("Guest Tools text injection (%s) failed: %v", mode, err))
 			}
 		}
 	}
 
-	// Fallback (or bare Enter/Tab / Recovery / Login screen): QMP US keystrokes.
-	n, err := qmp.TypeIntoVM(ctx, vmDir, text, nil)
+	// Fallback (or bare Enter/Tab / Recovery / Login screen / forceQMP): QMP US keystrokes.
+	n, err := a.typeTextVM(ctx, vmDir, text, nil)
 	var ue *qmp.UntypeableError
 	if errors.As(err, &ue) {
 		if fromRemoteIME {
@@ -154,19 +160,21 @@ func (a *App) injectTextIntoVM(name, knownDir, text string, fromRemoteIME bool) 
 				typing.lastHintAt[name] = time.Now()
 			}
 			typing.mu.Unlock()
-			if shouldLog {
+			if shouldLog && !suppressLog {
 				a.emitLog(name, "Remote IME Unicode text received, but Guest Tools is not connected in macOS yet (install Guest Tools to enable Chinese/Unicode remote input).")
 			}
-		} else {
+		} else if !suppressLog {
 			a.emitLog(name, "Paste as keystrokes refused: "+ue.Error())
 		}
 		return 0, fmt.Errorf("%w: %s", ErrNotTypeable, ue.Error())
 	}
 	if err != nil {
-		a.emitLog(name, fmt.Sprintf("Paste as keystrokes stopped after %d keys: %v", n, err))
+		if !suppressLog {
+			a.emitLog(name, fmt.Sprintf("Paste as keystrokes stopped after %d keys: %v", n, err))
+		}
 		return n, err
 	}
-	if !fromRemoteIME {
+	if !fromRemoteIME && !suppressLog {
 		a.emitLog(name, fmt.Sprintf("Typed %d keys into %s.", n, name))
 	}
 	return n, nil

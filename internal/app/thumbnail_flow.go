@@ -21,7 +21,6 @@ import (
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
-	"github.com/lemon-casino/UNR/internal/qmp"
 	"github.com/lemon-casino/UNR/internal/thumb"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -196,7 +195,7 @@ func (a *App) CopyVMScreenshot(name string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	format, err := qmp.ScreendumpVM(ctx, vm.Dir, raw)
+	format, err := a.screendumpVM(ctx, vm.Dir, raw)
 	if err != nil {
 		return fmt.Errorf("capture screen: %w", err)
 	}
@@ -243,7 +242,7 @@ func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	format, err := qmp.ScreendumpVM(ctx, vm.Dir, raw)
+	format, err := a.screendumpVM(ctx, vm.Dir, raw)
 	if err != nil {
 		return VMThumbnail{}, false
 	}

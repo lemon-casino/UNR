@@ -76,6 +76,8 @@ var legacySidecarMapping = []struct {
 	{".reims-go-driver", ".lemon-unr-driver", 0o644},
 	{".reims-go-recovery-picker", ".lemon-unr-recovery-picker", 0o644},
 	{".reims-go-install-guide.json", ".lemon-unr-install-guide.json", 0o644},
+	{".reims-go-cow-disk", ".lemon-unr-cow-disk", 0o644},
+	{".reims-go-computer-use", ".lemon-unr-computer-use", 0o600},
 }
 
 // VMsRegistryPath returns reims-ctl's VM registry path under xdgConfigDir.
@@ -171,8 +173,12 @@ func formatTOMLLiteralOrBasic(s string) string {
 // ReadVMsRegistry parses <xdgConfigDir>/reims-ctl/vms.toml.
 // A missing registry file returns an empty slice and nil error.
 func ReadVMsRegistry(xdgConfigDir string) ([]VMRegistryEntry, error) {
-	p := VMsRegistryPath(xdgConfigDir)
-	raw, err := os.ReadFile(p)
+	return readRegisteredVMs(filepath.Join(xdgConfigDir, "reims-ctl"))
+}
+
+func readRegisteredVMs(registryDir string) ([]VMRegistryEntry, error) {
+	p := filepath.Join(registryDir, "vms.toml")
+	raw, err := readVMMetadata(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -222,6 +228,42 @@ func ReadVMsRegistry(xdgConfigDir string) ([]VMRegistryEntry, error) {
 	}
 	flush()
 	return out, nil
+}
+
+// vmSystemDisk mirrors reims-ctl's Vm::disk, resolving relative paths against
+// the registered VM directory.
+func vmSystemDisk(dir string) (string, error) {
+	raw, err := readVMMetadata(filepath.Join(dir, "vm.toml"))
+	if err != nil {
+		return "", err
+	}
+	var disk string
+	for _, rawLine := range strings.Split(string(raw), "\n") {
+		line := stripTOMLComment(rawLine)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			break
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "disk") {
+			continue
+		}
+		strVal, ok := parseTOMLStringValue(v)
+		if !ok {
+			return "", fmt.Errorf("invalid disk value in %s", filepath.Join(dir, "vm.toml"))
+		}
+		disk = strings.TrimSpace(strVal)
+		break
+	}
+	if disk == "" {
+		return "", fmt.Errorf("VM config in %s has no system disk", dir)
+	}
+	if filepath.IsAbs(disk) {
+		return filepath.Clean(disk), nil
+	}
+	return filepath.Join(dir, disk), nil
 }
 
 // RegisterVMFolder appends a [[vm]] entry to <xdgConfigDir>/reims-ctl/vms.toml

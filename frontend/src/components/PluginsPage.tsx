@@ -1,21 +1,22 @@
 import {
-  AlertTriangle, BadgeCheck, Boxes, CheckCircle2, Clipboard, Code2, Compass, Cpu, Disc3,
+  AlertTriangle, BadgeCheck, Boxes, Check, CheckCircle2, Clipboard, Code2, Compass, Copy, Cpu, Disc3,
   FolderOpen, Keyboard, Layers, Monitor, PackagePlus, Palette, Puzzle, RefreshCw, RotateCcw,
   Search, Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Terminal, Trash2,
 } from 'lucide-react'
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/plugins.gen'
 import '../i18n/domains/settings.gen'
 import { I18nKey, t } from '../i18n'
 import {
-  ActiveThemePayload, CustomThemeScheme, Locale, PluginInfo, PluginUIContributions, ScanReport,
+  ActiveThemePayload, CustomThemeScheme, Locale, MCPClientInfo, PluginInfo, PluginUIContributions, ScanReport,
 } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { PopupSelect, Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
-import { PluginMarket, RiskList } from './PluginMarket'
+import { PluginMarket } from './PluginMarket'
 import { PluginPanelFrame } from './PluginPanelFrame'
+import { PluginApprovalBody } from './PluginParts'
 import { SchemaForm, locText } from './SchemaForm'
 
 // Search only earns its space once the list is long enough to scan.
@@ -43,6 +44,12 @@ function resolvePluginVisual(p: PluginInfo): PluginVisual {
   if (p.system) return { tone: 'indigo', icon: <Boxes size={19} aria-hidden="true" /> }
   const id = p.id.toLowerCase()
   const perms = new Set((p.permissions ?? []).map((x) => x.name))
+  if (id === 'builtin.mcp' || id.includes('mcp')) {
+    return { tone: 'indigo', icon: <Terminal size={19} aria-hidden="true" /> }
+  }
+  if (id === 'builtin.computer-use') {
+    return { tone: 'sky', icon: <Monitor size={19} aria-hidden="true" /> }
+  }
   if (id.includes('theme') || perms.has('ui:script')) {
     return { tone: 'purple', icon: <Palette size={19} aria-hidden="true" /> }
   }
@@ -99,8 +106,13 @@ export const PluginsPage: React.FC<Props> = ({
   const [approveTarget, setApproveTarget] = useState<PluginInfo | null>(null)
   const [approveReport, setApproveReport] = useState<ScanReport | null>(null)
   const [approveChecked, setApproveChecked] = useState(false)
+  const approveTargetIDRef = useRef('')
   const [settingsTarget, setSettingsTarget] = useState<PluginInfo | null>(null)
   const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({})
+  const [mcpInfo, setMcpInfo] = useState<MCPClientInfo | null>(null)
+  const [mcpCopiedKey, setMcpCopiedKey] = useState<'' | 'lcode' | 'stdio' | 'http'>('')
+  const [mcpRotating, setMcpRotating] = useState(false)
+  const [mcpInstallingLCode, setMcpInstallingLCode] = useState<'' | 'stdio' | 'http'>('')
   const [logTarget, setLogTarget] = useState<{ id: string; text: string } | null>(null)
   const [removeTarget, setRemoveTarget] = useState<PluginInfo | null>(null)
   const [deleteSchemeTarget, setDeleteSchemeTarget] = useState<CustomThemeScheme | null>(null)
@@ -135,8 +147,10 @@ export const PluginsPage: React.FC<Props> = ({
       setPlugins(list ?? [])
       setContribs(ui)
       setActiveTheme(th)
+      return { ui, th }
     } catch (e) {
       onError(tr('pluginFailLoad'), e)
+      return null
     } finally {
       setLoading(false)
     }
@@ -158,13 +172,34 @@ export const PluginsPage: React.FC<Props> = ({
     if (tags.length > 0 && !tags.includes(locale)) onLocaleSwitch?.(tags[0])
   }
 
+  // Enabling a theme plugin from the market switches to its first theme only
+  // while the user is still on the built-in default theme.
+  const adoptPluginTheme = async (
+    p: PluginInfo,
+    ui: PluginUIContributions | null | undefined,
+    currentTheme: ActiveThemePayload | null | undefined,
+  ) => {
+    if (safeMode) return
+    const curID = currentTheme?.theme_id ?? ''
+    if (curID && curID !== 'builtin.theme.default') return
+    const matched = (ui?.themes ?? []).find((th) => th.pluginId === p.id)
+    if (!matched) return
+    try {
+      await api.SetActiveTheme(matched.id, '')
+      setActiveTheme(await api.GetActiveTheme())
+    } catch (e) {
+      onError(tr('pluginFailSwitchTheme'), e)
+    }
+  }
+
   const onMarketChanged = async ({ enabled }: { enabled?: PluginInfo }) => {
-    await reload()
-    onRefresh()
+    const latest = await reload()
     if (enabled) {
-      onThemeChanged?.()
+      await adoptPluginTheme(enabled, latest?.ui, latest?.th)
       adoptPluginLocale(enabled)
     }
+    onRefresh()
+    onThemeChanged?.()
   }
 
   useEffect(() => { void reload() }, [safeMode])
@@ -173,10 +208,15 @@ export const PluginsPage: React.FC<Props> = ({
 
   const togglePlugin = async (p: PluginInfo, enable: boolean) => {
     if (enable && p.needs_approval) {
+      approveTargetIDRef.current = p.id
       setApproveChecked(false)
       setApproveReport(null)
       setApproveTarget(p)
-      void api.ScanInstalledPlugin(p.id).then(setApproveReport).catch(() => {})
+      void api.ScanInstalledPlugin(p.id)
+        .then((rep) => {
+          if (approveTargetIDRef.current === p.id) setApproveReport(rep)
+        })
+        .catch((e) => console.warn('[plugins] ScanInstalledPlugin failed:', p.id, e))
       return
     }
     setBusyID(p.id)
@@ -194,11 +234,16 @@ export const PluginsPage: React.FC<Props> = ({
     }
   }
 
+  const closeApprove = () => {
+    approveTargetIDRef.current = ''
+    setApproveTarget(null)
+    setApproveReport(null)
+  }
+
   const confirmApprove = async () => {
     if (!approveTarget || !approveChecked) return
     const target = approveTarget
-    setApproveTarget(null)
-    setApproveReport(null)
+    closeApprove()
     setBusyID(target.id)
     try {
       await api.EnablePlugin(target.id, true)
@@ -285,6 +330,13 @@ export const PluginsPage: React.FC<Props> = ({
     try {
       const vals = await api.GetPluginSettings(p.id, '')
       setSettingsValues((vals ?? {}) as Record<string, unknown>)
+      setMcpCopiedKey('')
+      if (p.id === 'builtin.mcp') {
+        const info = await api.GetMCPClientInfo().catch(() => null)
+        setMcpInfo(info)
+      } else {
+        setMcpInfo(null)
+      }
       setSettingsTarget(p)
     } catch (e) {
       onError(tr('pluginFailLoadSettings'), e)
@@ -296,9 +348,53 @@ export const PluginsPage: React.FC<Props> = ({
     if (!settingsTarget) return
     try {
       await api.SetPluginSettings(settingsTarget.id, '', next)
+      if (settingsTarget.id === 'builtin.mcp') {
+        const [vals, info] = await Promise.all([
+          api.GetPluginSettings(settingsTarget.id, ''),
+          api.GetMCPClientInfo(),
+        ])
+        setSettingsValues((vals ?? {}) as Record<string, unknown>)
+        setMcpInfo(info)
+      }
       onRefresh()
     } catch (e) {
       onError(tr('pluginFailSaveSettings'), e)
+    }
+  }
+
+  const copyMCPText = async (which: 'lcode' | 'stdio' | 'http', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setMcpCopiedKey(which)
+      window.setTimeout(() => setMcpCopiedKey((cur) => (cur === which ? '' : cur)), 1500)
+    } catch (e) {
+      onError(tr('pluginFailSaveSettings'), e)
+    }
+  }
+
+  const installMCPToLCode = async (transport: 'stdio' | 'http') => {
+    setMcpInstallingLCode(transport)
+    try {
+      const info = await api.InstallMCPToLCode(transport)
+      setMcpInfo(info)
+    } catch (e) {
+      onError(tr('pluginMcpLcodeFailInstall'), e)
+    } finally {
+      setMcpInstallingLCode('')
+    }
+  }
+
+  const rotateMCPToken = async () => {
+    setMcpRotating(true)
+    try {
+      const info = await api.RegenerateMCPHTTPToken()
+      setMcpInfo(info)
+      const vals = await api.GetPluginSettings('builtin.mcp', '')
+      setSettingsValues((vals ?? {}) as Record<string, unknown>)
+    } catch (e) {
+      onError(tr('pluginFailSaveSettings'), e)
+    } finally {
+      setMcpRotating(false)
     }
   }
 
@@ -810,7 +906,7 @@ export const PluginsPage: React.FC<Props> = ({
           closeLabel={tr('close')}
           onClose={() => { if (!scanBusy) setScanModal(null) }}
         >
-          <div style={{ padding: 'var(--sp-4)', maxHeight: 440, overflow: 'auto' }}>
+          <div className="dialog-body">
             {renderScanReportBody(scanModal.report)}
           </div>
           <div className="dialog-foot">
@@ -842,47 +938,11 @@ export const PluginsPage: React.FC<Props> = ({
           title={tr('pluginApproveTitle')}
           subtitle={locText(approveTarget.name, locale, approveTarget.id)}
           closeLabel={tr('close')}
-          onClose={() => { setApproveTarget(null); setApproveReport(null) }}
+          onClose={closeApprove}
         >
-          <div className="stack-3" style={{ padding: 'var(--sp-4)', maxHeight: 440, overflow: 'auto' }}>
-            {(approveTarget.tier === 'L3' || (approveTarget.permissions ?? []).some((p) => p.name === 'ui:script')) && (
-              <div className="notice notice-warn">
-                <span className="notice-main">
-                  <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
-                  <span>{approveReport?.native_exec_notice ? locText(approveReport.native_exec_notice, locale, tr('pluginApproveL3Warn')) : tr('pluginApproveL3Warn')}</span>
-                </span>
-              </div>
-            )}
-            <RiskList locale={locale} risks={approveTarget.risks} />
-            <div className="list">
-              <div className="row"><div className="row-main"><div className="row-title">{tr('pluginPublisherLicense')}</div><div className="row-sub">{approveTarget.publisher || '—'} · {approveTarget.license || '—'}</div></div></div>
-              {approveTarget.entry_path && (
-                <div className="row"><div className="row-main"><div className="row-title">{tr('pluginEntryPath')}</div><div className="row-sub mono selectable">{approveTarget.entry_path}</div></div></div>
-              )}
-              {approveTarget.entry_hash && (
-                <div className="row"><div className="row-main"><div className="row-title">SHA-256</div><div className="row-sub mono selectable">{approveTarget.entry_hash}</div></div></div>
-              )}
-              <div className="row"><div className="row-main"><div className="row-title">{tr('pluginRequestedPerms')}</div><div className="row-sub mono">{(approveTarget.permissions ?? []).length > 0 ? (approveTarget.permissions ?? []).map((p) => `${p.name} (${p.level})`).join(', ') : '—'}</div></div></div>
-            </div>
-            {(approveReport?.capabilities?.length ?? 0) > 0 && (
-              <div className="plugin-scan-section">
-                <div className="plugin-scan-section-title">{tr('pluginScanCapabilitiesSection')}</div>
-                <div className="list">
-                  {approveReport!.capabilities!.map((c) => (
-                    <div className="row" key={c.id}>
-                      <div className="row-main">
-                        <div className="row-title">
-                          <span className={`badge${c.level === 'high' ? ' badge-warn' : ''}`}>{c.level.toUpperCase()}</span>
-                          <span>{locText(c.title, locale, c.id)}</span>
-                        </div>
-                        <div className="row-sub">{locText(c.summary, locale, '')}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <label className="hstack" style={{ cursor: 'pointer' }}>
+          <div className="dialog-body">
+            <PluginApprovalBody locale={locale} plugin={approveTarget} report={approveReport} />
+            <label className="choice">
               <input type="checkbox" checked={approveChecked} onChange={(e) => setApproveChecked(e.target.checked)} />
               <span>{tr('pluginApproveCheckbox')}</span>
             </label>
@@ -890,7 +950,7 @@ export const PluginsPage: React.FC<Props> = ({
           <div className="dialog-foot">
             <span />
             <span className="hstack">
-              <Button variant="ghost" onClick={() => { setApproveTarget(null); setApproveReport(null) }}>{tr('cancel')}</Button>
+              <Button variant="ghost" onClick={closeApprove}>{tr('cancel')}</Button>
               <Button variant="primary" disabled={!approveChecked} onClick={() => void confirmApprove()}>
                 {tr('pluginApproveConfirm')}
               </Button>
@@ -904,9 +964,9 @@ export const PluginsPage: React.FC<Props> = ({
           title={locText(settingsTarget.name, locale, settingsTarget.id)}
           subtitle={tr('pluginGlobalSettings')}
           closeLabel={tr('close')}
-          onClose={() => setSettingsTarget(null)}
+          onClose={() => { setSettingsTarget(null); setMcpInfo(null) }}
         >
-          <div style={{ padding: 'var(--sp-4)' }}>
+          <div className="dialog-body">
             <SchemaForm
               locale={locale}
               schema={settingsTarget.settings}
@@ -914,10 +974,115 @@ export const PluginsPage: React.FC<Props> = ({
               scopeFilter="app"
               onChange={(next) => void savePluginSettings(next)}
             />
+            {settingsTarget.id === 'builtin.mcp' && mcpInfo && (
+              <div className="plugin-scan-section">
+                <div className="plugin-scan-section-title">{tr('pluginMcpConfigSection')}</div>
+                <div className="row-sub">{tr('pluginMcpConfigHint', { count: mcpInfo.tool_count })}</div>
+                <div className="list">
+                  <div className="row">
+                    <div className="row-main">
+                      <div className="row-title">
+                        <span>{tr('pluginMcpLcodeTitle')}</span>
+                        {mcpInfo.lcode_stdio_installed && (
+                          <span className="badge badge-ok">{tr('pluginMcpLcodeInstalled')}</span>
+                        )}
+                        {!mcpInfo.lcode_stdio_installed && mcpInfo.lcode_stdio_outdated && (
+                          <span className="badge badge-warn">{tr('pluginMcpLcodeOutdated')}</span>
+                        )}
+                      </div>
+                      <div className="row-sub">
+                        {tr('pluginMcpLcodeHint', { path: mcpInfo.lcode_config_path || '~/.lcode/cli/config.json' })}
+                      </div>
+                      <pre className="code selectable" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                        {mcpInfo.lcode_stdio_config_json}
+                      </pre>
+                    </div>
+                    <div className="row-right hstack">
+                      <Button
+                        variant={mcpInfo.lcode_stdio_installed ? 'ghost' : 'primary'}
+                        disabled={mcpInstallingLCode !== ''}
+                        icon={<Sparkles size={14} aria-hidden="true" />}
+                        onClick={() => void installMCPToLCode('stdio')}
+                      >
+                        {tr(mcpInfo.lcode_stdio_installed || mcpInfo.lcode_stdio_outdated ? 'pluginMcpLcodeUpdate' : 'pluginMcpLcodeInstall')}
+                      </Button>
+                      <Button
+                        icon={mcpCopiedKey === 'lcode' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                        onClick={() => void copyMCPText('lcode', mcpInfo.lcode_stdio_config_json)}
+                      >
+                        {tr(mcpCopiedKey === 'lcode' ? 'pluginMcpCopied' : 'pluginMcpLcodeCopy')}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="row">
+                    <div className="row-main">
+                      <div className="row-title">{tr('pluginMcpStdioTitle')}</div>
+                      <pre className="code selectable" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                        {mcpInfo.stdio_config_json}
+                      </pre>
+                    </div>
+                    <div className="row-right">
+                      <Button
+                        icon={mcpCopiedKey === 'stdio' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                        onClick={() => void copyMCPText('stdio', mcpInfo.stdio_config_json)}
+                      >
+                        {tr(mcpCopiedKey === 'stdio' ? 'pluginMcpCopied' : 'pluginMcpCopyStdio')}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="row">
+                    <div className="row-main">
+                      <div className="row-title">
+                        <span>{tr('pluginMcpHttpTitle')}</span>
+                        {mcpInfo.http_running && mcpInfo.lcode_http_installed && (
+                          <span className="badge badge-ok">{tr('pluginMcpLcodeInstalled')}</span>
+                        )}
+                      </div>
+                      <div className="row-sub">
+                        {mcpInfo.http_running
+                          ? tr('pluginMcpHttpRunning', { endpoint: mcpInfo.http_endpoint ?? '' })
+                          : (mcpInfo.http_error || tr('pluginMcpHttpStopped'))}
+                      </div>
+                      {mcpInfo.http_running && mcpInfo.http_config_json && (
+                        <pre className="code selectable" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                          {mcpInfo.http_config_json}
+                        </pre>
+                      )}
+                    </div>
+                    {mcpInfo.http_running && mcpInfo.http_config_json && (
+                      <div className="row-right hstack">
+                        <Button
+                          variant="ghost"
+                          disabled={mcpInstallingLCode !== ''}
+                          icon={<Sparkles size={14} aria-hidden="true" />}
+                          onClick={() => void installMCPToLCode('http')}
+                        >
+                          {tr('pluginMcpLcodeInstallHttp')}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          disabled={mcpRotating}
+                          icon={<RefreshCw size={14} className={mcpRotating ? 'spin' : undefined} aria-hidden="true" />}
+                          onClick={() => void rotateMCPToken()}
+                        >
+                          {tr('pluginMcpRotateToken')}
+                        </Button>
+                        <Button
+                          icon={mcpCopiedKey === 'http' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                          onClick={() => void copyMCPText('http', mcpInfo.http_config_json!)}
+                        >
+                          {tr(mcpCopiedKey === 'http' ? 'pluginMcpCopied' : 'pluginMcpCopyHttp')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
           <div className="dialog-foot">
             <span />
-            <Button variant="primary" onClick={() => setSettingsTarget(null)}>{tr('pluginDone')}</Button>
+            <Button variant="primary" onClick={() => { setSettingsTarget(null); setMcpInfo(null) }}>{tr('pluginDone')}</Button>
           </div>
         </Modal>
       )}

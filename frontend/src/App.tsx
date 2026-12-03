@@ -17,6 +17,7 @@ import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
+import { hasVisibleDialog } from './lib/dialogState'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
@@ -335,6 +336,7 @@ export const App: React.FC = () => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
+  const fixedModeSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'display-fixed-mode') ?? false
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
   const canSuspend = state?.can_suspend ?? false
 
@@ -494,7 +496,7 @@ export const App: React.FC = () => {
     el.dataset.sidebarCollapsed = String(!sidebarOpen)
     el.dataset.safeMode = String(!!state?.safe_mode)
     notifyInteractiveThemeState(uiStateRef.current)
-  }, [currentView, effectiveState, isBusyAny, hasAnyError, sidebarOpen, state?.safe_mode, locale, dir, theme])
+  }, [currentView, effectiveState, isBusyAny, hasAnyError, sidebarOpen, state?.safe_mode, locale, dir, theme, reducedMotion])
 
   // Apply active theme pack (zero extra CSS for builtin default theme, §5.1 & §8.1).
   useEffect(() => {
@@ -900,7 +902,7 @@ export const App: React.FC = () => {
     if (e.defaultPrevented) return
     if (!e.ctrlKey || e.altKey || e.metaKey) return
     if (showSetup || showWizard || showSettings || affinityTarget || deleteTarget || discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate) return
-    if (document.querySelector('[role="dialog"], [role="alertdialog"], [data-shortcut-capturing="true"]')) return
+    if (hasVisibleDialog() || document.querySelector('[data-shortcut-capturing="true"]')) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail && effectiveState !== 'suspended' && effectiveState !== 'suspending' && effectiveState !== 'resuming') { e.preventDefault(); setShowSettings(true) }
@@ -1288,6 +1290,7 @@ export const App: React.FC = () => {
           <CreateWizard
             locale={locale}
             host={state.host}
+            fixedModeSupported={fixedModeSupported}
             tasks={Object.values(taskMap)}
             existingVMNames={(state.vms ?? []).map((v) => v.name)}
             draft={wizardDraft}
@@ -1313,6 +1316,7 @@ export const App: React.FC = () => {
             detail={detail}
             stats={latestVMStats(detail.name)}
             host={state.host}
+            fixedModeSupported={fixedModeSupported}
             optimizations={state.optimizations}
             running={effectiveState === 'running'}
             onCopy={copy}

@@ -101,6 +101,8 @@ func run(args []string) (i18n.Locale, error) {
 		return loc, cmdInstaller(cfg, loc, rest[1:])
 	case "plugin":
 		return loc, cmdPlugin(cfg, loc, rest[1:])
+	case "mcp":
+		return loc, cmdMCP(rest[1:])
 	case "version", "-v", "--version":
 		fmt.Printf("lemon-unr %s\n", version.Version)
 		return loc, nil
@@ -294,6 +296,9 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		inst, err := rt.InstallFromArchive(cfg, args[1])
 		if err != nil {
+			if errors.Is(err, rt.ErrRuntimeInUse) {
+				return i18n.NewCodedError(loc, "E_RUNTIME_IN_USE", "runtime.install_in_use", nil, err)
+			}
 			return err
 		}
 		cfg.ActiveRuntime = inst.Commit
@@ -751,7 +756,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if reims.HasSuspendState(d.Directory) {
 			return i18n.NewCodedError(loc, "E_RESIZE_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": args[1]}, nil)
 		}
-		diskPath := resolveCLIDiskPath(d)
+		diskPath := d.DiskPath()
+		releaseDisk, err := client.LockDiskForWrite(ctx, args[1], diskPath)
+		if err != nil {
+			return err
+		}
+		defer releaseDisk()
 		res, err := reims.ResizeDisk(ctx, active.QemuImgPath(), client.Env, diskPath, args[2], os.Stdout, os.Stderr)
 		if err != nil {
 			return err
@@ -774,7 +784,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if reims.HasSuspendState(d.Directory) {
 			return i18n.NewCodedError(loc, "E_COMPACT_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": args[1]}, nil)
 		}
-		diskPath := resolveCLIDiskPath(d)
+		diskPath := d.DiskPath()
+		releaseDisk, err := client.LockDiskForWrite(ctx, args[1], diskPath)
+		if err != nil {
+			return err
+		}
+		defer releaseDisk()
 		res, err := reims.CompactDisk(ctx, active.QemuImgPath(), client.Env, diskPath, os.Stdout, os.Stderr)
 		if err != nil {
 			return err
@@ -785,23 +800,4 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	default:
 		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))
 	}
-}
-
-func resolveCLIDiskPath(d reims.VMDetail) string {
-	raw := strings.TrimSpace(d.Disk)
-	if idx := strings.Index(raw, " ("); idx > 0 {
-		raw = strings.TrimSpace(raw[:idx])
-	}
-	if raw != "" {
-		if filepath.IsAbs(raw) {
-			return raw
-		}
-		if d.Directory != "" {
-			return filepath.Join(d.Directory, raw)
-		}
-	}
-	if d.Directory != "" {
-		return filepath.Join(d.Directory, "disk.qcow2")
-	}
-	return ""
 }

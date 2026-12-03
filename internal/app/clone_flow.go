@@ -55,10 +55,7 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 	if src.HasInstaller {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_RECOVERY", "err.clone.in_recovery", i18n.Vars{"name": sourceName}, nil)
 	}
-	srcDisk := src.Disk
-	if srcDisk != "" && !filepath.IsAbs(srcDisk) && src.Directory != "" {
-		srcDisk = filepath.Join(src.Directory, srcDisk)
-	}
+	srcDisk := src.DiskPath()
 	if srcDisk == "" {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_NO_DISK", "err.clone.no_disk", i18n.Vars{"name": sourceName}, nil)
 	}
@@ -74,17 +71,22 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 			return i18n.NewCodedError(loc, "E_VM_CLONE_INVALID_NAME", "validate."+iss.Code, i18n.Vars{"name": cloneName}, nil)
 		}
 	}
-	if existing, err := c.List(ctx); err == nil {
-		for _, vm := range existing {
-			if strings.EqualFold(vm.Name, cloneName) {
-				return i18n.NewCodedError(loc, "E_VM_NAME_TAKEN", "validate.name_taken", i18n.Vars{"name": cloneName}, nil)
-			}
-		}
+	overlayPath, err := c.NewCoWImagePath(cloneName)
+	if err != nil {
+		return err
 	}
-
-	overlayPath := filepath.Join(cfgCopy.ImagesDir(), fmt.Sprintf("cow-%s.qcow2", cloneName))
-	if _, err := os.Stat(overlayPath); err == nil {
+	releaseDisks, err := c.LockCoWDisks(ctx, srcDisk, overlayPath)
+	if err != nil {
+		return err
+	}
+	defer releaseDisks()
+	if err := c.CheckCoWCloneSource(ctx, sourceName, srcDisk, cloneName); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(overlayPath); err == nil {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_OVERLAY_EXISTS", "err.clone.overlay_exists", i18n.Vars{"path": overlayPath}, nil)
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 
 	w := vmstart.LineWriter(func(line string) { a.emitLog(cloneName, line) })
@@ -116,8 +118,7 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 		Logs:           &logs,
 		Start:          false,
 	}
-	if err := c.Create(ctx, createOpts, w, w); err != nil {
-		_ = os.Remove(overlayPath)
+	if err := c.RegisterCoWClone(ctx, createOpts, w, w); err != nil {
 		return err
 	}
 	if postSet, ok := reims.PostCreateSetOpts(createOpts); ok {

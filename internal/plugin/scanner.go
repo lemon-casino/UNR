@@ -523,7 +523,8 @@ func ScanDirectory(dir, hostVersion string, opts ScanOptions) ScanReport {
 			EnUS: "This plugin ships a native executable (L3 Sidecar) that runs with full current Windows user privileges. Static scanning verifies manifest integrity and hashes only and cannot prove native binary safety; verify publisher provenance and SHA-256 before enabling.",
 		}
 	}
-	rep.NeedsApproval = computeNeedsApproval(m, rep.Trust, nil, "", firstDeclaredExecHash(rep.Executables))
+	_, _, entryHash, _ := resolveManifestEntry(m, dir, false)
+	rep.NeedsApproval = computeNeedsApproval(m, rep.Trust, nil, "", entryHash)
 
 	finalizeScanReport(&rep)
 	return rep
@@ -857,7 +858,10 @@ func describePermission(perm string) (LocalizedText, LocalizedText) {
 	switch perm {
 	case "ui:script":
 		return LocalizedText{ZhCN: "运行交互主题脚本", EnUS: "Run interactive theme script"},
-			LocalizedText{ZhCN: "在受限主题沙盒中执行前端脚本以呈现动态主题效果。", EnUS: "Executes frontend script inside the theme sandbox for interactive visuals."}
+			LocalizedText{
+				ZhCN: "在主窗口前端环境中运行交互脚本并访问界面 DOM（非隔离沙盒），启用前务必核对来源与脚本哈希。",
+				EnUS: "Runs frontend JavaScript in the main window with DOM access (not an isolated sandbox); verify publisher and script hash before enabling.",
+			}
 	case "driver:vm":
 		return LocalizedText{ZhCN: "提供虚拟机客体驱动", EnUS: "Provide VM guest driver"},
 			LocalizedText{ZhCN: "创建、配置并驱动新的虚拟机客体类型。", EnUS: "Creates, configures, and drives guest virtual machine lifecycles."}
@@ -870,6 +874,9 @@ func describePermission(perm string) (LocalizedText, LocalizedText) {
 	case "vm:control":
 		return LocalizedText{ZhCN: "控制虚拟机启停", EnUS: "Control VM power state"},
 			LocalizedText{ZhCN: "可以启动、停止或重启你的虚拟机。", EnUS: "Can start, stop, or reboot your virtual machines."}
+	case "vm:screen":
+		return LocalizedText{ZhCN: "读取虚拟机屏幕", EnUS: "Read VM screen"},
+			LocalizedText{ZhCN: "可截取运行中虚拟机的屏幕内容。", EnUS: "Can capture the screen of a running virtual machine."}
 	case "qmp:write":
 		return LocalizedText{ZhCN: "向 QEMU 发送写命令", EnUS: "Send QEMU QMP write commands"},
 			LocalizedText{ZhCN: "可向运行中的 QEMU 虚拟机发送控制指令。", EnUS: "Can send mutating control commands to running QEMU VMs."}
@@ -987,15 +994,6 @@ func isRedlineTextExt(ext string) bool {
 	default:
 		return false
 	}
-}
-
-func firstDeclaredExecHash(execs []ExecutableFile) string {
-	for _, e := range execs {
-		if e.Declared && e.SHA256 != "" {
-			return e.SHA256
-		}
-	}
-	return ""
 }
 
 func maxInt(a, b int) int {

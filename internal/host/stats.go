@@ -87,12 +87,17 @@ func InspectDiskUsage(path string) (DiskUsage, error) {
 		VirtualBytes: uint64(info.Size()),
 		Format:       "raw",
 	}
-	if vSize, extendedL2, snapshotCount, ok := readQCOW2HeaderMeta(path); ok {
+	f, err := os.Open(path)
+	if err != nil {
+		return usage, nil
+	}
+	defer f.Close()
+	if vSize, extendedL2, snapshotCount, ok := decodeQCOW2HeaderMeta(f); ok {
 		usage.VirtualBytes = vSize
 		usage.ExtendedL2 = extendedL2
 		usage.SnapshotCount = snapshotCount
 		usage.Format = "qcow2"
-		usage.BackingDepth, usage.BackingBroken = InspectQCOW2BackingDepth(path)
+		usage.BackingDepth, usage.BackingBroken = inspectQCOW2BackingDepth(path, f)
 	}
 	return usage, nil
 }
@@ -102,6 +107,10 @@ func InspectDiskUsage(path string) (DiskUsage, error) {
 // standalone image, 1 for a direct CoW overlay, >=2 for nested overlays) and
 // whether any parent image in the chain is missing or unreadable.
 func InspectQCOW2BackingDepth(path string) (depth int, broken bool) {
+	return inspectQCOW2BackingDepth(path, nil)
+}
+
+func inspectQCOW2BackingDepth(path string, first io.ReaderAt) (depth int, broken bool) {
 	const maxChainWalk = 32
 	visited := make(map[string]struct{})
 	cur := path
@@ -112,7 +121,14 @@ func InspectQCOW2BackingDepth(path string) (depth int, broken bool) {
 		}
 		visited[norm] = struct{}{}
 
-		backing, hasBacking, err := readQCOW2BackingPath(cur)
+		var backing string
+		var hasBacking bool
+		var err error
+		if i == 0 && first != nil {
+			backing, hasBacking, err = readQCOW2BackingPath(first, cur)
+		} else {
+			backing, hasBacking, err = ReadQCOW2BackingPath(cur)
+		}
 		if err != nil {
 			if depth > 0 {
 				return depth, true
@@ -123,24 +139,26 @@ func InspectQCOW2BackingDepth(path string) (depth int, broken bool) {
 			return depth, false
 		}
 		depth++
-		next := backing
-		if !filepath.IsAbs(next) {
-			next = filepath.Join(filepath.Dir(cur), next)
-		}
-		if _, err := os.Stat(next); err != nil {
+		if _, err := os.Stat(backing); err != nil {
 			return depth, true
 		}
-		cur = next
+		cur = backing
 	}
 	return depth, true
 }
 
-func readQCOW2BackingPath(path string) (string, bool, error) {
+// ReadQCOW2BackingPath reads the immediate backing file from a qcow2 header.
+// Relative backing paths are resolved from the directory containing the image.
+func ReadQCOW2BackingPath(path string) (string, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", false, err
 	}
 	defer f.Close()
+	return readQCOW2BackingPath(f, path)
+}
+
+func readQCOW2BackingPath(f io.ReaderAt, path string) (string, bool, error) {
 	var hdr [24]byte
 	if _, err := f.ReadAt(hdr[:], 0); err != nil {
 		return "", false, err
@@ -154,17 +172,21 @@ func readQCOW2BackingPath(path string) (string, bool, error) {
 	}
 	off := binary.BigEndian.Uint64(hdr[8:16])
 	size := binary.BigEndian.Uint32(hdr[16:20])
-	if off == 0 || size == 0 {
+	if off == 0 {
 		return "", false, nil
 	}
-	if size > 4096 {
+	if size == 0 || size > 4096 {
 		return "", true, os.ErrInvalid
 	}
 	buf := make([]byte, size)
 	if _, err := f.ReadAt(buf, int64(off)); err != nil {
 		return "", true, err
 	}
-	return strings.TrimSpace(string(buf)), true, nil
+	backing := strings.TrimSpace(string(buf))
+	if !filepath.IsAbs(backing) {
+		backing = filepath.Join(filepath.Dir(path), backing)
+	}
+	return backing, true, nil
 }
 
 // InspectVMDiskChains scans VM directories under dataRoot and reports any
@@ -242,6 +264,10 @@ func readQCOW2HeaderMeta(path string) (virtualSize uint64, extendedL2 bool, snap
 		return 0, false, 0, false
 	}
 	defer f.Close()
+	return decodeQCOW2HeaderMeta(f)
+}
+
+func decodeQCOW2HeaderMeta(f io.ReaderAt) (virtualSize uint64, extendedL2 bool, snapshotCount uint32, ok bool) {
 	var hdr [104]byte
 	n, err := f.ReadAt(hdr[:], 0)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {

@@ -169,4 +169,43 @@ func TestInitAndCheckLocalePackCLIWorkflow(t *testing.T) {
 	if !hasParamErr {
 		t.Fatalf("expected icu-params finding for footerDiskValue, got %+v", badFindings)
 	}
+
+	// Missing a newly added host placeholder (strict subset of expected vars)
+	// should warn rather than hard-block previously published language packs.
+	subsetDir := filepath.Join(t.TempDir(), "subset-pack")
+	if err := os.MkdirAll(filepath.Join(subsetDir, "locales"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subsetDir, "locales", "native.json"), []byte(`{
+		"err.commit_memory": "Need {need} (avail {avail}, rec {rec})"
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subsetDir, "plugin.json"), []byte(`{
+		"schema": 1,
+		"id": "test.lang.fr",
+		"version": "1.0.0",
+		"name": "Français",
+		"contributes": {
+			"locales": [{"locale": "fr-FR", "files": {"native": "locales/native.json"}}]
+		}
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subReps, subFindings, err := CheckLocalePack(subsetDir)
+	if err != nil {
+		t.Fatalf("CheckLocalePack(subsetDir): %v", err)
+	}
+	if len(subReps) != 1 || subReps[0].Errors != 0 {
+		t.Fatalf("expected 0 errors for subset placeholder pack, got %+v (findings=%+v)", subReps, subFindings)
+	}
+	hasParamWarn := false
+	for _, f := range subFindings {
+		if f.Check == "icu-params" && f.Severity == "warn" && strings.Contains(f.Message, "err.commit_memory") {
+			hasParamWarn = true
+		}
+	}
+	if !hasParamWarn {
+		t.Fatalf("expected warn icu-params finding for err.commit_memory, got %+v", subFindings)
+	}
 }

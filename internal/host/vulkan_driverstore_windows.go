@@ -51,7 +51,7 @@ func driverStoreManifest(inf, vendor string) string {
 	var manifest string
 	for _, name := range names {
 		path := filepath.Join(dir, name)
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		if isRegularFile(path) {
 			if manifest != "" {
 				return "" // Multiple driver implementations in this package.
 			}
@@ -61,42 +61,170 @@ func driverStoreManifest(inf, vendor string) string {
 	return manifest
 }
 
-type adapterManifest struct {
-	id, path string
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
-func unregisteredDriverManifests() []adapterManifest {
-	guid, _ := windows.GUIDFromString(displayClass)
+type displayAdapterRecord struct {
+	instanceID string
+	driverKey  string
+	status     uint32
+	statusOK   bool
+}
+
+type activeDisplayAdapter struct {
+	instanceID string
+	driverKey  string
+	classKey   string
+	vendorID   string
+	deviceID   string
+}
+
+// isActiveDevNodeStatus reports whether a Windows PnP devnode is started,
+// problem-free, and not pending removal. Unplugged (phantom) GPUs are excluded
+// by DIGCF_PRESENT; disabled or failed adapters (e.g. Code 22 / Code 43) lack
+// DN_STARTED and/or carry DN_HAS_PROBLEM.
+func isActiveDevNodeStatus(status uint32) bool {
+	return status&windows.DN_STARTED != 0 &&
+		status&windows.DN_HAS_PROBLEM == 0 &&
+		status&windows.DN_WILL_BE_REMOVED == 0
+}
+
+func enumeratePresentDisplayAdapters() []displayAdapterRecord {
+	guid, err := windows.GUIDFromString(displayClass)
+	if err != nil {
+		return nil
+	}
 	devs, err := windows.SetupDiGetClassDevsEx(&guid, "", 0, windows.DIGCF_PRESENT, 0, "")
 	if err != nil {
 		return nil
 	}
 	defer devs.Close()
-	var candidates []adapterManifest
+
+	var records []displayAdapterRecord
 	for i := 0; ; i++ {
 		dev, err := devs.EnumDeviceInfo(i)
 		if err != nil {
 			break
 		}
+		var status, problem uint32
+		statusErr := windows.CM_Get_DevNode_Status(&status, &problem, dev.DevInst, 0)
 		id, _ := devs.DeviceInstanceID(dev)
-		vendor, device := ParsePCIIDs(id)
-		if device == "" || !strings.HasPrefix(strings.ToUpper(id), `PCI\`) {
+		val, _ := devs.DeviceRegistryProperty(dev, windows.SPDRP_DRIVER)
+		driverKey, _ := val.(string)
+		records = append(records, displayAdapterRecord{
+			instanceID: id,
+			driverKey:  driverKey,
+			status:     status,
+			statusOK:   statusErr == nil,
+		})
+	}
+	return records
+}
+
+func filterActiveDisplayAdapters(records []displayAdapterRecord) []activeDisplayAdapter {
+	seen := make(map[string]bool, len(records))
+	out := make([]activeDisplayAdapter, 0, len(records))
+	for _, r := range records {
+		if !r.statusOK || !isActiveDevNodeStatus(r.status) {
 			continue
 		}
-		value, _ := devs.DeviceRegistryProperty(dev, windows.SPDRP_DRIVER)
-		driverKey, ok := value.(string)
-		if !ok || driverKey == "" {
+		driverKey := strings.Trim(strings.TrimSpace(r.driverKey), `\`)
+		if driverKey == "" || strings.Contains(driverKey, "..") {
 			continue
 		}
-		sub := `SYSTEM\CurrentControlSet\Control\Class\` + driverKey
-		if path, _ := regReadString(hkeyLocalMachine, sub, "VulkanDriverName"); path != "" {
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		lowKey := strings.ToLower(driverKey)
+		if seen[lowKey] {
+			continue
+		}
+		seen[lowKey] = true
+		vendorID, deviceID := ParsePCIIDs(r.instanceID)
+		out = append(out, activeDisplayAdapter{
+			instanceID: r.instanceID,
+			driverKey:  driverKey,
+			classKey:   `SYSTEM\CurrentControlSet\Control\Class\` + driverKey,
+			vendorID:   vendorID,
+			deviceID:   deviceID,
+		})
+	}
+	slices.SortFunc(out, func(a, b activeDisplayAdapter) int {
+		return strings.Compare(strings.ToLower(a.driverKey), strings.ToLower(b.driverKey))
+	})
+	return out
+}
+
+func activeDisplayAdapters() []activeDisplayAdapter {
+	return filterActiveDisplayAdapters(enumeratePresentDisplayAdapters())
+}
+
+func readRegistryGPUs(
+	adapters []activeDisplayAdapter,
+	readString func(subKey, valueName string) (string, bool),
+	regularFile func(path string) bool,
+) []GPUInfo {
+	var regGPUs []GPUInfo
+	for _, a := range adapters {
+		desc, okDesc := readString(a.classKey, "DriverDesc")
+		if !okDesc || desc == "" {
+			continue
+		}
+		icd, _ := readString(a.classKey, "VulkanDriverName")
+		if icd == "" || !regularFile(icd) {
+			continue
+		}
+		vendorID, deviceID := a.vendorID, a.deviceID
+		if vendorID == "" || deviceID == "" {
+			matchID, _ := readString(a.classKey, "MatchingDeviceId")
+			v2, d2 := ParsePCIIDs(matchID)
+			if vendorID == "" {
+				vendorID = v2
+			}
+			if deviceID == "" {
+				deviceID = d2
+			}
+		}
+		drvVer, _ := readString(a.classKey, "DriverVersion")
+		regGPUs = append(regGPUs, GPUInfo{
+			Name:          desc,
+			VulkanICD:     icd,
+			Kind:          ClassifyGPU(desc),
+			VendorID:      vendorID,
+			DeviceID:      deviceID,
+			DriverVersion: drvVer,
+		})
+	}
+	return regGPUs
+}
+
+func probeActiveRegistryGPUs() []GPUInfo {
+	return readRegistryGPUs(
+		activeDisplayAdapters(),
+		func(subKey, valueName string) (string, bool) {
+			return regReadString(hkeyLocalMachine, subKey, valueName)
+		},
+		isRegularFile,
+	)
+}
+
+type adapterManifest struct {
+	id, path string
+}
+
+func unregisteredDriverManifests() []adapterManifest {
+	var candidates []adapterManifest
+	for _, a := range activeDisplayAdapters() {
+		if a.vendorID == "" || a.deviceID == "" || !strings.HasPrefix(strings.ToUpper(a.instanceID), `PCI\`) {
+			continue
+		}
+		if path, _ := regReadString(hkeyLocalMachine, a.classKey, "VulkanDriverName"); path != "" {
+			if isRegularFile(path) {
 				continue
 			}
 		}
-		inf, _ := regReadString(hkeyLocalMachine, sub, "InfPath")
-		if path := driverStoreManifest(inf, vendor); path != "" {
-			candidates = append(candidates, adapterManifest{vendor + ":" + device, path})
+		inf, _ := regReadString(hkeyLocalMachine, a.classKey, "InfPath")
+		if path := driverStoreManifest(inf, a.vendorID); path != "" {
+			candidates = append(candidates, adapterManifest{a.vendorID + ":" + a.deviceID, path})
 		}
 	}
 	return candidates

@@ -1,16 +1,19 @@
 import {
-  Activity, AlertTriangle, BadgeCheck, Binary, Check, Clipboard, Code2, Download, Files, Globe,
-  Keyboard, Monitor, PanelsTopLeft, Palette, Puzzle, Search, ShieldAlert, ShieldCheck, Users,
+  AlertTriangle, BadgeCheck, Check, Code2, Download, Globe,
+  Monitor, Palette, Puzzle, Search, ShieldAlert, ShieldCheck, Users,
 } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/plugins.gen'
 import { I18nKey, t } from '../i18n'
-import { Locale, MarketBrowseResult, MarketCatalogItem, PluginInfo } from '../types'
+import { Locale, MarketBrowseResult, MarketCatalogItem, PluginInfo, ScanReport } from '../types'
 import { Button, Tip } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { api, events, MarketInstallProgress } from '../wails'
+import { PluginApprovalBody, RiskList } from './PluginParts'
 import { locText } from './SchemaForm'
 import { WordmarkLoader } from './WordmarkLoader'
+
+export { RiskList }
 
 // Cards are revealed in pages as the feed scrolls into view.
 const PAGE_SIZE = 24
@@ -26,33 +29,6 @@ const KIND_LABELS: Record<string, I18nKey> = {
   tool: 'pluginMarketKindTool',
   template: 'pluginMarketKindTemplate',
   runtime: 'pluginMarketKindRuntime',
-}
-
-const RISKS: Record<string, { key: I18nKey; icon: React.ReactNode; high: boolean }> = {
-  native: { key: 'pluginRiskNative', icon: <Binary size={15} aria-hidden="true" />, high: true },
-  background: { key: 'pluginRiskBackground', icon: <Activity size={15} aria-hidden="true" />, high: true },
-  network: { key: 'pluginRiskNetwork', icon: <Globe size={15} aria-hidden="true" />, high: true },
-  files: { key: 'pluginRiskFiles', icon: <Files size={15} aria-hidden="true" />, high: true },
-  vm: { key: 'pluginRiskVm', icon: <Monitor size={15} aria-hidden="true" />, high: true },
-  clipboard: { key: 'pluginRiskClipboard', icon: <Clipboard size={15} aria-hidden="true" />, high: true },
-  input: { key: 'pluginRiskInput', icon: <Keyboard size={15} aria-hidden="true" />, high: false },
-  ui: { key: 'pluginRiskUi', icon: <PanelsTopLeft size={15} aria-hidden="true" />, high: false },
-}
-
-/** Plain-language list of what a plugin can do (backend risk categories). */
-export const RiskList: React.FC<{ locale: Locale; risks?: string[] }> = ({ locale, risks }) => {
-  const known = (risks ?? []).filter((r) => RISKS[r])
-  if (known.length === 0) return null
-  return (
-    <ul className="plugin-risk-list">
-      {known.map((r) => (
-        <li key={r} className={`plugin-risk${RISKS[r].high ? ' is-high' : ''}`}>
-          <span className="plugin-risk-icon">{RISKS[r].icon}</span>
-          <span>{t(locale, RISKS[r].key)}</span>
-        </li>
-      ))}
-    </ul>
-  )
 }
 
 function kindVisual(kind?: string): { tone: string; icon: React.ReactNode } {
@@ -96,12 +72,16 @@ export const PluginMarket: React.FC<Props> = ({
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [progress, setProgress] = useState<ProgressMap>({})
   const [prompt, setPrompt] = useState<PluginInfo | null>(null)
+  const [promptReport, setPromptReport] = useState<ScanReport | null>(null)
   const [promptChecked, setPromptChecked] = useState(false)
   const [enabling, setEnabling] = useState(false)
 
   const seq = useRef(0)
   const synced = useRef(false)
   const sentinel = useRef<HTMLDivElement>(null)
+  const installingRef = useRef<Set<string>>(new Set())
+  const promptTargetIDRef = useRef('')
+  const promptQueueRef = useRef<PluginInfo[]>([])
   const params = useRef({ query, kind })
   params.current = { query, kind }
 
@@ -196,19 +176,57 @@ export const PluginMarket: React.FC<Props> = ({
     return () => io.disconnect()
   }, [hasMore, visible, items.length])
 
+  const openPrompt = (info: PluginInfo) => {
+    promptTargetIDRef.current = info.id
+    setPromptChecked(false)
+    setPromptReport(null)
+    setPrompt(info)
+    if (info.needs_approval) {
+      void api.ScanInstalledPlugin(info.id)
+        .then((rep) => {
+          if (promptTargetIDRef.current === info.id) setPromptReport(rep)
+        })
+        .catch((e) => console.warn('[market] ScanInstalledPlugin failed:', info.id, e))
+    }
+  }
+
+  const advancePrompt = () => {
+    const next = promptQueueRef.current.shift()
+    if (next) {
+      openPrompt(next)
+      return
+    }
+    promptTargetIDRef.current = ''
+    setPrompt(null)
+    setPromptReport(null)
+  }
+
+  const closePrompt = () => {
+    if (enabling) return
+    advancePrompt()
+  }
+
   const install = async (item: MarketCatalogItem) => {
     const id = item.entry.id
+    if (installingRef.current.has(id)) return
+    installingRef.current.add(id)
     setProgress((prev) => ({ ...prev, [id]: { id, phase: 'download', done: 0, total: item.entry.size_bytes ?? 0 } }))
     try {
       const info = await api.InstallMarketPlugin(id, false)
       await onChanged({})
       if (info && !info.enabled) {
-        setPromptChecked(false)
-        setPrompt(info)
+        if (promptTargetIDRef.current) {
+          if (promptTargetIDRef.current !== info.id && !promptQueueRef.current.some((p) => p.id === info.id)) {
+            promptQueueRef.current.push(info)
+          }
+        } else {
+          openPrompt(info)
+        }
       }
     } catch (e) {
       onError(tr('pluginFailMarketInstall'), e)
     } finally {
+      installingRef.current.delete(id)
       setProgress((prev) => {
         const next = { ...prev }
         delete next[id]
@@ -223,7 +241,7 @@ export const PluginMarket: React.FC<Props> = ({
     try {
       const target = prompt
       await api.EnablePlugin(target.id, target.needs_approval)
-      setPrompt(null)
+      advancePrompt()
       await onChanged({ enabled: target })
     } catch (e) {
       onError(tr('pluginFailEnable'), e)
@@ -411,10 +429,19 @@ export const PluginMarket: React.FC<Props> = ({
           title={tr('pluginEnablePromptTitle', { name: locText(prompt.name, locale, prompt.id) })}
           subtitle={`${prompt.publisher || tr('pluginTrustCommunity')} · v${prompt.version}`}
           closeLabel={tr('close')}
-          onClose={() => { if (!enabling) setPrompt(null) }}
+          dismissable={!enabling}
+          onClose={closePrompt}
         >
-          <div className="stack-3 plugin-enable-body">
-            {(prompt.risks?.length ?? 0) > 0 ? (
+          <div className="dialog-body">
+            {prompt.needs_approval ? (
+              <>
+                <PluginApprovalBody locale={locale} plugin={prompt} report={promptReport} />
+                <label className="choice">
+                  <input type="checkbox" checked={promptChecked} onChange={(e) => setPromptChecked(e.target.checked)} />
+                  <span>{tr('pluginApproveCheckbox')}</span>
+                </label>
+              </>
+            ) : (prompt.risks?.length ?? 0) > 0 ? (
               <>
                 <p className="plugin-enable-lead">{tr('pluginEnablePromptBody')}</p>
                 <RiskList locale={locale} risks={prompt.risks} />
@@ -422,23 +449,17 @@ export const PluginMarket: React.FC<Props> = ({
             ) : (
               <p className="plugin-enable-lead">{tr('pluginEnablePromptNoRisk')}</p>
             )}
-            {prompt.needs_approval && (
-              <label className="hstack plugin-enable-ack">
-                <input type="checkbox" checked={promptChecked} onChange={(e) => setPromptChecked(e.target.checked)} />
-                <span>{tr('pluginApproveCheckbox')}</span>
-              </label>
-            )}
           </div>
           <div className="dialog-foot">
             <span />
             <span className="hstack">
-              <Button variant="ghost" disabled={enabling} onClick={() => setPrompt(null)}>{tr('pluginEnableLater')}</Button>
+              <Button variant="ghost" disabled={enabling} onClick={closePrompt}>{tr('pluginEnableLater')}</Button>
               <Button
                 variant="primary"
                 disabled={enabling || !!safeMode || (prompt.needs_approval && !promptChecked)}
                 onClick={() => void enablePrompted()}
               >
-                {tr('pluginEnableNow')}
+                {tr(prompt.needs_approval ? 'pluginApproveConfirm' : 'pluginEnableNow')}
               </Button>
             </span>
           </div>

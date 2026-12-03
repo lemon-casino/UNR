@@ -10,28 +10,39 @@ import (
 )
 
 // LoadPreview box-filters a screendump and returns nil for a blank frame.
+func LoadPreview(path, format string, maxWidth int) (image.Image, error) {
+	img, blank, err := LoadPreviewFrame(path, format, maxWidth)
+	if err != nil || blank {
+		return nil, err
+	}
+	return img, nil
+}
+
+// LoadPreviewFrame box-filters a screendump and reports whether it is blank.
+// Unlike LoadPreview it always returns the frame, so callers that observe the
+// screen over time can treat a blank frame as a state instead of a failure.
 // PPM is the live capture format. Read one scanline at a time so a preview
 // never needs a full-resolution frame in the Go heap.
-func LoadPreview(path, format string, maxWidth int) (image.Image, error) {
+func LoadPreviewFrame(path, format string, maxWidth int) (image.Image, bool, error) {
 	if maxWidth < 1 {
-		return nil, fmt.Errorf("invalid preview width %d", maxWidth)
+		return nil, false, fmt.Errorf("invalid preview width %d", maxWidth)
 	}
 	if format == "png" {
 		img, err := Load(path, format)
-		if err != nil || Blank(img) {
-			return nil, err
+		if err != nil {
+			return nil, false, err
 		}
-		return Scale(img, maxWidth), nil
+		return Scale(img, maxWidth), Blank(img), nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer f.Close()
 	r := bufio.NewReader(f)
 	size, err := ppmSize(r)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	w, h := size.X, size.Y
 	dw := min(w, maxWidth)
@@ -46,7 +57,7 @@ func LoadPreview(path, format string, maxWidth int) (image.Image, error) {
 		clear(sums)
 		for sy := y0; sy < y1; sy++ {
 			if _, err := io.ReadFull(r, row); err != nil {
-				return nil, fmt.Errorf("ppm: %w", err)
+				return nil, false, fmt.Errorf("ppm: %w", err)
 			}
 			if sy%step == 0 {
 				for x := 0; x < w; x += step {
@@ -71,8 +82,5 @@ func LoadPreview(path, format string, maxWidth int) (image.Image, error) {
 			img.SetRGBA(x, y, color.RGBA{uint8(sum[0] / pixels), uint8(sum[1] / pixels), uint8(sum[2] / pixels), 255})
 		}
 	}
-	if samples.blank() {
-		return nil, nil
-	}
-	return img, nil
+	return img, samples.blank(), nil
 }

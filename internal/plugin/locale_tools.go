@@ -317,7 +317,11 @@ func CheckLocalePack(dir string) ([]LocaleCheckReport, []DoctorFinding, error) {
 				}
 				if ref, exists := refAll[k]; exists {
 					if !reflect.DeepEqual(gotVars, ref.Vars) {
-						addFinding("error", "icu-params", fmt.Sprintf("[%s] %s key %q placeholder mismatch: got %v, expected %v", canon, sourceLabel, k, gotVars, ref.Vars))
+						if hasUnknownPlaceholder(gotVars, ref.Vars) {
+							addFinding("error", "icu-params", fmt.Sprintf("[%s] %s key %q placeholder mismatch: got %v, expected %v", canon, sourceLabel, k, gotVars, ref.Vars))
+						} else {
+							addFinding("warn", "icu-params", fmt.Sprintf("[%s] %s key %q missing host placeholder(s): got %v, expected %v", canon, sourceLabel, k, gotVars, ref.Vars))
+						}
 					}
 				}
 				for _, hint := range lintRegionalTerminology(canon, k, v) {
@@ -464,4 +468,17 @@ func lintRegionalTerminology(canon i18n.Locale, _ string, val string) []string {
 		}
 	}
 	return hints
+}
+
+func hasUnknownPlaceholder(got, expected []string) bool {
+	allowed := make(map[string]struct{}, len(expected))
+	for _, v := range expected {
+		allowed[v] = struct{}{}
+	}
+	for _, v := range got {
+		if _, ok := allowed[v]; !ok {
+			return true
+		}
+	}
+	return false
 }

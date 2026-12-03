@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/bits"
-	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -577,35 +576,11 @@ func ProbeVulkanGPUs() []GPUInfo {
 }
 
 func probeVulkanGPUs() ([]GPUInfo, error) {
-	const baseKey = `SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}`
-	var regGPUs []GPUInfo
-	for i := 0; i < 32; i++ {
-		sub := fmt.Sprintf(`%s\%04d`, baseKey, i)
-		desc, okDesc := regReadString(hkeyLocalMachine, sub, "DriverDesc")
-		if !okDesc || desc == "" {
-			continue
-		}
-		icd, _ := regReadString(hkeyLocalMachine, sub, "VulkanDriverName")
-		if icd == "" {
-			continue
-		}
-		// Skip stale registry entries left behind by removed adapters or old drivers
-		// (matching upstream reims-ctl os/windows.rs vulkan_driver_files).
-		if _, err := os.Stat(icd); err != nil {
-			continue
-		}
-		matchID, _ := regReadString(hkeyLocalMachine, sub, "MatchingDeviceId")
-		vendorID, deviceID := ParsePCIIDs(matchID)
-		drvVer, _ := regReadString(hkeyLocalMachine, sub, "DriverVersion")
-		regGPUs = append(regGPUs, GPUInfo{
-			Name:          desc,
-			VulkanICD:     icd,
-			Kind:          ClassifyGPU(desc),
-			VendorID:      vendorID,
-			DeviceID:      deviceID,
-			DriverVersion: drvVer,
-		})
-	}
+	// Enumerate only physically present, started, problem-free display adapters
+	// via SetupAPI + CfgMgr32. Scanning Control\Class\{4d36e968-...}\0000..0031
+	// directly picks up stale registry keys left behind by unplugged (phantom)
+	// or disabled GPUs whose DriverStore ICD manifests still exist on disk.
+	regGPUs := probeActiveRegistryGPUs()
 	recovered := recoveredManifests()
 	vkProbes, err := probeVulkanDevices()
 	gpus := MergeRegistryAndVulkanGPUs(regGPUs, vkProbes)

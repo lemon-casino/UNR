@@ -83,10 +83,12 @@ func openCLIMarketClient(cfg *config.Config) *plugin.MarketClient {
 
 func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: lemon-unr plugin <list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run>")
+		return fmt.Errorf("usage: lemon-unr plugin <list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run|connect>")
 	}
 	ctx := context.Background()
 	switch args[0] {
+	case "connect":
+		return pluginConnect(args[1:])
 	case "search":
 		fs := flag.NewFlagSet("plugin search", flag.ContinueOnError)
 		kind := fs.String("kind", "", "Filter by plugin kind (theme, locale, driver, tool, template, runtime)")

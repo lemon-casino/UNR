@@ -19,12 +19,13 @@ import {
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
+  canKeepDisplayPreset,
   fullscreenDisplayPresets,
   FullscreenDisplayPreset,
   hidpiLooksLike,
   hostDisplayAdvice,
   hostDisplayDesc,
-  recommendedDisplayPresets,
+  windowDisplayPresets,
   recommendedMemoryGB,
   recommendedResolution,
   shortGPUName,
@@ -51,6 +52,7 @@ export interface WizardDraft {
 interface Props {
   locale: Locale
   host: HostReport
+  fixedModeSupported?: boolean
   tasks?: Task[]
   existingVMNames?: string[]
   draft?: WizardDraft | null
@@ -80,7 +82,7 @@ const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideI
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], existingVMNames = [], draft, onClose, onSubmit, onImported }) => {
+export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported = false, tasks = [], existingVMNames = [], draft, onClose, onSubmit, onImported }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [step, setStep] = useState(draft?.step ?? 1)
   // Once the user has reached the review step, keep validating so step markers stay current.
@@ -140,6 +142,8 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], existi
     start: true,
   })
   const set = (patch: Partial<CreateOpts>) => setOpts((o) => ({ ...o, ...patch }))
+  const windowPresets = windowDisplayPresets(host, fixedModeSupported)
+  const fullscreenPresets = fullscreenDisplayPresets(host)
 
   const buildPayload = (): CreateOpts => {
     const p: CreateOpts = { ...opts, offline: opts.source_mode === 'offline' }
@@ -761,20 +765,21 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], existi
                 title={tr('resolution')}
                 disabled={opts.graphics !== 'reims-vgpu'}
                 reason={tr('gpuSvgaReason')}
-                desc={[hostDisplayDesc(host, tr), !opts.borderless ? hostDisplayAdvice(host, tr) : undefined].filter(Boolean).join(' · ') || undefined}
+                desc={[hostDisplayDesc(host, tr), !opts.borderless ? hostDisplayAdvice(host, tr, windowPresets) : undefined].filter(Boolean).join(' · ') || undefined}
                 control={
                   <PopupSelect
                     id="vm-res"
                     label={tr('resolution')}
                     value={opts.resolution}
                     onChange={(resolution) => set({ resolution })}
-                    options={(opts.borderless ? fullscreenDisplayPresets(host) : recommendedDisplayPresets(host)).map((p: FullscreenDisplayPreset) => ({
+                    options={(opts.borderless ? fullscreenPresets : windowPresets).map((p: FullscreenDisplayPreset) => ({
                       value: p.resolution,
                       label: p.label,
                       detail: [
                         p.hidpi ? `${tr('hidpiPresetBadge')} · ${hidpiLooksLike(p.resolution, tr) ?? ''}` : '',
                         p.scaleBadge ?? '',
                         p.native ? tr('resNativeBadge') : '',
+                        p.scaleToFit ? tr('resScaleToFitWindow') : '',
                         p.recommended ? tr('recommendedBadge') : '',
                       ].filter(Boolean).join(' · ') || undefined,
                     }))}
@@ -849,8 +854,8 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], existi
                     label={tr('fullscreenLaunch')}
                     checked={!!opts.borderless}
                     onChange={(borderless) => {
-                      const list = borderless ? fullscreenDisplayPresets(host) : recommendedDisplayPresets(host)
-                      const keep = list.some((p) => p.resolution === opts.resolution)
+                      const list = borderless ? fullscreenPresets : windowPresets
+                      const keep = list.some((p) => canKeepDisplayPreset(p, opts.resolution, borderless))
                       const fallback = list.find((p) => p.recommended)?.resolution ?? list[0]?.resolution ?? opts.resolution
                       set(keep ? { borderless } : { borderless, resolution: fallback })
                     }}

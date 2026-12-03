@@ -194,6 +194,48 @@ export namespace app {
 	        this.notice = source["notice"];
 	    }
 	}
+	export class MCPClientInfo {
+	    enabled: boolean;
+	    executable_path: string;
+	    lcode_config_path?: string;
+	    lcode_stdio_installed: boolean;
+	    lcode_stdio_outdated: boolean;
+	    lcode_stdio_config_json: string;
+	    lcode_http_installed: boolean;
+	    lcode_http_config_json?: string;
+	    stdio_config_json: string;
+	    compat_command: string;
+	    http_enabled: boolean;
+	    http_running: boolean;
+	    http_endpoint?: string;
+	    http_config_json?: string;
+	    http_error?: string;
+	    tool_count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPClientInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.executable_path = source["executable_path"];
+	        this.lcode_config_path = source["lcode_config_path"];
+	        this.lcode_stdio_installed = source["lcode_stdio_installed"];
+	        this.lcode_stdio_outdated = source["lcode_stdio_outdated"];
+	        this.lcode_stdio_config_json = source["lcode_stdio_config_json"];
+	        this.lcode_http_installed = source["lcode_http_installed"];
+	        this.lcode_http_config_json = source["lcode_http_config_json"];
+	        this.stdio_config_json = source["stdio_config_json"];
+	        this.compat_command = source["compat_command"];
+	        this.http_enabled = source["http_enabled"];
+	        this.http_running = source["http_running"];
+	        this.http_endpoint = source["http_endpoint"];
+	        this.http_config_json = source["http_config_json"];
+	        this.http_error = source["http_error"];
+	        this.tool_count = source["tool_count"];
+	    }
+	}
 	export class PendingChange {
 	    field: string;
 	    from: string;

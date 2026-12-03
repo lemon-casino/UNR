@@ -144,6 +144,7 @@
     ]
   },
   "runtime.empty": "No portable runtimes installed.",
+  "runtime.install_in_use": "Stop the VMs using this runtime and try the import again",
   "runtime.not_found": {
     "message": "runtime \"{name}\" not found",
     "$params": [
@@ -931,6 +932,20 @@
     "message": "CoW overlay file already exists: {path}",
     "$params": [
       "path"
+    ]
+  },
+  "err.clone.backing_in_use": {
+    "message": "Delete “{clone}” before continuing because it still depends on this disk",
+    "$params": [
+      "clone"
+    ]
+  },
+  "err.clone.disk_busy": "Wait for the operation on this disk to finish and try again",
+  "err.clone.registry_busy": "Wait for the other VM operation to finish and try again",
+  "err.clone.disk_running": {
+    "message": "Stop “{name}” before cloning the disk it is using",
+    "$params": [
+      "name"
     ]
   },
   "err.snapshot.vm_running": {

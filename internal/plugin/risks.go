@@ -97,7 +97,7 @@ func addPermissionRisks(set map[string]bool, perm string) {
 		set[RiskNetwork] = true
 	case "fs:vm_dir", "fs:shared":
 		set[RiskFiles] = true
-	case "vm:control", "qmp:write", "driver:vm", "runtime:provider", "process:spawn", "vm:intent":
+	case "vm:control", "vm:screen", "qmp:write", "driver:vm", "runtime:provider", "process:spawn", "vm:intent":
 		set[RiskVM] = true
 	case "host:clipboard":
 		set[RiskClipboard] = true

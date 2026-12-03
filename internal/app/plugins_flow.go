@@ -21,6 +21,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/mcp"
 	"github.com/lemon-casino/UNR/internal/plugin"
 	"github.com/lemon-casino/UNR/internal/plugin/builtin"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
@@ -63,6 +64,7 @@ func (a *App) initPlugins() {
 		a.emitLog("app", fmt.Sprintf("Data folder upgraded from layout v%d to v%d (%s)", res.From, res.To, strings.Join(res.Applied, ", ")))
 	}
 
+	var mgr *plugin.Manager
 	mgr, err := plugin.NewManager(plugin.ManagerOptions{
 		DataRoot:    dataRoot,
 		HostVersion: version.Version,
@@ -74,6 +76,9 @@ func (a *App) initPlugins() {
 		},
 		SidecarDriverFactory: func(contrib plugin.GuestDriverContribution, sup *plugin.SidecarSupervisor) any {
 			return driver.NewSidecarDriver(contrib, sup)
+		},
+		HostHandlers: func(pluginID string) map[string]plugin.RPCRequestHandler {
+			return a.computerUseHostHandlers(mgr, pluginID)
 		},
 		OnSettingsChanged: func(pluginID, vmName string) {
 			a.onPluginSettingsChanged(pluginID, vmName)
@@ -186,6 +191,15 @@ func (a *App) initPlugins() {
 			v, ok := mgr.GetSettings(pluginID, vmName, false)[key]
 			return v, ok
 		},
+		MCPDataDir: func() string {
+			return mgr.Layout().DataDir(builtin.IDMCP)
+		},
+		NewMCPHost: func() mcp.Host {
+			return a.newBuiltinHostCaller(mgr, builtin.IDMCP)
+		},
+		OnMCPChanged: func() {
+			go a.syncMCPHTTPServer()
+		},
 	}
 
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
@@ -204,6 +218,7 @@ func (a *App) initPlugins() {
 		a.syncInputFilters()
 		a.syncClipboardPolicies()
 		a.syncLocales()
+		go a.syncMCPHTTPServer()
 		if a.ctx != nil {
 			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		}
@@ -220,9 +235,12 @@ func (a *App) initPlugins() {
 	a.syncInputFilters()
 	a.syncClipboardPolicies()
 	a.syncLocales()
+	a.startPluginControlServer()
 }
 
 func (a *App) shutdownPlugins() {
+	a.stopPluginControlServer()
+	a.stopMCPHTTPServer("")
 	a.mu.Lock()
 	mgr := a.pluginMgr
 	a.pluginMgr = nil
@@ -443,6 +461,9 @@ func (a *App) syncClipboardPolicies() {
 
 func (a *App) onPluginSettingsChanged(pluginID, vmName string) {
 	a.syncInputFilters()
+	if pluginID == builtin.IDMCP && vmName == "" {
+		a.syncMCPHTTPServer()
+	}
 	if pluginID == builtin.IDClipboard {
 		a.mu.Lock()
 		mgr := a.pluginMgr

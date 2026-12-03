@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,6 +20,9 @@ import (
 // and supervisor without importing internal/driver into internal/plugin.
 type SidecarDriverFactory func(contrib GuestDriverContribution, sup *SidecarSupervisor) any
 
+// HostHandlerFactory adds host-owned RPC handlers to each Sidecar.
+type HostHandlerFactory func(pluginID string) map[string]RPCRequestHandler
+
 // ManagerOptions configures the high-level Plugin Manager.
 type ManagerOptions struct {
 	DataRoot             string
@@ -29,6 +33,7 @@ type ManagerOptions struct {
 	Logger               func(source, line string)
 	LocaleFn             func() i18n.Locale
 	SidecarDriverFactory SidecarDriverFactory
+	HostHandlers         HostHandlerFactory
 	OnSettingsChanged    func(pluginID, vmName string)
 }
 
@@ -96,6 +101,7 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 		clear(m.l10nCache)
 		m.l10nGen++
 		m.mu.Unlock()
+		m.SyncActiveTheme()
 	})
 	m.assets = NewAssetServer(func(pluginID string) (string, bool) {
 		m.mu.RLock()
@@ -113,12 +119,72 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 	return m, nil
 }
 
-func (m *Manager) Registry() *Registry       { return m.registry }
-func (m *Manager) Broker() *Broker           { return m.broker }
-func (m *Manager) Assets() *AssetServer      { return m.assets }
-func (m *Manager) Layout() PluginsLayout     { return m.layout }
-func (m *Manager) SafeMode() bool            { return m.safeMode }
-func (m *Manager) CrashDetected() bool       { return m.crashDetected }
+func (m *Manager) Registry() *Registry   { return m.registry }
+func (m *Manager) Broker() *Broker       { return m.broker }
+func (m *Manager) Assets() *AssetServer  { return m.assets }
+func (m *Manager) Layout() PluginsLayout { return m.layout }
+func (m *Manager) SafeMode() bool        { return m.safeMode }
+func (m *Manager) CrashDetected() bool   { return m.crashDetected }
+
+// ChannelMessage forwards one JSON line to a declared, active builtin or Sidecar channel.
+// Channel payloads are never written to the host audit log.
+func (m *Manager) ChannelMessage(ctx context.Context, pluginID, channelID string, message json.RawMessage) (json.RawMessage, error) {
+	if m == nil || m.registry == nil {
+		return nil, errors.New("plugin manager is unavailable")
+	}
+	if len(message) == 0 || len(message) > maxRPCFrameBytes || !json.Valid(message) {
+		return nil, errors.New("channel message must be valid JSON within the frame limit")
+	}
+	manifest, ok := m.registry.ManifestOf(pluginID)
+	if !ok {
+		return nil, fmt.Errorf("plugin %q is not installed", pluginID)
+	}
+	declared := false
+	for _, channel := range manifest.Contributes.Channels {
+		if channel.ID == channelID && channel.Framing == "jsonl" {
+			declared = true
+			break
+		}
+	}
+	if !declared {
+		return nil, fmt.Errorf("plugin %q does not declare JSONL channel %q", pluginID, channelID)
+	}
+	if !m.registry.IsActive(pluginID) {
+		return nil, fmt.Errorf("plugin %q is not enabled", pluginID)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if handler, ok := m.registry.LookupChannel(pluginID, channelID); ok {
+		reply, err := handler(ctx, message)
+		if err != nil {
+			return nil, err
+		}
+		if len(reply) > maxRPCFrameBytes || (len(reply) > 0 && string(reply) != "null" && !json.Valid(reply)) {
+			return nil, errors.New("plugin returned an invalid channel message")
+		}
+		m.broker.Audit(pluginID, "CHANNEL_MESSAGE", channelID)
+		return reply, nil
+	}
+	m.mu.RLock()
+	supervisor := m.supervisors[pluginID]
+	m.mu.RUnlock()
+	if supervisor == nil {
+		return nil, fmt.Errorf("plugin %q channel is unavailable", pluginID)
+	}
+	var response struct {
+		Message json.RawMessage `json:"message"`
+	}
+	err := supervisor.Call(ctx, "channel/"+channelID+"/message", map[string]json.RawMessage{"message": message}, &response)
+	if err != nil {
+		return nil, err
+	}
+	if len(response.Message) > maxRPCFrameBytes || (len(response.Message) > 0 && string(response.Message) != "null" && !json.Valid(response.Message)) {
+		return nil, errors.New("Sidecar returned an invalid channel message")
+	}
+	m.broker.Audit(pluginID, "CHANNEL_MESSAGE", channelID)
+	return response.Message, nil
+}
 
 // DesiredFor returns whether pluginID should be enabled according to state.json,
 // falling back to defaultEnabled if no saved record exists.
@@ -169,7 +235,6 @@ func (m *Manager) LoadExternal() error {
 	st := m.state
 	safe := m.safeMode
 	var devMode bool
-	var activeThemeID string
 	type extEntry struct {
 		id  string
 		rec PluginRecord
@@ -177,7 +242,6 @@ func (m *Manager) LoadExternal() error {
 	var entries []extEntry
 	if st != nil {
 		devMode = st.DeveloperMode
-		activeThemeID = st.ActiveThemeID
 		for id, rec := range st.Plugins {
 			if rec == nil || rec.Source == SourceBuiltin || rec.Source == SourceBundled {
 				continue
@@ -226,10 +290,9 @@ func (m *Manager) LoadExternal() error {
 			m.opts.Logger("plugin", fmt.Sprintf("skipped external plugin %s: %v", id, err))
 		}
 	}
-	// Restore active theme unless in safe mode (§5.1: safe mode always reverts to builtin theme).
-	if !safe && activeThemeID != "" {
-		_ = m.registry.SetActiveTheme(activeThemeID)
-	}
+	// Restore built-in active themes immediately; external themes are restored
+	// by SyncActiveTheme once Registry.Reconcile activates their plugins.
+	m.SyncActiveTheme()
 	return nil
 }
 
@@ -259,22 +322,9 @@ func (m *Manager) registerExternalDir(dir string, rec *PluginRecord, safeMode bo
 		trust = TrustDev
 	}
 
-	entryRel := man.Entry.Sidecar
-	if entryRel == "" {
-		entryRel = man.Entry.UIScript
-	}
-	if entryRel == "" {
-		entryRel = man.Entry.Script
-	}
-	entryAbs := ""
-	entryHash := ""
-	if entryRel != "" {
-		full, err := safeJoin(dir, entryRel)
-		if err != nil {
-			return fmt.Errorf("invalid plugin entry path %q: %w", entryRel, err)
-		}
-		entryAbs = full
-		entryHash, _ = fileSHA256Hex(full)
+	_, entryAbs, entryHash, err := resolveManifestEntry(man, dir, false)
+	if err != nil {
+		return err
 	}
 
 	needsApproval := computeNeedsApproval(man, trust, rec.ApprovedPermissions, rec.ApprovedEntryHash, entryHash)
@@ -308,7 +358,7 @@ func (m *Manager) registerExternalDir(dir string, rec *PluginRecord, safeMode bo
 
 // computeNeedsApproval applies the same gate to every installed package,
 // official ones included: trust labels a plugin, it does not waive review.
-// Only dev links skip the L3 hash check, since their code changes on every build.
+// Only dev links skip entry hash pinning, since their code changes on every build.
 func computeNeedsApproval(m Manifest, trust TrustLevel, approvedPerms []string, approvedHash, currentHash string) bool {
 	approvedSet := make(map[string]bool, len(approvedPerms))
 	for _, p := range approvedPerms {
@@ -320,8 +370,9 @@ func computeNeedsApproval(m Manifest, trust TrustLevel, approvedPerms []string, 
 			return true
 		}
 	}
-	// An L3 sidecar requires explicit approval of its exact binary hash (§7.2).
-	if trust != TrustDev && m.InferTier(false) == TierL3 {
+	// L3 sidecars and interactive UI scripts require explicit approval of their
+	// exact entry hash so upgrades modifying executable code pause for re-review (§7.2).
+	if trust != TrustDev && (m.InferTier(false) == TierL3 || len(collectUIScriptPaths(m)) > 0) {
 		if currentHash == "" || approvedHash != currentHash {
 			return true
 		}
@@ -332,13 +383,18 @@ func computeNeedsApproval(m Manifest, trust TrustLevel, approvedPerms []string, 
 func (m *Manager) buildSidecarActivator(man Manifest, exePath string, blockingAllowed bool) Activator {
 	return func(ctx context.Context, sc *Scope) error {
 		pid := man.ID
+		var extraHandlers map[string]RPCRequestHandler
+		if m.opts.HostHandlers != nil {
+			extraHandlers = m.opts.HostHandlers(pid)
+		}
 		sup := NewSidecarSupervisor(SidecarOptions{
-			PluginID:    pid,
-			ExePath:     exePath,
-			DataDir:     m.layout.DataDir(pid),
-			Broker:      m.broker,
-			Registry:    m.registry,
-			IdleTimeout: 5 * time.Minute,
+			PluginID:      pid,
+			ExePath:       exePath,
+			DataDir:       m.layout.DataDir(pid),
+			Broker:        m.broker,
+			Registry:      m.registry,
+			IdleTimeout:   5 * time.Minute,
+			ExtraHandlers: extraHandlers,
 			LocaleProvider: func() (string, []string, map[string]string) {
 				loc := m.CurrentLocale()
 				chain := i18n.FallbackChain(loc)
@@ -520,6 +576,7 @@ func (m *Manager) InstallArchiveWithSource(ctx context.Context, archivePath stri
 		return nil, err
 	}
 	m.registry.Reconcile(ctx)
+	m.SyncActiveTheme()
 	info, _ := m.registry.Info(installed.Manifest.ID)
 	return &info, nil
 }
@@ -573,6 +630,7 @@ func (m *Manager) LinkDev(ctx context.Context, dir string) (*PluginInfo, error) 
 		return nil, err
 	}
 	m.registry.Reconcile(ctx)
+	m.SyncActiveTheme()
 	info, _ := m.registry.Info(man.ID)
 	return &info, nil
 }
@@ -636,18 +694,50 @@ func (m *Manager) Enable(ctx context.Context, id string, approveHighRisk bool) e
 		m.mu.Unlock()
 		return err
 	}
+	m.SyncActiveTheme()
 	m.mu.Lock()
 	err := m.store.Save(m.state)
 	m.mu.Unlock()
 	return err
 }
 
+// SyncActiveTheme applies the persisted active theme ID in state.json to the
+// Registry whenever the theme has been registered and the manager is not in
+// safe mode (§5.1). Safe to call repeatedly after startup, upgrade, or re-enable.
+func (m *Manager) SyncActiveTheme() {
+	if m.safeMode {
+		return
+	}
+	m.mu.RLock()
+	activeID := ""
+	if m.state != nil {
+		activeID = m.state.ActiveThemeID
+	}
+	m.mu.RUnlock()
+	if activeID == "" || activeID == "builtin.theme.default" {
+		return
+	}
+	if cur := m.registry.ActiveTheme(); cur != nil && cur.ID == activeID {
+		return
+	}
+	_ = m.registry.SetActiveTheme(activeID)
+}
+
 // Disable turns off a plugin (if not in use) and persists the state.
 func (m *Manager) Disable(ctx context.Context, id string) error {
+	m.mu.RLock()
+	activeThemeID := ""
+	activeThemePluginID := ""
+	if m.state != nil {
+		activeThemeID = m.state.ActiveThemeID
+		activeThemePluginID = m.state.ActiveThemePluginID
+	}
+	m.mu.RUnlock()
+	ownsActiveTheme := activeThemeID != "" && ((activeThemePluginID != "" && activeThemePluginID == id) || m.registry.PluginOwnsTheme(id, activeThemeID))
+
 	if err := m.registry.SetDesired(ctx, id, false); err != nil {
 		return err
 	}
-	activeThemeNil := m.registry.ActiveTheme() == nil
 	m.mu.Lock()
 	if m.state == nil {
 		m.mu.Unlock()
@@ -660,24 +750,37 @@ func (m *Manager) Disable(ctx context.Context, id string) error {
 	}
 	rec.Enabled = false
 	rec.UpdatedAt = time.Now()
-	if m.state.ActiveThemeID != "" && activeThemeNil {
+	if ownsActiveTheme && m.state.ActiveThemeID == activeThemeID {
 		// If disabling the active theme's plugin, fall back to builtin default theme (§5.1).
 		m.state.ActiveThemeID = ""
+		m.state.ActiveThemePluginID = ""
+		m.state.ActiveSchemeID = ""
 	}
 	err := m.store.Save(m.state)
 	m.mu.Unlock()
 	return err
 }
 
-// MarkBootComplete clears the plugin startup crash sentinel AFTER Reconcile
-// has activated plugins cleanly (M8, §9).
+// MarkBootComplete clears the plugin startup crash sentinel after Reconcile
+// has activated plugins cleanly and ensures any persisted active theme is restored.
 func (m *Manager) MarkBootComplete() {
+	m.SyncActiveTheme()
 	EndStartupInit(m.layout.Root)
 }
 
 // Remove uninstalls a removable external plugin (refusing builtins/bundled or in-use plugins).
 // Also allows removing orphaned/failed records present only in state.json (M8).
 func (m *Manager) Remove(ctx context.Context, id string, purgeData bool) error {
+	m.mu.RLock()
+	activeThemeID := ""
+	activeThemePluginID := ""
+	if m.state != nil {
+		activeThemeID = m.state.ActiveThemeID
+		activeThemePluginID = m.state.ActiveThemePluginID
+	}
+	m.mu.RUnlock()
+	ownsActiveTheme := activeThemeID != "" && ((activeThemePluginID != "" && activeThemePluginID == id) || m.registry.PluginOwnsTheme(id, activeThemeID))
+
 	if info, ok := m.registry.Info(id); ok {
 		if !info.Removable {
 			return fmt.Errorf("plugin %q is built-in or bundled and cannot be uninstalled (disable it instead)", id)
@@ -692,6 +795,9 @@ func (m *Manager) Remove(ctx context.Context, id string, purgeData bool) error {
 		if !existsInState {
 			return fmt.Errorf("plugin %q not found", id)
 		}
+		if activeThemeID != "" && activeThemePluginID == "" && m.registry.ThemeOwner(activeThemeID) == "" && (activeThemeID == id || strings.HasPrefix(activeThemeID, id+".")) {
+			ownsActiveTheme = true
+		}
 	}
 	m.mu.Lock()
 	if m.state == nil {
@@ -700,6 +806,11 @@ func (m *Manager) Remove(ctx context.Context, id string, purgeData bool) error {
 	}
 	delete(m.state.Plugins, id)
 	delete(m.installDirs, id)
+	if ownsActiveTheme && m.state.ActiveThemeID == activeThemeID {
+		m.state.ActiveThemeID = ""
+		m.state.ActiveThemePluginID = ""
+		m.state.ActiveSchemeID = ""
+	}
 	err := m.store.Save(m.state)
 	m.mu.Unlock()
 	if err != nil {
@@ -788,6 +899,27 @@ func (m *Manager) GetSettings(pluginID, vmName string, maskSecrets bool) map[str
 
 func (m *Manager) SetSettings(pluginID, vmName string, values map[string]any) error {
 	info, hasInfo := m.registry.Info(pluginID)
+	prepared := make(map[string]any, len(values))
+	for key, value := range values {
+		if hasInfo && info.Settings != nil {
+			if property, ok := info.Settings.Properties[key]; ok && property.Secret {
+				if value == "••••••••" {
+					continue
+				}
+				text, ok := value.(string)
+				if !ok {
+					return fmt.Errorf("secret setting %q must be a string", key)
+				}
+				protected, err := protectSettingSecret(text)
+				if err != nil {
+					return fmt.Errorf("protect secret setting %q: %w", key, err)
+				}
+				prepared[key] = protected
+				continue
+			}
+		}
+		prepared[key] = value
+	}
 	m.mu.Lock()
 	if m.state == nil {
 		m.mu.Unlock()
@@ -818,7 +950,7 @@ func (m *Manager) SetSettings(pluginID, vmName string, values map[string]any) er
 		if rec.AppSettings == nil {
 			rec.AppSettings = map[string]any{}
 		}
-		for k, v := range values {
+		for k, v := range prepared {
 			if isSecretMask(k, v) {
 				continue
 			}
@@ -831,7 +963,7 @@ func (m *Manager) SetSettings(pluginID, vmName string, values map[string]any) er
 		if rec.VMSettings[vmName] == nil {
 			rec.VMSettings[vmName] = map[string]any{}
 		}
-		for k, v := range values {
+		for k, v := range prepared {
 			if isSecretMask(k, v) {
 				continue
 			}
@@ -846,6 +978,46 @@ func (m *Manager) SetSettings(pluginID, vmName string, values map[string]any) er
 		cb(pluginID, vmName)
 	}
 	return err
+}
+
+// SecretSetting decrypts a DPAPI-protected setting only for host-owned use.
+// The caller must never return the plaintext to an untrusted plugin or frontend.
+func (m *Manager) SecretSetting(pluginID, vmName, key string) (string, error) {
+	info, ok := m.registry.Info(pluginID)
+	if !ok || info.Settings == nil {
+		return "", fmt.Errorf("plugin %q has no settings schema", pluginID)
+	}
+	property, ok := info.Settings.Properties[key]
+	if !ok || !property.Secret {
+		return "", fmt.Errorf("setting %q is not a secret", key)
+	}
+	m.mu.RLock()
+	if m.state == nil {
+		m.mu.RUnlock()
+		return "", m.stateNotLoadedErr()
+	}
+	values := map[string]any(nil)
+	if record := m.state.Plugins[pluginID]; record != nil {
+		if vmName == "" {
+			values = record.AppSettings
+		} else {
+			values = record.VMSettings[vmName]
+		}
+	}
+	text, _ := values[key].(string)
+	m.mu.RUnlock()
+	if text == "" {
+		return "", errors.New("secret setting is empty")
+	}
+	if strings.HasPrefix(text, protectedSecretPrefix) {
+		return unprotectSettingSecret(text)
+	}
+	// Versions before DPAPI protection stored secret settings as plain text.
+	// Re-save the legacy value through SetSettings so the next read is protected.
+	if err := m.SetSettings(pluginID, vmName, map[string]any{key: text}); err != nil {
+		return "", fmt.Errorf("migrate legacy secret setting %q: %w", key, err)
+	}
+	return text, nil
 }
 
 // SavedVMSettingsForPlugin returns a copy of all saved per-VM setting maps for pluginID.
@@ -905,12 +1077,17 @@ func (m *Manager) SetActiveTheme(themeID, schemeID string) error {
 	if err := m.registry.SetActiveTheme(themeID); err != nil {
 		return err
 	}
+	activePluginID := ""
+	if th := m.registry.ActiveTheme(); th != nil && th.ID == themeID {
+		activePluginID = th.PluginID
+	}
 	m.mu.Lock()
 	if m.state == nil {
 		m.mu.Unlock()
 		return m.stateNotLoadedErr()
 	}
 	m.state.ActiveThemeID = themeID
+	m.state.ActiveThemePluginID = activePluginID
 	m.state.ActiveSchemeID = schemeID
 	err := m.store.Save(m.state)
 	m.mu.Unlock()
@@ -1031,7 +1208,22 @@ func (m *Manager) ActiveThemePayload() ActiveThemePayload {
 			}
 			// Enforce §5.1 trust boundary: ui:script requires declared and approved permission.
 			if hasPerm && approved {
-				payload.UIScriptURL = m.assets.AssetURL(th.PluginID, th.UIScript)
+				scriptURL := m.assets.AssetURL(th.PluginID, th.UIScript)
+				q := url.Values{}
+				if info.Version != "" {
+					q.Set("v", info.Version)
+				}
+				if info.EntryHash != "" {
+					h := info.EntryHash
+					if len(h) > 12 {
+						h = h[:12]
+					}
+					q.Set("h", h)
+				}
+				if enc := q.Encode(); enc != "" {
+					scriptURL += "?" + enc
+				}
+				payload.UIScriptURL = scriptURL
 				payload.UIScriptTrust = info.Trust
 			}
 		}
@@ -1877,20 +2069,9 @@ func LoadStaticLocalePacks(dataRoot string) map[i18n.Locale]i18n.PluginCatalog {
 		if c.rec.Source == SourceDevLink {
 			trust = TrustDev
 		}
-		entryRel := man.Entry.Sidecar
-		if entryRel == "" {
-			entryRel = man.Entry.UIScript
-		}
-		if entryRel == "" {
-			entryRel = man.Entry.Script
-		}
-		entryHash := ""
-		if entryRel != "" {
-			full, err := safeJoin(c.dir, entryRel)
-			if err != nil {
-				continue
-			}
-			entryHash, _ = fileSHA256Hex(full)
+		_, _, entryHash, err := resolveManifestEntry(man, c.dir, false)
+		if err != nil {
+			continue
 		}
 		if computeNeedsApproval(man, trust, c.rec.ApprovedPermissions, c.rec.ApprovedEntryHash, entryHash) {
 			continue
