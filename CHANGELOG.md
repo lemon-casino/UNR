@@ -2,6 +2,18 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/lemon-casino/UNR/releases)。
 
+## v0.2.14 — 2026-12-02
+
+### 新功能
+
+- 新增内置 Lemon-UNR MCP 服务（`builtin.mcp`）与 Computer Use 桥接（`builtin.computer-use`）：基于 pluginApi 1.1.0，提供 40 个虚拟机/图形界面/Guest Tools/SSH/测试工具与 4 个虚拟机资源模板，支持 DPAPI 加密的配置项和可选的 127.0.0.1 Streamable HTTP 传输。
+- 原生兼容 LCode MCP：支持 MCP 2026-07-28 协议（server/discover、SEP-2549 的 ttlMs/cacheScope、serverInfo `_meta`）与 2025-11-25 至 2024-11-05 旧版协商；工具注解适配写入模式自动批准与只读并发，指令不超过 512 字符、内联 JPEG 视觉预算不超过 200 KiB，并可一键安装 GUI/CLI 配置到 `~/.lcode/cli/config.json`。
+
+### 优化与修复
+
+- 同步上游改进：SetupAPI 按活动 GPU 过滤、无边框/窗口化原生显示预设、HFS+ 8 KiB 目录节点、filelock 与运行时回滚及 CoW 派生盘保护、可续传下载与插件市场/主题安全生命周期、区域占位符警告降级。
+- 从插件市场目录移除 es-ES、ar-SA、wallpaper-studio 及上游 reims.agent 条目。
+
 ## v0.2.13 — 2026-12-02
 
 ### 新功能
