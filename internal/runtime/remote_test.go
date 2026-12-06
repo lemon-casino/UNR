@@ -50,7 +50,6 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 ]`, len(g.archive), base, base, base, base, base, base, base, base)
 	}
 	mux.HandleFunc("/repos/o/r/releases", listReleases)
-	mux.HandleFunc("/repos/Nwflower/Reims-Go/releases", listReleases)
 	mux.HandleFunc("/a/archive", func(w http.ResponseWriter, r *http.Request) {
 		g.hits["archive"]++
 		if r.Header.Get("Range") != "" {
@@ -70,11 +69,11 @@ func (g *fakeGitHub) source() Source {
 
 func TestDefaultSourceUsesRuntimeFork(t *testing.T) {
 	t.Setenv("LEMON_UNR_RELEASES_REPO", "")
-	if got := DefaultSource().Repo; got != "reims-go/reims-vgpu" {
+	if got := DefaultSource().Repo; got != "lemon-casino/reims-vgpu" {
 		t.Fatalf("default runtime repository = %q", got)
 	}
 	sources := DefaultSources()
-	if len(sources) != 2 || sources[0].Repo != LemonReleasesRepo || sources[1].Repo != DefaultReleasesRepo {
+	if len(sources) != 1 || sources[0].Repo != DefaultReleasesRepo {
 		t.Fatalf("DefaultSources() = %+v", sources)
 	}
 	t.Setenv("LEMON_UNR_RELEASES_REPO", "example/runtime")
@@ -84,25 +83,6 @@ func TestDefaultSourceUsesRuntimeFork(t *testing.T) {
 	sources = DefaultSources()
 	if len(sources) != 1 || sources[0].Repo != "example/runtime" {
 		t.Fatalf("overridden DefaultSources() = %+v", sources)
-	}
-}
-
-func TestListRemoteFallsBackFromUnavailableDefaultRepository(t *testing.T) {
-	g := newFakeGitHub(t)
-	src := g.source()
-	src.Repo = DefaultReleasesRepo // This repository returns 404 in the fixture.
-	stable, err := src.ListRemote(context.Background(), false)
-	if err != nil || len(stable) != 1 || stable[0].Commit != "0000old" {
-		t.Fatalf("fallback stable releases = %+v, err = %v", stable, err)
-	}
-	all, err := src.ListRemote(context.Background(), true)
-	if err != nil || len(all) != 2 || all[0].Commit != "abc1234" {
-		t.Fatalf("fallback alpha and stable releases = %+v, err = %v", all, err)
-	}
-
-	src.Repo = "example/runtime"
-	if list, err := src.ListRemote(context.Background(), true); err == nil {
-		t.Fatalf("custom repository attempted fallback, releases = %+v", list)
 	}
 }
 

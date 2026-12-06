@@ -35,13 +35,11 @@ import (
 )
 
 const (
-	DefaultReleasesRepo  = "reims-go/reims-vgpu"
-	fallbackReleasesRepo = "Nwflower/Reims-Go"
-	LemonReleasesRepo    = "lemon-casino/reims-vgpu"
-	DefaultAPIBase       = "https://api.github.com"
-	DefaultWebBase       = "https://github.com"
-	runtimeTagPrefix     = "runtime-"
-	sumsAsset            = fetch.SumsAsset
+	DefaultReleasesRepo = "lemon-casino/reims-vgpu"
+	DefaultAPIBase      = "https://api.github.com"
+	DefaultWebBase      = "https://github.com"
+	runtimeTagPrefix    = "runtime-"
+	sumsAsset           = fetch.SumsAsset
 )
 
 var errRateLimited = errors.New("GitHub API rate limit reached")
@@ -79,9 +77,9 @@ type Source struct {
 	Client  *http.Client
 }
 
-// DefaultSource returns the default GitHub runtime source.
+// DefaultSource returns the default GitHub runtime source (lemon-casino/reims-vgpu).
 func DefaultSource() Source {
-	repo := os.Getenv("LEMON_UNR_RELEASES_REPO")
+	repo := strings.TrimSpace(os.Getenv("LEMON_UNR_RELEASES_REPO"))
 	if repo == "" {
 		repo = DefaultReleasesRepo
 	}
@@ -93,33 +91,10 @@ func DefaultSource() Source {
 	}
 }
 
-// DefaultSources returns all GitHub runtime sources checked automatically
-// (newest release across sources wins). When LEMON_UNR_RELEASES_REPO is set,
-// only that repository is queried.
+// DefaultSources returns the GitHub runtime source list queried by default
+// (exclusively lemon-casino/reims-vgpu, or LEMON_UNR_RELEASES_REPO if set).
 func DefaultSources() []Source {
-	client := netproxy.NewClient()
-	if repo := strings.TrimSpace(os.Getenv("LEMON_UNR_RELEASES_REPO")); repo != "" {
-		return []Source{{
-			APIBase: DefaultAPIBase,
-			WebBase: DefaultWebBase,
-			Repo:    repo,
-			Client:  client,
-		}}
-	}
-	return []Source{
-		{
-			APIBase: DefaultAPIBase,
-			WebBase: DefaultWebBase,
-			Repo:    LemonReleasesRepo,
-			Client:  client,
-		},
-		{
-			APIBase: DefaultAPIBase,
-			WebBase: DefaultWebBase,
-			Repo:    DefaultReleasesRepo,
-			Client:  client,
-		},
-	}
+	return []Source{DefaultSource()}
 }
 
 // ListDefaultRemote queries all DefaultSources concurrently and returns their
@@ -254,21 +229,9 @@ func (s Source) webBase() string {
 }
 
 // ListRemote lists published runtime packages, newest first. Alpha runtimes
-// are included only when includeAlpha is set. If the default repository cannot
-// be listed, it tries the original Reims-Go releases repository.
+// are included only when includeAlpha is set.
 func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
-	list, err := s.listRemote(ctx, includeAlpha)
-	if err == nil || s.Repo != DefaultReleasesRepo || ctx.Err() != nil {
-		return list, err
-	}
-
-	fallback := s
-	fallback.Repo = fallbackReleasesRepo
-	list, fallbackErr := fallback.listRemote(ctx, includeAlpha)
-	if fallbackErr != nil {
-		return nil, fmt.Errorf("%s: %w; %s: %w", s.Repo, err, fallback.Repo, fallbackErr)
-	}
-	return list, nil
+	return s.listRemote(ctx, includeAlpha)
 }
 
 func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {

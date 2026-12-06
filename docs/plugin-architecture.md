@@ -276,7 +276,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 | 类别 | 归属 | 原则 |
 | :--- | :--- | :--- |
-| 引擎内部崩溃与 Hypervisor 层修复（WHPX 兼容、协程、构建锁文件等） | [运行时源码与补丁](https://github.com/yxc0915/reims-vgpu/blob/master/packaging/windows-runtime/patches/README.md)（编译期） | 外部插件无法等价替代，修复交由运行时仓库维护 |
+| 引擎内部崩溃与 Hypervisor 层修复（WHPX 兼容、协程、构建锁文件等） | [运行时源码与补丁](https://github.com/lemon-casino/reims-vgpu/blob/master/packaging/windows-runtime/patches/README.md)（编译期） | 外部插件无法等价替代，修复交由运行时仓库维护 |
 | 窗口内部消息循环拦截（如 SDL 窗口内字符消息） | `patches/`，宿主侧做部分补偿 | 跨进程拦截需 DLL 注入，杀软误报风险高，不做成插件 |
 | 宿主侧绕过、兜底补偿与宿客桥接 | 内置扩展（§5.4） | 运行时缺少对应补丁时平滑降级；依据运行时 `capabilities` 判断 |
 
