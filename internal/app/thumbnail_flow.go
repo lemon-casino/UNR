@@ -87,17 +87,50 @@ func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {
 }
 
 // FocusVMWindow brings a running VM's QEMU display window to the foreground,
-// restoring it first if minimized.
+// restoring it first if minimized and falling back to a live PID lookup when
+// the polled cache is stale.
 func (a *App) FocusVMWindow(name string) error {
-	vm, ok := a.polledVM(name)
-	if !ok || vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
-		return fmt.Errorf("VM %s is not running", name)
+	polledPID := 0
+	if vm, ok := a.polledVM(name); ok && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+		polledPID = *vm.PID
 	}
-	if !host.FocusProcessWindow(uint32(*vm.PID)) {
-		return fmt.Errorf("could not locate display window for %s", name)
+	pid, err := focusVMWindow(
+		a.baseCtx(),
+		name,
+		polledPID,
+		a.liveDisplayVMPID,
+		host.FocusProcessWindow,
+	)
+	if err != nil {
+		return err
 	}
-	a.unfoldInstallGuide(name, *vm.PID)
+	a.unfoldInstallGuide(name, pid)
 	return nil
+}
+
+func focusVMWindow(
+	ctx context.Context,
+	name string,
+	polledPID int,
+	livePID func(context.Context, string) (int, error),
+	focus func(uint32) bool,
+) (int, error) {
+	pid := polledPID
+	if pid > 0 && focus(uint32(pid)) {
+		return pid, nil
+	}
+	if livePID != nil {
+		if freshPID, err := livePID(ctx, name); err == nil && freshPID > 0 && freshPID != pid {
+			if focus(uint32(freshPID)) {
+				return freshPID, nil
+			}
+			pid = freshPID
+		}
+	}
+	if pid <= 0 {
+		return 0, fmt.Errorf("VM %s is not running", name)
+	}
+	return 0, fmt.Errorf("could not locate display window for %s", name)
 }
 
 // ToggleVMFullscreen switches the running VM's display between full screen and windowed mode.

@@ -148,3 +148,65 @@ func TestToggleVMFullscreenLocalizesErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestFocusVMWindowFallsBackToLivePID(t *testing.T) {
+	t.Run("cold poll cache falls back to live PID", func(t *testing.T) {
+		var focused []uint32
+		pid, err := focusVMWindow(
+			context.Background(),
+			"Tahoe",
+			0,
+			func(context.Context, string) (int, error) { return 777, nil },
+			func(p uint32) bool {
+				focused = append(focused, p)
+				return p == 777
+			},
+		)
+		if err != nil || pid != 777 || !slices.Equal(focused, []uint32{777}) {
+			t.Fatalf("focusVMWindow = (%d, %v), focused=%v", pid, err, focused)
+		}
+	})
+
+	t.Run("stale polled PID retries live PID", func(t *testing.T) {
+		var focused []uint32
+		pid, err := focusVMWindow(
+			context.Background(),
+			"Tahoe",
+			301,
+			func(context.Context, string) (int, error) { return 542, nil },
+			func(p uint32) bool {
+				focused = append(focused, p)
+				return p == 542
+			},
+		)
+		if err != nil || pid != 542 || !slices.Equal(focused, []uint32{301, 542}) {
+			t.Fatalf("focusVMWindow = (%d, %v), focused=%v", pid, err, focused)
+		}
+	})
+
+	t.Run("not running when both polled and live PIDs are zero", func(t *testing.T) {
+		_, err := focusVMWindow(
+			context.Background(),
+			"Tahoe",
+			0,
+			func(context.Context, string) (int, error) { return 0, nil },
+			func(uint32) bool { return true },
+		)
+		if err == nil || err.Error() != "VM Tahoe is not running" {
+			t.Fatalf("err = %v, want not-running error", err)
+		}
+	})
+
+	t.Run("missing display window reports window error", func(t *testing.T) {
+		_, err := focusVMWindow(
+			context.Background(),
+			"Tahoe",
+			542,
+			func(context.Context, string) (int, error) { return 542, nil },
+			func(uint32) bool { return false },
+		)
+		if err == nil || err.Error() != "could not locate display window for Tahoe" {
+			t.Fatalf("err = %v, want display-window error", err)
+		}
+	})
+}
