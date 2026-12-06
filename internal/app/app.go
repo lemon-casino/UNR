@@ -123,6 +123,7 @@ type App struct {
 	controlServer         *control.Server
 	computerUseCloneMu    sync.Mutex
 	computerUseOwnedVMs   map[string]map[string]bool
+	appWindowGate         sync.Mutex
 	mcpHTTPMu             sync.Mutex
 	mcpHTTP               *mcp.HTTPServer
 	mcpHTTPPort           int

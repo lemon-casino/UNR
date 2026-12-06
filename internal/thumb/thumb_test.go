@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -144,6 +145,50 @@ func TestPreviewMatchesFullFrame(t *testing.T) {
 				if got.Bounds() != want.Bounds() || !bytes.Equal(got.(*image.RGBA).Pix, want.Pix) {
 					t.Fatalf("preview pixels differ for %v", tc)
 				}
+			}
+		}
+	}
+}
+
+func TestLoadPreviewFrameKeepsBlankFrames(t *testing.T) {
+	dir := t.TempDir()
+	flat := ppm(40, 20, func(x, y int) [3]byte { return [3]byte{} })
+	busy := ppm(40, 20, func(x, y int) [3]byte { return [3]byte{byte(x * 6), byte(y * 12), 7} })
+	for _, tc := range []struct {
+		name  string
+		data  []byte
+		blank bool
+	}{{"flat", flat, true}, {"busy", busy, false}} {
+		for _, format := range []string{"ppm", "png"} {
+			path := filepath.Join(dir, tc.name+"."+format)
+			data := tc.data
+			if format == "png" {
+				img, err := decodePPM(bufio.NewReader(bytes.NewReader(tc.data)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var buf bytes.Buffer
+				if err := png.Encode(&buf, img); err != nil {
+					t.Fatal(err)
+				}
+				data = buf.Bytes()
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			img, blank, err := LoadPreviewFrame(path, format, 20)
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.name, format, err)
+			}
+			if blank != tc.blank {
+				t.Fatalf("%s %s: blank = %v, want %v", tc.name, format, blank, tc.blank)
+			}
+			if img == nil || img.Bounds().Dx() != 20 || img.Bounds().Dy() != 10 {
+				t.Fatalf("%s %s: frame %v, want a 20x10 frame", tc.name, format, img)
+			}
+			preview, err := LoadPreview(path, format, 20)
+			if err != nil || (preview == nil) != tc.blank {
+				t.Fatalf("%s %s: LoadPreview = %v, %v", tc.name, format, preview, err)
 			}
 		}
 	}

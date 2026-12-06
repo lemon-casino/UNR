@@ -17,6 +17,7 @@ const (
 // features and permission-checked MCP / Sidecar Host API handlers.
 type ComputerUseService interface {
 	Screendump(ctx context.Context, vmDir, path string) (string, error)
+	ScreendumpDisplay(ctx context.Context, vmDir, path, device string, head int) (string, error)
 	TypeText(ctx context.Context, vmDir, text string, progress func(done, total int)) (int, error)
 	Forget(ctx context.Context, vmDir string) error
 	Close()
@@ -24,9 +25,12 @@ type ComputerUseService interface {
 	PointerAvailable(ctx context.Context, vmDir string) (bool, error)
 	MouseMove(ctx context.Context, vmDir string, x, y, width, height int) error
 	MouseButton(ctx context.Context, vmDir, button string, down bool) error
+	MouseButtonAt(ctx context.Context, vmDir string, x, y, width, height int, button string, down bool) error
 	MouseClick(ctx context.Context, vmDir, button string) error
 	MouseScroll(ctx context.Context, vmDir string, delta int, horizontal bool) error
 	PressKey(ctx context.Context, vmDir, key string, modifiers ...string) error
+	SendKey(ctx context.Context, vmDir, key string, down bool) error
+	ReleaseInputs(ctx context.Context, vmDir string, keys, buttons []string) error
 }
 
 func defComputerUse(ver string, desiredFn func(string, bool) bool) plugin.PluginDef {

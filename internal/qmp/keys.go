@@ -2,6 +2,7 @@ package qmp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -108,6 +109,59 @@ func sendKeys(q Executor, down bool, keys ...string) error {
 		events = append(events, keyEvent(k, down))
 	}
 	return q.Execute("input-send-event", map[string]any{"events": events})
+}
+
+// SendKey sends one QKeyCode transition. Callers pair a press with a release.
+func SendKey(q Executor, key string, down bool) error {
+	if q == nil {
+		return errors.New("QMP session is unavailable")
+	}
+	return sendKeys(q, down, key)
+}
+
+// ReleaseInputs clears held keys and pointer buttons in one QMP input report.
+func ReleaseInputs(q Executor, keys, buttons []string) error {
+	if q == nil {
+		return errors.New("QMP session is unavailable")
+	}
+	if len(keys)+len(buttons) == 0 {
+		return nil
+	}
+	events := make([]map[string]any, 0, len(keys)+len(buttons))
+	for _, key := range keys {
+		events = append(events, keyEvent(key, false))
+	}
+	for _, button := range buttons {
+		events = append(events, mouseButtonEvent(button, false))
+	}
+	return q.Execute("input-send-event", map[string]any{"events": events})
+}
+
+// ParseKeyCombo splits a "+"-separated key combination into the final key
+// and the modifiers held down for it, all as QKeyCode names. An empty combo or
+// an empty part is an error.
+func ParseKeyCombo(combo string) (key string, modifiers []string, err error) {
+	combo = strings.ToLower(strings.TrimSpace(combo))
+	if combo == "" {
+		return "", nil, fmt.Errorf("empty key combination")
+	}
+	parts := strings.Split(combo, "+")
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return "", nil, fmt.Errorf("key combination %q has an empty key", combo)
+		}
+		for _, r := range p {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+				return "", nil, fmt.Errorf("key combination %q has an invalid key name %q", combo, p)
+			}
+		}
+	}
+	key = strings.TrimSpace(parts[len(parts)-1])
+	for _, p := range parts[:len(parts)-1] {
+		modifiers = append(modifiers, strings.TrimSpace(p))
+	}
+	return key, modifiers, nil
 }
 
 // TypeStrokes presses and releases each key in turn, holding it for hold and

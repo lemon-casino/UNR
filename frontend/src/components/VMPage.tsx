@@ -731,7 +731,16 @@ export const VMPage: React.FC<Props> = ({
             <Archive size={14} /> {tr('exportDiagnostics')}
           </Menu.Item>
           {(pluginUI?.menus ?? [])
-            .filter((m) => m.slot === 'vm.toolbar' && (!m.when || (m.when === 'vm.running' ? running : m.when === 'vm.stopped' ? state === 'stopped' : false)))
+            .filter((m) => m.slot === 'vm.toolbar' && (
+              !m.when ||
+              (m.when === 'vm.running'
+                ? running
+                : m.when === 'vm.stopped'
+                  ? state === 'stopped'
+                  : m.when === 'vm.macos.running'
+                    ? running && detail?.name === name && !installing && !guideActive
+                    : false)
+            ))
             .map((m) => (
             <Menu.Item
               key={`${m.pluginId}:${m.id}`}

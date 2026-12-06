@@ -45,6 +45,10 @@ func dial(ctx context.Context, network, addr string, deadline time.Time) (*Conn,
 		nc.Close()
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		nc.Close()
+		return nil, err
+	}
 	return c, nil
 }
 

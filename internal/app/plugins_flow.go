@@ -200,6 +200,7 @@ func (a *App) initPlugins() {
 		OnMCPChanged: func() {
 			go a.syncMCPHTTPServer()
 		},
+		OpenAppWindow: a.openAppWindow,
 	}
 
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {

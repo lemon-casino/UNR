@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lemon-casino/UNR/internal/appwindow"
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
@@ -56,9 +57,10 @@ type HostCallbacks struct {
 	// GetSetting returns a saved plugin setting value (empty vmName = app scope).
 	GetSetting func(pluginID, vmName, key string) (any, bool)
 	// MCP callbacks connect builtin.mcp to host-owned RPC and HTTP lifecycle.
-	MCPDataDir   func() string
-	NewMCPHost   func() mcp.Host
-	OnMCPChanged func()
+	MCPDataDir    func() string
+	NewMCPHost    func() mcp.Host
+	OnMCPChanged  func()
+	OpenAppWindow func(ctx context.Context, sessions *appwindow.Sessions, tools *guesttools.Server, console ComputerUseService, vm string) error
 }
 
 func appVersion() string {
@@ -83,6 +85,7 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 		defInput(ver, cb, desiredFn),
 		defInstallGuide(ver, cb, desiredFn),
 		defComputerUse(ver, desiredFn),
+		defAppWindow(ver, cb, desiredFn),
 		defMCP(ver, cb, desiredFn),
 	}
 	for _, d := range defs {

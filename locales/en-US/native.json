@@ -1208,5 +1208,39 @@
   "err.hypervisor.busy_vms": "Stop all running or transitioning virtual machines before changing host virtualization boot settings",
   "err.hypervisor.busy_tasks": "Wait for active VM creation tasks to finish or cancel them before changing host virtualization boot settings",
   "err.hypervisor.set_failed": "Could not update Windows Hypervisor boot settings",
-  "err.hypervisor.unsupported": "Switching Windows Hypervisor boot settings is only supported on Windows"
+  "err.hypervisor.unsupported": "Switching Windows Hypervisor boot settings is only supported on Windows",
+  "err.app_window_unavailable": "Separate app windows require a macOS VM running on Windows",
+  "err.app_window_disabled": "Enable macOS App Windows under Plugins and try again",
+  "err.app_window_guest_tools": {
+    "message": "Connect Guest Tools in {name} and try again",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_guest_tools_update": {
+    "message": "Update Guest Tools in {name} and try again",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_open": "Close the current separate app window first",
+  "err.app_window_pointer": {
+    "message": "Enable the USB tablet for {name} and try again",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_no_window": {
+    "message": "Open a foreground app on the single-display desktop of {name} and try again",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_capture": {
+    "message": "Could not capture the app window in {name}",
+    "$params": [
+      "name"
+    ]
+  },
+  "tray.notify.app_window_paste_retry": "Clipboard is still syncing. Try pasting again"
 }

@@ -1208,5 +1208,39 @@
   "err.hypervisor.busy_vms": "关闭所有运行中或正在切换状态的虚拟机后再更改系统虚拟化启动设置",
   "err.hypervisor.busy_tasks": "等待虚拟机创建任务结束或取消后再更改系统虚拟化启动设置",
   "err.hypervisor.set_failed": "未能修改 Windows Hypervisor 启动设置",
-  "err.hypervisor.unsupported": "当前系统不支持切换 Windows Hypervisor 启动设置"
+  "err.hypervisor.unsupported": "当前系统不支持切换 Windows Hypervisor 启动设置",
+  "err.app_window_unavailable": "独立窗口仅支持 Windows 上运行的 macOS 虚拟机",
+  "err.app_window_disabled": "在插件页启用 macOS 应用窗口后重试",
+  "err.app_window_guest_tools": {
+    "message": "连接 {name} 的 Guest Tools 后再打开独立窗口",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_guest_tools_update": {
+    "message": "更新 {name} 的 Guest Tools 后再打开独立窗口",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_open": "先关闭已打开的独立应用窗口",
+  "err.app_window_pointer": {
+    "message": "在 {name} 中启用 USB 数位板后再打开独立窗口",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_no_window": {
+    "message": "在 {name} 的单屏桌面打开一个前台应用窗口后重试",
+    "$params": [
+      "name"
+    ]
+  },
+  "err.app_window_capture": {
+    "message": "无法获取 {name} 的应用画面",
+    "$params": [
+      "name"
+    ]
+  },
+  "tray.notify.app_window_paste_retry": "剪贴板尚未同步，再试一次"
 }
