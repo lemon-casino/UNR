@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -25,6 +26,8 @@ import (
 var (
 	reReverseDomainID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)+$`)
 )
+
+var packageInstallLocks sync.Map // plugin parent directory -> *sync.Mutex
 
 // ForbiddenMarketPatterns enforces §1.3 & §9 market redlines: reject Apple
 // proprietary payloads, closed firmware, and SMBIOS literal secrets.
@@ -522,7 +525,7 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 	cleanupStage := true
 	defer func() {
 		if cleanupStage {
-			_ = os.RemoveAll(stageDir)
+			_ = removePackageDir(stageDir)
 		}
 	}()
 
@@ -618,26 +621,44 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 	if err != nil {
 		return nil, fmt.Errorf("invalid plugin install target: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(finalDir), 0o755); err != nil {
-		return nil, err
-	}
-	// If same version already exists, replace atomically via backup swap.
+	parentDir := filepath.Clean(filepath.Dir(finalDir))
 	backupDir := ""
-	if _, err := os.Stat(finalDir); err == nil {
-		backupDir = finalDir + ".prev-" + fmt.Sprintf("%d", time.Now().UnixNano())
-		if err := os.Rename(finalDir, backupDir); err != nil {
-			return nil, fmt.Errorf("prepare upgrade swap: %w", err)
+	activationErr := func() error {
+		lock, _ := packageInstallLocks.LoadOrStore(parentDir, &sync.Mutex{})
+		installMu := lock.(*sync.Mutex)
+		installMu.Lock()
+		defer installMu.Unlock()
+
+		if err := os.MkdirAll(parentDir, 0o755); err != nil {
+			return err
 		}
-	}
-	if err := os.Rename(stageDir, finalDir); err != nil {
-		if backupDir != "" {
-			_ = os.Rename(backupDir, finalDir)
+		// If same version already exists, replace atomically via backup swap.
+		if _, err := os.Stat(finalDir); err == nil {
+			backupDir = finalDir + ".prev-" + fmt.Sprintf("%d", time.Now().UnixNano())
+			if err := renamePackageDir(finalDir, backupDir); err != nil {
+				return fmt.Errorf("prepare upgrade swap: %w", err)
+			}
 		}
-		return nil, fmt.Errorf("activate plugin package: %w", err)
+		if err := renamePackageDir(stageDir, finalDir); err != nil {
+			action := "activate plugin package"
+			if isTransientRenameLockErr(err) {
+				action += " (directory may be temporarily locked by antivirus or another process)"
+			}
+			if backupDir == "" {
+				_ = os.Remove(parentDir)
+			} else if rollbackErr := renamePackageDir(backupDir, finalDir); rollbackErr != nil {
+				return fmt.Errorf("%s: %w; restore previous version from %s also failed: %w", action, err, backupDir, rollbackErr)
+			}
+			return fmt.Errorf("%s: %w", action, err)
+		}
+		cleanupStage = false
+		return nil
+	}()
+	if activationErr != nil {
+		return nil, activationErr
 	}
-	cleanupStage = false
 	if backupDir != "" {
-		_ = os.RemoveAll(backupDir)
+		_ = removePackageDir(backupDir)
 	}
 
 	entryAbs := ""

@@ -11,7 +11,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -89,9 +91,10 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 	show := "show\t" + name
 	start := "start\t" + name
 	set := "set\t" + name + "\t--gpu\t" + newPath
+	setAuto := "set\t" + name + "\t--gpu\tauto"
 	rebound := "显卡 Vulkan ICD 路径已从 " + oldPath + " 更新为 " + newPath
-	stale := "原显卡的 Vulkan ICD 文件已不存在（" + oldPath + "）。在设置 → 图形与显示器中重新选择显卡，或选择自动"
-	staleCustom := "The selected GPU's Vulkan ICD file no longer exists (" + customPath + "). In Settings → Graphics & displays, reselect the GPU or choose Automatic"
+	autoFallback := "Vulkan 清单不可用（" + oldPath + "），已将显卡选择改为自动"
+	autoFallbackCustom := "Switched GPU selection to Automatic because the Vulkan manifest is unavailable (" + customPath + ")"
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -122,9 +125,9 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 		{name: "stat permission denied", gpu: oldPath, statErr: os.ErrPermission, wantCalls: []string{show, start}, wantStats: []string{oldPath}},
 		{name: "rebind once across two starts", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, twice: true, wantCalls: []string{show, set, start, show, start}, wantStats: []string{oldPath, newPath}, wantProbe: 1, wantNote: rebound},
 		{name: "rebind note falls back to stderr", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, useStderr: true, wantCalls: []string{show, set, start}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: rebound},
-		{name: "ambiguous", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel, intel}, wantCalls: []string{show}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: stale, wantStale: true},
-		{name: "no match", gpu: oldPath, statErr: os.ErrNotExist, wantCalls: []string{show}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: stale, wantStale: true},
-		{name: "missing custom JSON", gpu: customPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, useStderr: true, wantCalls: []string{show}, wantStats: []string{customPath}, wantProbe: 1, wantNote: staleCustom, wantStale: true},
+		{name: "ambiguous falls back to auto", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel, intel}, wantCalls: []string{show, setAuto, start}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: autoFallback},
+		{name: "no match falls back to auto", gpu: oldPath, statErr: os.ErrNotExist, wantCalls: []string{show, setAuto, start}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: autoFallback},
+		{name: "missing custom JSON falls back to auto", gpu: customPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, useStderr: true, wantCalls: []string{show, setAuto, start}, wantStats: []string{customPath}, wantProbe: 0, wantNote: autoFallbackCustom},
 		{name: "set failure", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, fail: "set", wantCalls: []string{show, set}, wantStats: []string{oldPath}, wantProbe: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -201,6 +204,8 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 			wantGPU := tc.gpu
 			if slices.Contains(tc.wantCalls, set) && tc.fail != "set" {
 				wantGPU = newPath
+			} else if slices.Contains(tc.wantCalls, setAuto) && tc.fail != "set" {
+				wantGPU = "auto"
 			}
 			gpu, err := os.ReadFile(gpuFile)
 			if err != nil || string(gpu) != wantGPU {
@@ -228,6 +233,153 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func captureTestClient(t *testing.T, helpMode string) (Client, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Subtests reuse the running executable with different help output.
+	captureProbeMu.Lock()
+	previous := captureProbeCache
+	captureProbeCache = map[captureProbeKey]bool{}
+	captureProbeMu.Unlock()
+	t.Cleanup(func() {
+		captureProbeMu.Lock()
+		captureProbeCache = previous
+		captureProbeMu.Unlock()
+	})
+	dir := t.TempDir()
+	return Client{Binary: exe, Env: append(os.Environ(),
+		"REIMS_TEST_CTL_DIR="+dir, "REIMS_TEST_CTL_CAPTURE_HELP="+helpMode)}, dir
+}
+
+func TestReimsCTLAllowsSetCapture(t *testing.T) {
+	for _, path := range []string{"", filepath.Join(t.TempDir(), "missing.exe")} {
+		if !ReimsCTLAllowsSetCapture(path, nil) {
+			t.Errorf("probe disabled capture for unreadable path %q", path)
+		}
+	}
+	for _, tc := range []struct {
+		mode string
+		want bool
+	}{
+		{mode: "stdout", want: true},
+		{mode: "stderr", want: true},
+		{mode: "absent", want: false},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			c, dir := captureTestClient(t, tc.mode)
+			if got := ReimsCTLAllowsSetCapture(c.Binary, c.Env); got != tc.want {
+				t.Fatalf("probe = %t, want %t", got, tc.want)
+			}
+			if got := c.AllowsSetCapture(); got != tc.want {
+				t.Fatalf("cached probe = %t, want %t", got, tc.want)
+			}
+			calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+			if err != nil || string(calls) != "set\t--help\n" {
+				t.Fatalf("cached probe calls = %q, err = %v", calls, err)
+			}
+		})
+	}
+	t.Run("error", func(t *testing.T) {
+		c, dir := captureTestClient(t, "error")
+		if !c.AllowsSetCapture() {
+			t.Fatal("unsuccessful probe disabled the legacy option")
+		}
+		if ReimsCTLAllowsSetCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=absent")) {
+			t.Fatal("successful retry did not detect removal")
+		}
+		if c.AllowsSetCapture() {
+			t.Fatal("successful retry was not cached")
+		}
+		calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+		if err != nil || string(calls) != "set\t--help\nset\t--help\n" {
+			t.Fatalf("probe calls = %q, err = %v, want one failed call and one successful call", calls, err)
+		}
+	})
+}
+
+func TestReimsCTLAllowsSetCaptureConcurrent(t *testing.T) {
+	c, dir := captureTestClient(t, "slow-stdout")
+	const callers = 16
+	start := make(chan struct{})
+	results := make(chan bool, callers)
+	var ready sync.WaitGroup
+	ready.Add(callers)
+	for range callers {
+		go func() {
+			ready.Done()
+			<-start
+			results <- c.AllowsSetCapture()
+		}()
+	}
+	ready.Wait()
+	close(start)
+	for range callers {
+		if !<-results {
+			t.Error("concurrent probe did not report support")
+		}
+	}
+	if !ReimsCTLAllowsSetCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=absent")) {
+		t.Error("concurrent probe result was not cached")
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+	if err != nil || string(calls) != "set\t--help\n" {
+		t.Fatalf("probe calls = %q, err = %v, want one help call", calls, err)
+	}
+}
+
+func TestSetSkipsUnsupportedCapture(t *testing.T) {
+	c, dir := captureTestClient(t, "absent")
+	off := false
+	if err := c.Set(t.Context(), SetOpts{Name: "test", Capture: &off}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set(t.Context(), SetOpts{Name: "test", Capture: &off, CPUs: 4}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+	if err != nil || string(calls) != "set\t--help\nset\ttest\t--cpus\t4\n" {
+		t.Fatalf("commands = %q, err = %v", calls, err)
+	}
+	if err := c.Set(t.Context(), SetOpts{Capture: &off}, nil, nil); err == nil {
+		t.Fatal("capture-only set with missing name accepted")
+	}
+}
+
+func TestPostCreateKeepsCaptureOffWhenHelpFails(t *testing.T) {
+	c, dir := captureTestClient(t, "error")
+	off := false
+	opts := CreateOpts{Name: "test", DiskController: "ahci", Capture: &off}
+	postSet, ok := PostCreateSetOptsWithCapture(opts, c.AllowsSetCapture())
+	if !ok || postSet.Capture == nil || *postSet.Capture {
+		t.Fatalf("post-create options = %+v, ok = %t, want capture disabled", postSet, ok)
+	}
+	if err := c.Set(t.Context(), postSet, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+	if err != nil || string(calls) != "set\t--help\nset\t--help\nset\ttest\t--capture\tfalse\n" {
+		t.Fatalf("commands = %q, err = %v, want the legacy set after failed probes", calls, err)
+	}
+}
+
+func TestShowCaptureSupported(t *testing.T) {
+	for _, mode := range []string{"stdout", "absent", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _ := captureTestClient(t, mode)
+			detail, err := c.Show(t.Context(), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := mode != "absent"; detail.CaptureSupported != want {
+				t.Fatalf("capture_supported = %t, want %t", detail.CaptureSupported, want)
+			}
+		})
+	}
+}
+
 func TestHelperProcess(t *testing.T) {
 	dir := os.Getenv("REIMS_TEST_CTL_DIR")
 	if dir == "" {
@@ -236,6 +388,11 @@ func TestHelperProcess(t *testing.T) {
 	args := os.Args[3:]
 	if len(args) < 2 {
 		t.Fatalf("expected ctl command and VM name, got %q", args)
+	}
+	helpMode := os.Getenv("REIMS_TEST_CTL_CAPTURE_HELP")
+	isSetHelp := slices.Equal(args, []string{"set", "--help"})
+	if isSetHelp && helpMode == "" {
+		return
 	}
 	log, err := os.OpenFile(filepath.Join(dir, "commands"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -247,6 +404,34 @@ func TestHelperProcess(t *testing.T) {
 	}
 	if args[0] == os.Getenv("REIMS_TEST_CTL_FAIL") {
 		os.Exit(7)
+	}
+	if helpMode != "" {
+		switch {
+		case isSetHelp:
+			switch helpMode {
+			case "slow-stdout":
+				time.Sleep(200 * time.Millisecond)
+				fallthrough
+			case "stdout":
+				fmt.Println("  --capture <BOOL>")
+			case "stderr":
+				fmt.Fprintln(os.Stderr, "  --capture=<BOOL>")
+			case "absent":
+				fmt.Println("  --capture-mode <MODE>\n  --other--capture <BOOL>")
+			case "error":
+				fmt.Println("  --capture <BOOL>")
+				os.Exit(2)
+			default:
+				t.Fatalf("unexpected capture help mode %q", helpMode)
+			}
+		case slices.Equal(args, []string{"show", "test"}):
+			fmt.Println("test\n  state  stopped")
+		case slices.Equal(args, []string{"set", "test", "--cpus", "4"}):
+		case helpMode == "error" && slices.Equal(args, []string{"set", "test", "--capture", "false"}):
+		default:
+			t.Fatalf("unexpected capture test command %q", args)
+		}
+		return
 	}
 	gpuFile := filepath.Join(dir, "gpu")
 	switch args[0] {

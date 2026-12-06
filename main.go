@@ -9,6 +9,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/app"
 	"github.com/lemon-casino/UNR/internal/cli"
 	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/selfupdate"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -49,8 +50,33 @@ func main() {
 		cancel()
 	}
 
+	releaseStartup := func() {}
+	if !launch.TakeoverRelaunch {
+		if release, err := selfupdate.LockDesktopStartup(cli.InstanceID); err == nil {
+			releaseStartup = release
+			defer release()
+			if !launch.Background && launch.WaitPID == 0 && launch.StartVM == "" {
+				pid := cli.WindowForUpdate()
+				relaunch := launch
+				relaunch.TakeoverRelaunch = true
+				restarted, err := selfupdate.Takeover(pid, relaunch.Args(), cli.DesktopWindowPID)
+				if restarted {
+					return
+				}
+				if err != nil {
+					selfupdate.ReportTakeoverError(err)
+					return
+				}
+			}
+		}
+	}
+
 	app.RegisterLicenseTexts(licenseText, noticeText)
 	desktopApp, hooks := app.New(trayIconPNG, launch)
+	onStartup := func(ctx context.Context) {
+		releaseStartup()
+		hooks.OnStartup(ctx)
+	}
 	err := wails.Run(&options.App{
 		Title:       "Lemon-UNR",
 		StartHidden: launch.Background,
@@ -92,7 +118,7 @@ func main() {
 				DarkModeBorder:    windows.RGB(58, 58, 62),
 			},
 		},
-		OnStartup:     hooks.OnStartup,
+		OnStartup:     onStartup,
 		OnBeforeClose: hooks.OnBeforeClose,
 		OnShutdown:    hooks.OnShutdown,
 		Bind: []any{

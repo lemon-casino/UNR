@@ -313,5 +313,7 @@
   "specLangTip": "macOS system language: {label}",
   "specLangTipDetail": "macOS system language: {label} ({detail})",
   "state_creating": "Creating",
+  "creatingProgressTitle": "Creation progress",
+  "creatingPreparing": "Preparing the virtual machine and disk…",
   "state_driver_unavailable": "Driver unavailable"
 }

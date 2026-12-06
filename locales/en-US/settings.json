@@ -264,7 +264,7 @@
   "diskController": "Disk interface",
   "diskControllerWarn": "Eject the installer before switching",
   "captureInput": "Capture keyboard and mouse on click",
-  "captureInputHint": "When on, shortcuts like ⌘Tab go to macOS; when off, Win and Alt+Tab stay with Windows",
+  "captureInputHint": "When on, locks the pointer inside the window and sends shortcuts like ⌘Tab to macOS; when off, the mouse moves freely outside the window and Win and Alt+Tab stay with Windows",
   "stopTimeout": "Shutdown timeout",
   "stopTimeoutHint": "0 waits indefinitely",
   "extraArgs": "Extra QEMU arguments",
@@ -569,5 +569,16 @@
   "guestTimezoneLosAngeles": "Los Angeles",
   "guestTimezoneNewYork": "New York",
   "guestTimezoneSydney": "Sydney",
-  "guestTimezoneUTC": "UTC"
+  "guestTimezoneUTC": "UTC",
+  "fullscreenHotkeyTitle": "Fullscreen toggle shortcut",
+  "fullscreenHotkeySub": "Active only while a running VM window is focused; custom shortcuts are kept when turned off",
+  "fullscreenHotkeyRecord": "Record shortcut",
+  "fullscreenHotkeyListening": "Press keys…",
+  "fullscreenHotkeyRecordHint": "Press a key combination to set, or Esc to cancel",
+  "fullscreenHotkeyReset": "Reset to default",
+  "fullscreenHotkeyErrNeedsModifier": "Keys other than F1–F12 require a modifier (Ctrl, Shift, Alt, or Win)",
+  "fullscreenHotkeyErrReserved": "{hotkey} is reserved by Windows and cannot be used",
+  "fullscreenHotkeyErrUnsupported": "Key not supported; use letters, numbers, F1–F12, or navigation keys",
+  "fullscreenHotkeySaveFailed": "Could not save fullscreen shortcut",
+  "fullscreenHotkeyCurrentAria": "Current fullscreen shortcut: {hotkey}"
 }

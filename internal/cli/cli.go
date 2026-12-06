@@ -493,8 +493,16 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if issues := reims.ValidateCreateLocalized(opts, host.Inspect(cfg.DataRoot), loc); len(issues) > 0 {
 			return fmt.Errorf("%s", issues[0].Message)
 		}
-		existingVMs, _ := client.List(ctx)
-		if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr == nil && removed != "" {
+		existingVMs, lerr := client.List(ctx)
+		if lerr != nil {
+			return fmt.Errorf("check existing VMs before create: %w", lerr)
+		}
+		if issue := reims.ValidateCreateTargetDir(cfg.XDGDataDir(), opts, existingVMs, cfg.Locale); issue != nil {
+			return errors.New(issue.Message)
+		}
+		if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr != nil {
+			return fmt.Errorf("clean unfinished VM directory: %w", rerr)
+		} else if removed != "" {
 			fmt.Fprintf(os.Stderr, "Removed unfinished directory from earlier interrupted create: %s\n", removed)
 		}
 		if installer.ShouldPrefetchOcBinaryData(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
@@ -505,7 +513,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if err := client.Create(ctx, opts, os.Stdout, os.Stderr); err != nil {
 			return err
 		}
-		if postSet, ok := reims.PostCreateSetOpts(opts); ok {
+		if postSet, ok := reims.PostCreateSetOptsWithCapture(opts, client.AllowsSetCapture()); ok {
 			if serr := client.Set(ctx, postSet, os.Stdout, os.Stderr); serr != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not apply post-create defaults: %v\n", serr)
 			}

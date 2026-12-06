@@ -125,6 +125,8 @@ interface Props {
   onDeliverFile: () => void
   onToast: (title: string) => void
   onError: (title: string, e: unknown) => void
+  /** Active global fullscreen toggle shortcut when enabled, else undefined. */
+  fullscreenHotkey?: string
   dropping?: boolean
   pluginUI?: PluginUIContributions | null
 }
@@ -179,7 +181,7 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
+  locale, name, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, fullscreenHotkey, dropping, pluginUI,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -674,9 +676,9 @@ export const VMPage: React.FC<Props> = ({
             <>
               {detail?.graphics !== 'vmware-svga' && (
                 <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('fullscreen')}>
-                  {stats?.window_fullscreen
-                    ? <><Minimize2 size={14} /> {tr('exitFullscreen')}</>
-                    : <><Maximize2 size={14} /> {tr('enterFullscreen')}</>}
+                  {stats?.window_fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  <span className="menu-label">{tr(stats?.window_fullscreen ? 'exitFullscreen' : 'enterFullscreen')}</span>
+                  {fullscreenHotkey && <kbd className="menu-shortcut">{fullscreenHotkey}</kbd>}
                 </Menu.Item>
               )}
               <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('restart')}>
@@ -1691,7 +1693,7 @@ export const VMPage: React.FC<Props> = ({
           <span className="sep">·</span>
           <kbd>Ctrl+Alt+G</kbd> {tr('shortcutBarRelease')}
         </p>
-      ) : detail.capture ? (
+      ) : (!detail.capture_supported || detail.capture) ? (
         <p className="vm-footnote">
           <kbd>Ctrl+Alt+Win</kbd> {tr('shortcutBarRelease')}
         </p>

@@ -60,8 +60,9 @@ type AppState struct {
 	Host           host.Report                `json:"host"`
 	Optimizations  []host.Optimization        `json:"optimizations"`
 	Runtimes       []rt.Installed             `json:"runtimes"`
-	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
-	CanSuspend     bool                       `json:"can_suspend"`
+	ActiveRuntime           *rt.Installed              `json:"active_runtime,omitempty"`
+	RuntimeCaptureSupported bool                       `json:"runtime_capture_supported"`
+	CanSuspend              bool                       `json:"can_suspend"`
 	VMs            []reims.VMListItem         `json:"vms"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
@@ -130,8 +131,12 @@ type App struct {
 	uiHealth              uiHealthState
 	themeMode             installguide.Theme
 	vmClosePrompts        sync.Map
-	displayHost           vmDisplayHost
-	displayPlacements     sync.Map
+	displayHost            vmDisplayHost
+	displayPlacements      sync.Map
+	fullscreenHotkey       host.FullscreenHotkeyService
+	fullscreenSyncMu       sync.Mutex
+	fullscreenTargets      fullscreenHotkeyTargetCache
+	fullscreenShuttingDown bool
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -176,15 +181,36 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 	}
 }
 
+func (a *App) relocateRegisteredVMs(dataRoot, previousDataRoot string) {
+	if strings.TrimSpace(dataRoot) == "" {
+		return
+	}
+	updated, err := reims.RelocateRegisteredVMs(dataRoot, previousDataRoot)
+	if err != nil {
+		a.emitLog("app", "Relocate VM registry: "+err.Error())
+		return
+	}
+	if updated > 0 {
+		a.emitLog("app", fmt.Sprintf("Relocated %d VM registration path(s) to %s", updated, dataRoot))
+	}
+}
+
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	pollCtx, cancel := context.WithCancel(ctx)
 	a.stopPoll = cancel
+	a.mu.Lock()
+	startupRoot := a.cfg.DataRoot
+	a.mu.Unlock()
+	if strings.TrimSpace(os.Getenv("REIMS_CTL_CONFIG_DIR")) == "" {
+		a.relocateRegisteredVMs(startupRoot, "")
+	}
 	a.bindGuideEvents(ctx)
 	a.startTray()
 	a.initPlugins()
 	a.initShortcutBridge()
 	a.initDragDropBridge()
+	a.syncFullscreenHotkeyTargets()
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
 	// With one, their plugins own them, and a plugin switched off stays off.
 	a.mu.Lock()
@@ -256,7 +282,9 @@ func (a *App) shutdown(ctx context.Context) {
 	a.shortcutBridge = nil
 	a.dragDropBridge = nil
 	a.trayMgr = nil
+	a.fullscreenShuttingDown = true
 	a.mu.Unlock()
+	a.fullscreenHotkey.Close()
 	if ib != nil {
 		ib.Close()
 	}
@@ -448,6 +476,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		a.syncInputTargets(imeTargets)
 		a.syncShortcutTargets(imeTargets)
 		a.syncDragDropTargets(imeTargets)
+		a.syncFullscreenHotkeyTargets()
 		if tm != nil {
 			effLoc := i18n.EffectiveLocale(loc)
 			if runningCount >= 1 {
@@ -729,9 +758,10 @@ func (a *App) GetState() AppState {
 		Config:              &cfgCopy,
 		Host:                rep,
 		Optimizations:       opts,
-		Runtimes:            runtimes,
-		ActiveRuntime:       active,
-		CanSuspend:          active != nil && active.Manifest.HasCapability("vm-suspend"),
+		Runtimes:                runtimes,
+		ActiveRuntime:           active,
+		RuntimeCaptureSupported: !needsSetup && active != nil && runtimeAllowsCapture(*active),
+		CanSuspend:              active != nil && active.Manifest.HasCapability("vm-suspend"),
 		VMs:                 vms,
 		Transitions:         trCopy,
 		PendingChanges:      pcCopy,
@@ -978,6 +1008,8 @@ func (a *App) SetDataRoot(dir string) error {
 	curMinToTray := a.cfg.MinimizeToTray
 	curSyncHostMemSMBIOS := a.cfg.SyncHostMemorySMBIOS
 	curHostDNS := a.hostDNSConfigLocked()
+	curFullscreenHotkeyEnabled := a.cfg.FullscreenHotkeyEnabled
+	curFullscreenHotkey := a.cfg.FullscreenHotkey
 	for _, v := range a.lastVMs {
 		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
 			a.mu.Unlock()
@@ -1020,6 +1052,8 @@ func (a *App) SetDataRoot(dir string) error {
 		nextCfg.MinimizeToTray = curMinToTray
 		nextCfg.SyncHostMemorySMBIOS = curSyncHostMemSMBIOS
 		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = curHostDNS.Mode, curHostDNS.DoHURL
+		nextCfg.FullscreenHotkeyEnabled = curFullscreenHotkeyEnabled
+		nextCfg.FullscreenHotkey = curFullscreenHotkey
 	}
 	if err := nextCfg.EnsureDirs(); err != nil {
 		return err
@@ -1041,8 +1075,13 @@ func (a *App) SetDataRoot(dir string) error {
 	}
 	a.mu.Unlock()
 
-	if filepath.Clean(prev) != filepath.Clean(dir) {
+	rootChanged := filepath.Clean(prev) != filepath.Clean(dir)
+	if rootChanged {
+		a.relocateRegisteredVMs(dir, prev)
 		a.resetDataRootCaches()
+	}
+	a.syncFullscreenHotkeyTargets()
+	if rootChanged {
 		a.reloadPlugins()
 		a.wakePoll()
 		if a.ctx != nil {
@@ -1143,17 +1182,26 @@ func (a *App) RemoveRuntime(commit string) error {
 func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot
+	xdgDataDir := ""
+	if strings.TrimSpace(root) != "" {
+		xdgDataDir = a.cfg.XDGDataDir()
+	}
 	loc := i18n.EffectiveLocale(a.cfg.Locale)
 	a.mu.Unlock()
 	issues := reims.ValidateCreateLocalized(opts, host.Inspect(root), loc)
 	// reims-ctl refuses a name already registered; say so before the create runs.
+	var registered []reims.VMListItem
 	if vms, err := a.listVMsInternal(context.Background()); err == nil {
+		registered = vms
 		for _, vm := range vms {
 			if strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
 				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: i18n.T(loc, "validate.name_taken", vm.Name)})
 				break
 			}
 		}
+	}
+	if issue := reims.ValidateCreateTargetDir(xdgDataDir, opts, registered, loc); issue != nil {
+		issues = append(issues, *issue)
 	}
 	netEnabled := (opts.Network == nil && !opts.Offline) || (opts.Network != nil && *opts.Network)
 	if netEnabled && opts.SSHPort > 0 && opts.SSHPort <= 65535 {
@@ -1165,7 +1213,19 @@ func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 }
 
 func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
-	return reims.PreviewCreateCommand(opts)
+	a.mu.Lock()
+	cfgCopy := *a.cfg
+	needsSetup := a.needsSetup
+	a.mu.Unlock()
+	if needsSetup {
+		return reims.PreviewCreateCommandWithCapture(opts, false)
+	}
+	active, err := rt.ResolveActive(&cfgCopy)
+	return reims.PreviewCreateCommandWithCapture(opts, err == nil && runtimeAllowsCapture(*active))
+}
+
+func runtimeAllowsCapture(active rt.Installed) bool {
+	return reims.ReimsCTLAllowsSetCapture(active.ReimsCtlPath(), nil)
 }
 
 func (a *App) CreateVM(opts reims.CreateOpts) error {
@@ -1506,6 +1566,16 @@ func (a *App) StartVM(name string) error {
 	root := a.cfg.DataRoot
 	tmpDir := a.cfg.TempDir()
 	a.mu.Unlock()
+	if curDetail.State == "stopped" {
+		if err := vmstart.CleanStaleSuspendBeforeStart(a.baseCtx(), curDetail.Directory, name, tmpDir, func(msg string) {
+			a.emitLog(name, msg)
+		}, func(msg string) {
+			a.emitLog(name, msg)
+		}); err != nil {
+			a.emitLog(name, "Start refused: "+err.Error())
+			return err
+		}
+	}
 	rep := host.Inspect(root)
 	if err := prep.CheckWHPX(rep); err != nil {
 		a.emitLog(name, "Start refused: "+err.Error())

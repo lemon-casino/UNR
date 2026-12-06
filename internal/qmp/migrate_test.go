@@ -15,7 +15,7 @@ import (
 )
 
 func TestSuspendToFileRequiresSeal(t *testing.T) {
-	if err := SuspendToFile(context.Background(), t.TempDir(), "state", nil, nil); err == nil ||
+	if err := SuspendToFile(context.Background(), SocketPath(t.TempDir()), t.TempDir(), "state", nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "seal callback") {
 		t.Fatalf("suspend without a seal callback: %v", err)
 	}

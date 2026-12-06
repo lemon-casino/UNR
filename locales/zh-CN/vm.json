@@ -313,5 +313,7 @@
   "specLangTip": "macOS 系统语言：{label}",
   "specLangTipDetail": "macOS 系统语言：{label}（{detail}）",
   "state_creating": "正在创建",
+  "creatingProgressTitle": "创建进度",
+  "creatingPreparing": "正在准备虚拟机环境与磁盘…",
   "state_driver_unavailable": "驱动不可用"
 }

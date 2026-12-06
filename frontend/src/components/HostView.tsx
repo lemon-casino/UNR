@@ -7,6 +7,7 @@ import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib
 import { AppState, Locale, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
+import { sameRuntimeId } from '../lib/runtimeStatus'
 import { RuntimeOnline } from './RuntimeOnline'
 
 interface Props {
@@ -26,6 +27,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState('')
+  const [latestRuntimeCommit, setLatestRuntimeCommit] = useState('')
   const [removing, setRemoving] = useState('')
   const [storage, setStorage] = useState<StorageBreakdown | null>(null)
   const { host, config, runtimes } = state
@@ -202,11 +204,17 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             onChannel={onChannel}
             onInstall={onInstallRuntime}
             onCancel={onCancelTask}
+            onLatestCommit={setLatestRuntimeCommit}
           />
           {(runtimes ?? []).filter((rt) => !rt.active).map((rt) => (
             <div className="row" key={rt.commit}>
               <div className="row-main">
-                <div className="row-title"><span className="mono">{rt.commit}</span></div>
+                <div className="row-title">
+                  <span className="mono">{rt.commit}</span>
+                  {latestRuntimeCommit && sameRuntimeId(rt.commit, latestRuntimeCommit) && (
+                    <span className="badge badge-ok">{tr('runtimeLatestBadge')}</span>
+                  )}
+                </div>
                 <div className="row-sub">{rt.manifest.qemu_version.replace(/^QEMU emulator version\s*/i, 'QEMU ')}</div>
               </div>
               <div className="row-right">

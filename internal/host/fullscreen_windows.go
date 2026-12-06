@@ -86,6 +86,11 @@ func isProcessDisplayWindow(hwnd uintptr, pid uint32) bool {
 	return hasDisplayClientArea(hwnd)
 }
 
+func IsForegroundDisplayWindow(hwnd uintptr, pid uint32) bool {
+	fg, _, _ := procGetForegroundWindow.Call()
+	return fg == hwnd && isProcessDisplayWindow(hwnd, pid)
+}
+
 func hasDisplayClientArea(hwnd uintptr) bool {
 	var client WindowRect
 	if iconic, _, _ := procIsIconic.Call(hwnd); iconic == 0 {

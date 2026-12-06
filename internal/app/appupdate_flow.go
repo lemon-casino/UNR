@@ -85,7 +85,7 @@ func (a *App) DownloadAppUpdate() (string, error) {
 		return "", a.updateErr("err.update_none")
 	case info.DownloadURL == "" || info.AssetName == "":
 		return "", a.updateErr("err.update_no_asset")
-	case info.SumsURL == "":
+	case info.AssetSHA256 == "" && info.SumsURL == "":
 		return "", a.updateErr("err.update_no_sums")
 	}
 	for _, t := range tasks.list() {
@@ -123,12 +123,19 @@ func (a *App) DownloadAppUpdate() (string, error) {
 }
 
 // downloadAppUpdate fetches info's executable into dir and checks it against
-// the release's SHA256SUMS.txt. It returns the file and its hash.
+// GitHub's assets[].digest SHA-256 (falling back to SHA256SUMS.txt if absent).
 func downloadAppUpdate(ctx context.Context, info version.UpdateInfo, dir string, onProgress fetch.Progress) (string, string, error) {
 	client := netproxy.NewClient()
-	want, err := fetch.ExpectedSum(ctx, client, info.SumsURL, info.AssetName)
-	if err != nil {
-		return "", "", err
+	want := strings.ToLower(strings.TrimSpace(info.AssetSHA256))
+	if len(want) != 64 {
+		if info.SumsURL == "" {
+			return "", "", errors.New("missing or invalid release asset SHA-256 digest")
+		}
+		var err error
+		want, err = fetch.ExpectedSum(ctx, client, info.SumsURL, info.AssetName)
+		if err != nil {
+			return "", "", err
+		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err

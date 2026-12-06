@@ -134,7 +134,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		}
 		return err
 	}
-	if postSet, ok := reims.PostCreateSetOpts(opts); ok {
+	if postSet, ok := reims.PostCreateSetOptsWithCapture(opts, c.AllowsSetCapture()); ok {
 		var parts []string
 		if postSet.DiskController != "" {
 			parts = append(parts, "disk="+strings.ToUpper(postSet.DiskController))

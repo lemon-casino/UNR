@@ -103,6 +103,8 @@ export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSS
 
 export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
 
+export function GetFullscreenHotkey():Promise<app.FullscreenHotkeyStatus>;
+
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
 export function GetMCPClientInfo():Promise<app.MCPClientInfo>;
@@ -256,6 +258,8 @@ export function SetDataRoot(arg1:string):Promise<void>;
 export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
 
 export function SetGuestToolsHostDNS(arg1:string,arg2:boolean):Promise<void>;
+
+export function SetFullscreenHotkey(arg1:app.FullscreenHotkeyConfig):Promise<app.FullscreenHotkeyStatus>;
 
 export function SetHostDNSConfig(arg1:guesttools.HostDNSConfig):Promise<void>;
 

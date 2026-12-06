@@ -198,6 +198,10 @@ export function GetPluginUIContributions() {
   return window['go']['app']['App']['GetPluginUIContributions']();
 }
 
+export function GetFullscreenHotkey() {
+  return window['go']['app']['App']['GetFullscreenHotkey']();
+}
+
 export function GetShortcutRemap() {
   return window['go']['app']['App']['GetShortcutRemap']();
 }
@@ -508,6 +512,10 @@ export function SetPluginSettings(arg1, arg2, arg3) {
 
 export function SetRuntimeChannel(arg1) {
   return window['go']['app']['App']['SetRuntimeChannel'](arg1);
+}
+
+export function SetFullscreenHotkey(arg1) {
+  return window['go']['app']['App']['SetFullscreenHotkey'](arg1);
 }
 
 export function SetShortcutRemap(arg1) {

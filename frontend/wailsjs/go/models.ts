@@ -1,5 +1,37 @@
 export namespace app {
 	
+	export class FullscreenHotkeyConfig {
+	    enabled: boolean;
+	    hotkey: string;
+
+	    static createFrom(source: any = {}) {
+	        return new FullscreenHotkeyConfig(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.hotkey = source["hotkey"];
+	    }
+	}
+	export class FullscreenHotkeyStatus {
+	    enabled: boolean;
+	    hotkey: string;
+	    default_hotkey: string;
+	    hook_active: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new FullscreenHotkeyStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.hotkey = source["hotkey"];
+	        this.default_hotkey = source["default_hotkey"];
+	        this.hook_active = source["hook_active"];
+	    }
+	}
 	export class AppState {
 	    quit_mode?: string;
 	    config?: config.Config;
@@ -7,6 +39,7 @@ export namespace app {
 	    optimizations: host.Optimization[];
 	    runtimes: runtime.Installed[];
 	    active_runtime?: runtime.Installed;
+	    runtime_capture_supported: boolean;
 	    can_suspend: boolean;
 	    vms: reims.VMListItem[];
 	    transitions: Record<string, string>;
@@ -33,6 +66,7 @@ export namespace app {
 	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
 	        this.runtimes = this.convertValues(source["runtimes"], runtime.Installed);
 	        this.active_runtime = this.convertValues(source["active_runtime"], runtime.Installed);
+	        this.runtime_capture_supported = source["runtime_capture_supported"];
 	        this.can_suspend = source["can_suspend"];
 	        this.vms = this.convertValues(source["vms"], reims.VMListItem);
 	        this.transitions = source["transitions"];
@@ -908,6 +942,8 @@ export namespace config {
 	    host_dns_mode?: string;
 	    host_dns_doh_url?: string;
 	    shortcut_remap?: ShortcutRemapConfig;
+	    fullscreen_hotkey_enabled?: boolean;
+	    fullscreen_hotkey?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -927,6 +963,8 @@ export namespace config {
 	        this.host_dns_mode = source["host_dns_mode"];
 	        this.host_dns_doh_url = source["host_dns_doh_url"];
 	        this.shortcut_remap = this.convertValues(source["shortcut_remap"], ShortcutRemapConfig);
+	        this.fullscreen_hotkey_enabled = source["fullscreen_hotkey_enabled"];
+	        this.fullscreen_hotkey = source["fullscreen_hotkey"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2962,6 +3000,7 @@ export namespace reims {
 	    log_level: string;
 	    stop_timeout: number;
 	    capture: boolean;
+	    capture_supported: boolean;
 	    borderless: boolean;
 	    extra_args: string;
 	    guest_tools_attached: boolean;
@@ -3012,6 +3051,7 @@ export namespace reims {
 	        this.log_level = source["log_level"];
 	        this.stop_timeout = source["stop_timeout"];
 	        this.capture = source["capture"];
+	        this.capture_supported = source["capture_supported"];
 	        this.borderless = source["borderless"];
 	        this.extra_args = source["extra_args"];
 	        this.guest_tools_attached = source["guest_tools_attached"];

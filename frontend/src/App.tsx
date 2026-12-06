@@ -10,12 +10,14 @@ import { LogPanel, LogTab } from './components/LogPanel'
 import { TitleMenus } from './components/TitleMenus'
 import { UpdateCapsule, UpdatePhase } from './components/UpdateCapsule'
 import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
+import { CreatingVMView } from './components/CreatingVMView'
 import { VMAction, VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
+import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
-import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
+import { creatingVMTasks, currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { hasVisibleDialog } from './lib/dialogState'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
@@ -86,6 +88,7 @@ export const App: React.FC = () => {
   const [detailRevision, setDetailRevision] = useState(0)
   const [showWizard, setShowWizard] = useState(false)
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
+  const [pendingCreates, setPendingCreates] = useState<string[]>([])
   const [showSettings, setShowSettings] = useState(false)
   const [affinityTarget, setAffinityTarget] = useState<string | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
@@ -269,15 +272,31 @@ export const App: React.FC = () => {
   }, [refresh])
 
   const vms = state?.vms ?? []
+  const existingVMNames = new Set(vms.map((v) => v.name))
+  const creatingTasks = creatingVMTasks(taskMap, existingVMNames)
+  const creatingByName = new Map(creatingTasks.map((tk) => [tk.subject, tk]))
+  const creatingItems: { name: string; task?: Task }[] = [
+    ...creatingTasks.map((tk) => ({ name: tk.subject, task: tk })),
+    ...pendingCreates
+      .filter((name) => !existingVMNames.has(name) && !creatingByName.has(name))
+      .map((name) => ({ name })),
+  ]
   const runningVMCount = vms.filter((v) => (state?.transitions[v.name] ?? v.state) === 'running').length
   const selectedVM = !PAGE_IDS.includes(selected)
     ? vms.find((v) => v.name === selected)
     : undefined
+  const selectedCreating = !selectedVM && !PAGE_IDS.includes(selected)
+    ? creatingItems.find((item) => item.name === selected)
+    : undefined
 
   useEffect(() => {
     if (!selectedVM) { setDetail(null); return }
-    api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
-  }, [selectedVM?.name, selectedVM?.state, state?.transitions[selectedVM?.name ?? ''], detailRevision])
+    let live = true
+    api.GetVMDetail(selectedVM.name)
+      .then((d) => { if (live) setDetail(d) })
+      .catch(() => { if (live) setDetail(null) })
+    return () => { live = false }
+  }, [selectedVM?.name, selectedVM?.state, state?.transitions[selectedVM?.name ?? ''], detailRevision, state?.active_runtime?.commit, state?.runtime_capture_supported])
 
   // Display names (the VM's note, .lemon-unr-note): shown in place of the VM's
   // name in the sidebar and page title; the name itself stays the identifier.
@@ -339,6 +358,9 @@ export const App: React.FC = () => {
   const fixedModeSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'display-fixed-mode') ?? false
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
   const canSuspend = state?.can_suspend ?? false
+  const fullscreenHotkey = state?.config.fullscreen_hotkey_enabled
+    ? resolveFullscreenHotkey(state.config.fullscreen_hotkey)
+    : undefined
 
   onTaskRef.current = (task: Task) => {
     if (task.kind === 'app-update' && task.status === 'failed' && !notifiedTasks.current.has(task.id)) {
@@ -376,19 +398,49 @@ export const App: React.FC = () => {
   const setChannel = (alpha: boolean) => {
     api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
+  const appChannelSeqRef = useRef(0)
+  const appChannelPendingRef = useRef<'stable' | 'alpha' | 'dev' | null>(null)
+  const appChannelFlushRef = useRef<Promise<void> | null>(null)
   const appUpdateChannel = state?.config.app_update_channel === 'alpha' || state?.config.app_update_channel === 'dev'
     ? state.config.app_update_channel
     : 'stable'
   const setAppUpdateChannel = async (ch: 'stable' | 'alpha' | 'dev') => {
-    await api.SetAppUpdateChannel(ch)
+    const seq = ++appChannelSeqRef.current
+    setState((prev) => (prev ? { ...prev, config: { ...prev.config, app_update_channel: ch } } : prev))
+    appChannelPendingRef.current = ch
+    if (!appChannelFlushRef.current) {
+      appChannelFlushRef.current = (async () => {
+        while (appChannelPendingRef.current !== null) {
+          const target = appChannelPendingRef.current
+          appChannelPendingRef.current = null
+          await api.SetAppUpdateChannel(target)
+        }
+      })().finally(() => {
+        appChannelFlushRef.current = null
+      })
+    }
+    try {
+      await appChannelFlushRef.current
+    } catch (e) {
+      if (appChannelSeqRef.current === seq) {
+        appChannelPendingRef.current = null
+        void refresh()
+        throw e
+      }
+      return
+    }
+    if (appChannelSeqRef.current !== seq) return
     setDismissedUpdate('')
     try { localStorage.removeItem('lemon-unr-update-dismissed') } catch {}
     await refresh()
     try {
-      setAppUpdate(await api.CheckAppUpdate(true))
+      const next = await api.CheckAppUpdate(true)
+      if (appChannelSeqRef.current === seq) setAppUpdate(next)
     } catch (e) {
-      setAppUpdate(null)
-      throw e
+      if (appChannelSeqRef.current === seq) {
+        setAppUpdate(null)
+        throw e
+      }
     }
   }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
@@ -844,13 +896,15 @@ export const App: React.FC = () => {
     setShowWizard(true)
   }
 
-  // The wizard closes as soon as the create starts; progress lives in the status bar
-  // (vm-create task). On failure or cancel the toast offers returning to the wizard.
+  // The wizard closes as soon as the create starts; progress shows in the sidebar,
+  // main view, and status bar. On failure or cancel the toast offers returning to the wizard.
   const submitCreate = (payload: CreateOpts, draft: WizardDraft) => {
     setShowWizard(false)
     setWizardDraft(null)
     const name = payload.name
     const hasDownload = payload.source_mode === 'offline' || payload.source_mode === 'apple'
+    setPendingCreates((prev) => (prev.includes(name) ? prev : [...prev, name]))
+    setSelected(name)
     api.CreateVM(payload)
       .then(() => {
         toasts.push({ kind: 'ok', title: tr('toastCreated', { name }) })
@@ -879,6 +933,9 @@ export const App: React.FC = () => {
           copyDetailsLabel: tr('errCopyDetails'),
           action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
         })
+      })
+      .finally(() => {
+        setPendingCreates((prev) => prev.filter((item) => item !== name))
       })
   }
 
@@ -1036,6 +1093,7 @@ export const App: React.FC = () => {
                 graphics: detail?.name === selectedVM.name ? detail.graphics : undefined,
                 canSuspend,
               } : null}
+              fullscreenHotkey={fullscreenHotkey}
               onNewVM={openWizard}
               onVMAction={onVMAction}
               onVMSettings={() => { if (detail && effectiveState !== 'suspended') setShowSettings(true) }}
@@ -1119,6 +1177,7 @@ export const App: React.FC = () => {
             downloading={Object.values(taskMap).some(isActiveInstallerTask)}
             safeMode={state?.safe_mode}
             updateDot={!!appUpdate?.has_update}
+            creatingVMs={creatingItems.map((item) => ({ name: item.name, percent: item.task?.percent ?? -1 }))}
             updateCard={showUpdateCard ? (
               <UpdateCapsule
                 locale={locale}
@@ -1159,6 +1218,14 @@ export const App: React.FC = () => {
                   onError={fail}
                   onThemeChanged={() => setThemeRevision((r) => r + 1)}
                   onLocaleSwitch={(l) => void setLang(l)}
+                />
+              ) : selectedCreating ? (
+                <CreatingVMView
+                  locale={locale}
+                  name={selectedCreating.name}
+                  task={selectedCreating.task}
+                  onCancel={cancelTask}
+                  onViewLogs={() => openLogs('app')}
                 />
               ) : selectedVM ? (
                 <VMPage
@@ -1207,6 +1274,7 @@ export const App: React.FC = () => {
                   }}
                   onToast={(title) => toasts.push({ kind: 'ok', title })}
                   onError={fail}
+                  fullscreenHotkey={fullscreenHotkey}
                   dropping={dropping}
                   pluginUI={pluginUI}
                 />
@@ -1291,6 +1359,7 @@ export const App: React.FC = () => {
             locale={locale}
             host={state.host}
             fixedModeSupported={fixedModeSupported}
+            captureSupported={state.runtime_capture_supported}
             tasks={Object.values(taskMap)}
             existingVMNames={(state.vms ?? []).map((v) => v.name)}
             draft={wizardDraft}

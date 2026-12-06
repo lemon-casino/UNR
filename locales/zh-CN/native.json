@@ -79,6 +79,12 @@
       "new"
     ]
   },
+  "compat.gpu_icd_auto": {
+    "message": "Vulkan 清单不可用（{path}），已将显卡选择改为自动",
+    "$params": [
+      "path"
+    ]
+  },
   "err.gpu_icd_stale": {
     "message": "原显卡的 Vulkan ICD 文件已不存在（{path}）。在设置 → 图形与显示器中重新选择显卡，或选择自动",
     "$params": [
@@ -354,6 +360,30 @@
     "message": "已存在名为 {name} 的虚拟机",
     "$params": [
       "name"
+    ]
+  },
+  "validate.default_dir_not_empty": {
+    "message": "默认目录 {dir} 非空，更换名称、选择空目录或先清理旧目录",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_not_empty": {
+    "message": "目标目录 {dir} 非空，选择新目录或空目录",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_not_directory": {
+    "message": "目标路径 {dir} 不是目录，选择新目录或空目录",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_inaccessible": {
+    "message": "目标目录 {dir} 无法访问，检查权限或选择其他目录",
+    "$params": [
+      "dir"
     ]
   },
   "validate.missing_name": "虚拟机名称不能为空",

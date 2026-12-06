@@ -44,15 +44,17 @@ interface Props {
   updateCard?: React.ReactNode
   /** A newer release exists: dot on the About entry. */
   updateDot?: boolean
+  /** VMs currently being created (not yet in `vms`). */
+  creatingVMs?: { name: string; percent: number }[]
 }
 
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, busyActions = {}, selected, hostReady, canSuspend, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot,
+  locale, vms, transitions, busyActions = {}, selected, hostReady, canSuspend, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot, creatingVMs = [],
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
   const ctxOpenedByPointerRef = useRef(false)
-  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID, ABOUT_ID]
+  const ids = [...vms.map((v) => v.name), ...creatingVMs.map((v) => v.name), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID, ABOUT_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -78,6 +80,7 @@ export const Sidebar: React.FC<Props> = ({
     kind: ReturnType<typeof statusKind> | null,
     onDoubleClick?: () => void,
     dot?: boolean,
+    badge?: string,
   ) => (
     <button
       key={id}
@@ -93,6 +96,7 @@ export const Sidebar: React.FC<Props> = ({
     >
       <span className={`nav-icon-badge ${badgeClass}`} aria-hidden="true">{icon}</span>
       <span className="nav-label">{label}</span>
+      {badge && <span className="nav-badge mono">{badge}</span>}
       {dot && <span className="nav-dot" aria-hidden="true" />}
       {kind && (
         <Tip label={stateLabel} side="right">
@@ -116,7 +120,7 @@ export const Sidebar: React.FC<Props> = ({
         </div>
         <div className="nav rg-p-nav" role="listbox" aria-label={tr('sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
           <div className="nav-group nav-vms" role="group" aria-label={tr('sidebarVMs')}>
-          {vms.length === 0 && <div className="nav-empty rg-p-empty" data-rg-slot="empty.state">{tr('emptyVMs')}</div>}
+          {vms.length === 0 && creatingVMs.length === 0 && <div className="nav-empty rg-p-empty" data-rg-slot="empty.state">{tr('emptyVMs')}</div>}
           {vms.map((vm) => {
             const st = transitions[vm.name] ?? vm.state
             const running = st === 'running'
@@ -227,6 +231,17 @@ export const Sidebar: React.FC<Props> = ({
               </Ctx.Root>
             )
           })}
+          {creatingVMs.map((item) => navBtn(
+            item.name,
+            item.name,
+            <VersionArt shape="tile" major={null} name={item.name} />,
+            'nav-icon-art',
+            t(locale, 'state_creating'),
+            statusKind('creating'),
+            undefined,
+            undefined,
+            item.percent >= 0 ? `${Math.floor(item.percent)}%` : undefined,
+          ))}
           </div>
           <div className="nav-group nav-system" role="group" aria-label={tr('sidebarSystem')}>
           {navBtn(

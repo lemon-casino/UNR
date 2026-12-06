@@ -33,6 +33,13 @@ export function currentTask(all: Record<string, Task>): { task: Task | null; run
   return { task: running[0] ?? null, running: running.length }
 }
 
+/** Running vm-create tasks whose VM has not appeared in the VM list yet, oldest first. */
+export function creatingVMTasks(all: Record<string, Task>, existingNames: ReadonlySet<string>): Task[] {
+  return Object.values(all)
+    .filter((x) => x.status === 'running' && x.kind === 'vm-create' && !!x.subject && !existingNames.has(x.subject))
+    .sort((a, b) => a.started_at - b.started_at || a.subject.localeCompare(b.subject))
+}
+
 /** Localized title; the upstream step (English) goes in the tooltip. */
 export function taskTitle(locale: Locale, task: Task): string {
   switch (task.kind) {

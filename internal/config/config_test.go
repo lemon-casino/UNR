@@ -66,6 +66,30 @@ func TestExistingInstallIsAdoptedWithoutAsking(t *testing.T) {
 	}
 }
 
+func TestLoadFullscreenHotkeyFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, hotkey string
+		enabled           bool
+	}{
+		{"invalid key", `{"auto_pin_pcores":false,"fullscreen_hotkey":123,"fullscreen_hotkey_enabled":true}`, "", true},
+		{"invalid enabled", `{"auto_pin_pcores":false,"fullscreen_hotkey":"  Ctrl+F  ","fullscreen_hotkey_enabled":"yes"}`, "Ctrl+F", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), ConfigFileName)
+			if err := os.WriteFile(path, []byte(tc.raw), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.AutoPinPCores || cfg.FullscreenHotkey != tc.hotkey || cfg.FullscreenHotkeyEnabled != tc.enabled {
+				t.Fatalf("unexpected config: %+v", cfg)
+			}
+		})
+	}
+}
+
 func TestEnvOverridesEverything(t *testing.T) {
 	isolate(t)
 	env := t.TempDir()

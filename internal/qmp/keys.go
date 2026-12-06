@@ -3,7 +3,10 @@ package qmp
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -147,6 +150,30 @@ func TypeStrokes(ctx context.Context, q Executor, strokes []Stroke, hold, gap ti
 // 3731afd). It exists on every host, unlike the Win10 cold-reboot monitor.
 func SocketPath(vmDir string) string {
 	return filepath.Join(vmDir, "qmp.sock")
+}
+
+// SocketPathForVM mirrors reims-ctl's socket placement for long VM paths.
+func SocketPathForVM(vmDir, vmName, tmpDir string) string {
+	own := SocketPath(vmDir)
+	if len(own) < 100 || vmName == "" {
+		return own
+	}
+	if tmpDir == "" {
+		tmpDir = os.TempDir()
+	}
+	const maxSocketPath = 103
+	runtimeDir := filepath.Join(tmpDir, "reims-ctl")
+	if named := filepath.Join(runtimeDir, vmName+".qmp"); len(named) <= maxSocketPath {
+		return named
+	}
+	hash := fnv.New64a()
+	_, _ = hash.Write([]byte(vmName))
+	shortName := fmt.Sprintf("%016x.qmp", hash.Sum64())
+	hashed := filepath.Join(runtimeDir, shortName)
+	if len(hashed) > maxSocketPath && runtime.GOOS != "windows" {
+		return filepath.Join("/tmp/reims-ctl", shortName)
+	}
+	return hashed
 }
 
 // PressCombo holds modifiers, presses and releases key, then releases modifiers

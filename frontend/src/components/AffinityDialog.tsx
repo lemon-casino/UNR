@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, Cpu } from 'lucide-react'
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
 import { HostReport, Locale, LogicalCPUInfo, VMAffinityMode, VMAffinityStatus } from '../types'
@@ -84,12 +84,15 @@ export const AffinityDialog: React.FC<Props> = ({
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const topology = useMemo(() => buildTopology(host), [host])
   const allIndices = useMemo(() => topology.map((c) => c.index), [topology])
+  const allIndicesRef = useRef(allIndices)
+  allIndicesRef.current = allIndices
   const hasSMT = useMemo(() => topology.some((c) => c.smt), [topology])
 
   const [status, setStatus] = useState<VMAffinityStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
+  const [reloadSeq, setReloadSeq] = useState(0)
 
   const [mode, setMode] = useState<VMAffinityMode>('auto')
   const [selected, setSelected] = useState<number[]>(allIndices)
@@ -97,6 +100,7 @@ export const AffinityDialog: React.FC<Props> = ({
 
   useEffect(() => {
     let live = true
+    setStatus(null)
     setLoading(true)
     setErr('')
     api.GetVMAffinity(vmName)
@@ -106,7 +110,7 @@ export const AffinityDialog: React.FC<Props> = ({
         setMode(st.mode || 'auto')
         const initial = st.mode === 'custom' && st.cpus?.length > 0
           ? st.cpus
-          : (st.effective_cpus?.length > 0 ? st.effective_cpus : allIndices)
+          : (st.effective_cpus?.length > 0 ? st.effective_cpus : allIndicesRef.current)
         setSelected([...initial].sort((a, b) => a - b))
         setDisableEcoQoS(st.disable_eco_qos)
       })
@@ -117,13 +121,16 @@ export const AffinityDialog: React.FC<Props> = ({
         if (live) setLoading(false)
       })
     return () => { live = false }
-  }, [vmName, allIndices])
+  }, [vmName, reloadSeq])
 
+  const locked = loading || saving || !status
+  const loadFailed = !loading && !status && !!err
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const effectiveVCPUs = status?.vcpus || vcpus
   const maskHex = useMemo(() => maskHexFromCPUs(selected), [selected])
 
   const applyPreset = (nextMode: VMAffinityMode) => {
+    if (locked) return
     setMode(nextMode)
     setErr('')
     switch (nextMode) {
@@ -149,6 +156,7 @@ export const AffinityDialog: React.FC<Props> = ({
   }
 
   const toggleCPU = (idx: number) => {
+    if (locked) return
     setMode('custom')
     setErr('')
     setSelected((prev) => {
@@ -160,6 +168,7 @@ export const AffinityDialog: React.FC<Props> = ({
   }
 
   const pickCustomList = (list: number[]) => {
+    if (locked) return
     setMode('custom')
     setErr('')
     setSelected([...new Set(list)].sort((a, b) => a - b))
@@ -177,12 +186,12 @@ export const AffinityDialog: React.FC<Props> = ({
     return out
   }, [topology])
 
-  const modeOptions: { value: VMAffinityMode; label: string }[] = [
-    { value: 'auto', label: tr('affinityModeAuto') },
-    { value: 'all', label: tr('affinityModeAll') },
-    ...(host.has_hybrid_cores ? [{ value: 'pcores' as const, label: tr('affinityModePCores') }] : []),
-    ...((host.lpe_core_count ?? 0) > 0 ? [{ value: 'non_lpe' as const, label: tr('affinityModeNonLPE') }] : []),
-    { value: 'custom', label: tr('affinityModeCustom') },
+  const modeOptions: { value: VMAffinityMode; label: string; disabled?: boolean }[] = [
+    { value: 'auto', label: tr('affinityModeAuto'), disabled: locked },
+    { value: 'all', label: tr('affinityModeAll'), disabled: locked },
+    ...(host.has_hybrid_cores ? [{ value: 'pcores' as const, label: tr('affinityModePCores'), disabled: locked }] : []),
+    ...((host.lpe_core_count ?? 0) > 0 ? [{ value: 'non_lpe' as const, label: tr('affinityModeNonLPE'), disabled: locked }] : []),
+    { value: 'custom', label: tr('affinityModeCustom'), disabled: locked },
   ]
 
   const modeHintKey: Record<VMAffinityMode, I18nKey> = {
@@ -198,6 +207,7 @@ export const AffinityDialog: React.FC<Props> = ({
   const allSelected = selected.length === allIndices.length && allIndices.length > 0
 
   const handleSave = async () => {
+    if (locked) return
     if (emptyCustom) {
       setErr(tr('affinityNeedOne'))
       return
@@ -253,7 +263,7 @@ export const AffinityDialog: React.FC<Props> = ({
           <button
             type="button"
             className={`affinity-chip${allSelected ? ' is-active' : ''}`}
-            disabled={loading || saving}
+            disabled={locked}
             onClick={() => pickCustomList(allSelected ? [allIndices[0]] : allIndices)}
           >
             {tr('affinitySelectAll')}
@@ -262,7 +272,7 @@ export const AffinityDialog: React.FC<Props> = ({
             <button
               type="button"
               className="affinity-chip"
-              disabled={loading || saving}
+              disabled={locked}
               onClick={() => pickCustomList(physicalOnlyList)}
             >
               {tr('affinityPhysicalOnly')}
@@ -272,7 +282,7 @@ export const AffinityDialog: React.FC<Props> = ({
             <button
               type="button"
               className="affinity-chip"
-              disabled={loading || saving}
+              disabled={locked}
               onClick={() => pickCustomList(allIndices.filter((i) => i !== 0))}
             >
               {tr('affinityExcludeCPU0')}
@@ -282,7 +292,7 @@ export const AffinityDialog: React.FC<Props> = ({
             <button
               type="button"
               className="affinity-chip"
-              disabled={loading || saving}
+              disabled={locked}
               onClick={() => pickCustomList(topology.filter((c) => c.tier === 'p').map((c) => c.index))}
             >
               {tr('affinityOnlyPCores')}
@@ -292,7 +302,7 @@ export const AffinityDialog: React.FC<Props> = ({
             <button
               type="button"
               className="affinity-chip"
-              disabled={loading || saving}
+              disabled={locked}
               onClick={() => pickCustomList(topology.filter((c) => c.tier !== 'lpe').map((c) => c.index))}
             >
               {tr('affinityAvoidLPE')}
@@ -310,7 +320,7 @@ export const AffinityDialog: React.FC<Props> = ({
                 type="button"
                 role="checkbox"
                 aria-checked={checked}
-                disabled={loading || saving}
+                disabled={locked}
                 className={`affinity-cpu${checked ? ' is-checked' : ''}${cpu.tier === 'lpe' ? ' is-lpe' : ''}`}
                 onClick={() => toggleCPU(cpu.index)}
               >
@@ -356,7 +366,7 @@ export const AffinityDialog: React.FC<Props> = ({
           <Switch
             label={tr('affinityEcoQoS')}
             checked={disableEcoQoS}
-            disabled={loading || saving}
+            disabled={locked}
             onChange={setDisableEcoQoS}
           />
         </div>
@@ -366,14 +376,20 @@ export const AffinityDialog: React.FC<Props> = ({
 
       <div className="dialog-foot">
         <Button onClick={onClose} disabled={saving}>{tr('cancel')}</Button>
-        <Button
-          variant="primary"
-          busy={saving}
-          disabled={loading || emptyCustom}
-          onClick={() => void handleSave()}
-        >
-          {status?.running ? tr('affinityApplyNow') : tr('affinitySave')}
-        </Button>
+        {loadFailed ? (
+          <Button variant="primary" onClick={() => setReloadSeq((n) => n + 1)}>
+            {tr('installersRetry')}
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            busy={saving}
+            disabled={locked || emptyCustom}
+            onClick={() => void handleSave()}
+          >
+            {status?.running ? tr('affinityApplyNow') : tr('affinitySave')}
+          </Button>
+        )}
       </div>
     </Modal>
   )

@@ -136,7 +136,7 @@ func TestCoWRegisteredChainsAndDeletion(t *testing.T) {
 	damagedVM := testDiskVM(t, "damaged", filepath.Dir(empty), empty)
 
 	writeTestRegistrations(t, c, baseVM, middleVM, linkedVM, damagedVM)
-	err := c.deleteWithCoW(ctx, middleVM.Name, false, func() error {
+	err := c.deleteWithCoW(ctx, middleVM.Name, false, nil, func() error {
 		t.Fatal("cannot delete a managed image used by another VM")
 		return nil
 	})
@@ -150,7 +150,7 @@ func TestCoWRegisteredChainsAndDeletion(t *testing.T) {
 	assertCoWInUse(t, err, linkedVM.Name)
 
 	writeTestRegistrations(t, c, baseVM, middleVM, damagedVM)
-	if err := c.deleteWithCoW(ctx, middleVM.Name, false, func() error {
+	if err := c.deleteWithCoW(ctx, middleVM.Name, false, nil, func() error {
 		writeTestRegistrations(t, c, baseVM, damagedVM)
 		return nil
 	}); err != nil {
@@ -180,12 +180,12 @@ func TestCoWBrokenVMDeletionAndKeepFiles(t *testing.T) {
 	child := testDiskVM(t, "child", filepath.Join(root, "child"), overlay)
 	writeTestCoWFile(t, overlay, testBackingHeader(disk))
 	writeTestRegistrations(t, c, broken, child)
-	assertCoWInUse(t, c.deleteWithCoW(ctx, broken.Name, false, func() error {
+	assertCoWInUse(t, c.deleteWithCoW(ctx, broken.Name, false, nil, func() error {
 		t.Fatal("cannot delete the backing disk inside a broken VM directory")
 		return nil
 	}), child.Name)
 
-	if err := c.deleteWithCoW(ctx, child.Name, true, func() error {
+	if err := c.deleteWithCoW(ctx, child.Name, true, nil, func() error {
 		writeTestRegistrations(t, c, broken)
 		return nil
 	}); err != nil {
@@ -194,7 +194,7 @@ func TestCoWBrokenVMDeletionAndKeepFiles(t *testing.T) {
 	if _, err := os.Stat(overlay); err != nil {
 		t.Fatalf("keep-files removed the clone disk: %v", err)
 	}
-	if err := c.deleteWithCoW(ctx, broken.Name, false, func() error { return nil }); err != nil {
+	if err := c.deleteWithCoW(ctx, broken.Name, false, nil, func() error { return nil }); err != nil {
 		t.Fatalf("broken VM with no registered dependents should be deletable: %v", err)
 	}
 }

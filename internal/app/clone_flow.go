@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,29 @@ import (
 	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+func portInUse(port int) bool {
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return true
+	}
+	_ = l.Close()
+	return false
+}
+
+// cloneSSHPort assigns a free loopback SSH port forward to a CoW clone when
+// the source VM has SSH forwarding enabled, avoiding collisions with the source.
+func cloneSSHPort(sourcePort int, inUse func(int) bool) int {
+	if sourcePort <= 0 {
+		return 0
+	}
+	for port := sourcePort + 1; port < 65535; port++ {
+		if !inUse(port) {
+			return port
+		}
+	}
+	return sourcePort + 1
+}
 
 // CloneVMCoW derives a new VM instantaneously from a stopped source VM using a
 // qcow2 copy-on-write overlay (`qemu-img create -f qcow2 -b <src> -F qcow2`)
@@ -115,13 +139,14 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 		Capture:        &capture,
 		Audio:          &audio,
 		Network:        &network,
+		SSHPort:        cloneSSHPort(src.SSHPort, portInUse),
 		Logs:           &logs,
 		Start:          false,
 	}
 	if err := c.RegisterCoWClone(ctx, createOpts, w, w); err != nil {
 		return err
 	}
-	if postSet, ok := reims.PostCreateSetOpts(createOpts); ok {
+	if postSet, ok := reims.PostCreateSetOptsWithCapture(createOpts, c.AllowsSetCapture()); ok {
 		if serr := c.Set(ctx, postSet, w, w); serr != nil {
 			a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone settings: %v", serr))
 		}

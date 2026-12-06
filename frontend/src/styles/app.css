@@ -656,6 +656,29 @@ h1, h2, h3, p { margin: 0; }
 .host-dns-custom > .input { flex: 1; min-width: 0; }
 .host-dns-feedback { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); line-height: 1.45; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .host-dns-feedback > svg { flex-shrink: 0; }
+.row.hotkey-row { flex-direction: column; align-items: stretch; gap: var(--sp-3); }
+.hotkey-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); width: 100%; }
+.hotkey-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.hotkey-keys { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.hotkey-keys[data-inactive="true"] { opacity: 0.62; }
+.hotkey-cap {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 26px; padding: 0 8px;
+  border-radius: var(--r-sm); border: 1px solid var(--border-strong);
+  background: var(--surface-card-elevated); box-shadow: var(--shadow-btn);
+  font-family: var(--font-mono); font-size: var(--fs-12); font-weight: var(--fw-medium);
+  color: var(--text); line-height: 1;
+}
+.hotkey-plus { font-size: var(--fs-11); color: var(--text-3); user-select: none; }
+.hotkey-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.hotkey-record-btn.is-recording {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+.hotkey-hint { font-size: var(--fs-12); color: var(--text-3); }
+.hotkey-error { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-12); color: var(--danger-text); }
+.hotkey-error svg { flex-shrink: 0; margin-top: 2px; }
 
 .badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: var(--fw-medium); white-space: nowrap; flex-shrink: 0; background: var(--surface-active); color: var(--text-2); }
 .badge-accent { background: var(--accent-soft); color: var(--accent-soft-text); }
@@ -905,6 +928,10 @@ button.status-issue + .status-metric { margin-left: 6px; }
   background: var(--accent); transform-origin: left center;
   transition: transform var(--dur) var(--ease-out);
 }
+.creating-row { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.creating-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.creating-progress { width: 100%; height: 6px; }
+.nav-badge { font-size: var(--fs-11); color: var(--text-3); margin-inline-start: auto; flex-shrink: 0; }
 .logs-body-wrap { position: relative; border-top: 1px solid var(--border); }
 .logs-body {
   overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-4);
@@ -1153,7 +1180,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .srow-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; transition: opacity var(--dur-fast) var(--ease-out); }
 .srow-fieldset:disabled { opacity: 0.42; }
 .srow[data-disabled] .srow-title { color: var(--text-2); }
-.srow-error { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-12); color: var(--danger-text); }
+.srow-error { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-12); color: var(--danger-text); overflow-wrap: anywhere; }
 .srow-error svg { flex-shrink: 0; margin-top: 2px; }
 .srow-kv .srow-value { min-width: 0; text-align: right; font-size: var(--fs-13); color: var(--text-2); overflow-wrap: anywhere; user-select: text; font-variant-numeric: tabular-nums; }
 .dirty-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
@@ -2142,7 +2169,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 }
 
 @container (max-width: 520px) {
-  .row, .row-head, .srow-head { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+  .row, .row-head, .hotkey-head, .srow-head { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
   .row-main, .srow-text { flex: 1 1 220px; }
   .row-right, .srow-ctrl { flex-wrap: wrap; max-width: 100%; min-width: 0; }
 }

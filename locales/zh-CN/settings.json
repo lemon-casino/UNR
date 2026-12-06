@@ -264,7 +264,7 @@
   "diskController": "磁盘接口",
   "diskControllerWarn": "切换前先弹出安装盘",
   "captureInput": "点击窗口时捕获键鼠",
-  "captureInputHint": "开启后 ⌘Tab 等快捷键交给 macOS；关闭时 Win 键和 Alt+Tab 留给 Windows",
+  "captureInputHint": "开启后将指针锁定在窗口内，并将 ⌘Tab 等快捷键交给 macOS；关闭后鼠标可自由移出窗口，Win 键和 Alt+Tab 留给 Windows",
   "stopTimeout": "关机等待时间",
   "stopTimeoutHint": "0 表示一直等待",
   "extraArgs": "额外 QEMU 参数",
@@ -569,5 +569,16 @@
   "guestTimezoneLosAngeles": "洛杉矶",
   "guestTimezoneNewYork": "纽约",
   "guestTimezoneSydney": "悉尼",
-  "guestTimezoneUTC": "UTC（协调世界时）"
+  "guestTimezoneUTC": "UTC（协调世界时）",
+  "fullscreenHotkeyTitle": "快速切换全屏快捷键",
+  "fullscreenHotkeySub": "仅在聚焦运行中的虚拟机窗口时生效，关闭后保留已自定义快捷键",
+  "fullscreenHotkeyRecord": "录制快捷键",
+  "fullscreenHotkeyListening": "按下组合键…",
+  "fullscreenHotkeyRecordHint": "直接按下组合键完成设置，按 Esc 取消",
+  "fullscreenHotkeyReset": "恢复默认",
+  "fullscreenHotkeyErrNeedsModifier": "非 F1–F12 按键需配合修饰键（Ctrl、Shift、Alt 或 Win）",
+  "fullscreenHotkeyErrReserved": "{hotkey} 为 Windows 系统保留快捷键，无法使用",
+  "fullscreenHotkeyErrUnsupported": "不支持该按键，可用字母、数字、F1–F12 及常用功能键",
+  "fullscreenHotkeySaveFailed": "保存全屏快捷键失败",
+  "fullscreenHotkeyCurrentAria": "当前全屏快捷键：{hotkey}"
 }

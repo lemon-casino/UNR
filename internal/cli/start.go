@@ -64,6 +64,15 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	if d.State == "stopped" && reims.HasSuspendState(d.Directory) {
 		return resumeLocked(ctx, cfg, prep, d, rep)
 	}
+	if d.State == "stopped" {
+		if err := vmstart.CleanStaleSuspendBeforeStart(ctx, d.Directory, name, cfg.TempDir(), func(msg string) {
+			fmt.Fprintln(os.Stderr, msg)
+		}, func(msg string) {
+			fmt.Fprintln(os.Stderr, msg)
+		}); err != nil {
+			return err
+		}
+	}
 
 	// Honour the core plugin's WHPX setting, as the window does.
 	st := plugin.ReadState(cfg.DataRoot)

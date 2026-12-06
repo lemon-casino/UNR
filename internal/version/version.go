@@ -86,8 +86,10 @@ type UpdateInfo struct {
 	DownloadURL string `json:"download_url,omitempty"`
 	AssetName   string `json:"asset_name,omitempty"`
 	AssetSize   int64  `json:"asset_size,omitempty"`
-	// SumsURL is the release's SHA256SUMS.txt; an in-app update refuses to
-	// install without it.
+	// AssetSHA256 is the lowercase 64-hex SHA-256 parsed from GitHub's
+	// assets[].digest field (preferred over SumsURL when present).
+	AssetSHA256 string `json:"asset_sha256,omitempty"`
+	// SumsURL is the release's SHA256SUMS.txt fallback when AssetSHA256 is empty.
 	SumsURL     string `json:"sums_url,omitempty"`
 	PublishedAt string `json:"published_at,omitempty"`
 }
@@ -104,9 +106,25 @@ type ghRelease struct {
 }
 
 type ghAsset struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	URL  string `json:"browser_download_url"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	URL    string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+}
+
+func parseSHA256Digest(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) != len("sha256:")+64 || !strings.EqualFold(s[:len("sha256:")], "sha256:") {
+		return ""
+	}
+	hexPart := strings.ToLower(s[len("sha256:"):])
+	for i := 0; i < len(hexPart); i++ {
+		c := hexPart[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return ""
+		}
+	}
+	return hexPart
 }
 
 // ParseSemver parses a tag like "v0.2.1" or "0.2.1-rc1" into major/minor/patch.
@@ -417,6 +435,7 @@ func (s Source) CheckUpdateChannel(ctx context.Context, current, channel string)
 			info.AssetName = a.Name
 			info.AssetSize = a.Size
 			info.DownloadURL = a.URL
+			info.AssetSHA256 = parseSHA256Digest(a.Digest)
 		}
 	}
 	if best.rolling && isSameBaseDevBuild(current, best.ver) {

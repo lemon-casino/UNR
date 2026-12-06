@@ -20,33 +20,79 @@ import (
 var vmMonitors = struct {
 	mu      sync.Mutex
 	seq     uint64
-	entries map[string]struct {
-		id     uint64
-		cancel context.CancelFunc
-	}
+	entries map[string]vmMonitorEntry
 }{
-	entries: map[string]struct {
-		id     uint64
-		cancel context.CancelFunc
-	}{},
+	entries: map[string]vmMonitorEntry{},
+}
+
+type vmMonitorEntry struct {
+	id     uint64
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+var (
+	vmMonitorStopTimeout = 5 * time.Second
+	vmMonitorPollTimeout = 5 * time.Second
+)
+
+func waitVMMonitorDone(done <-chan struct{}) {
+	if done == nil {
+		return
+	}
+	timeout := vmMonitorStopTimeout
+	if timeout <= 0 {
+		<-done
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
 }
 
 func stopVMMonitor(name string) {
 	vmMonitors.mu.Lock()
-	if cur, ok := vmMonitors.entries[name]; ok {
+	cur, ok := vmMonitors.entries[name]
+	if ok {
 		cur.cancel()
 		delete(vmMonitors.entries, name)
 	}
 	vmMonitors.mu.Unlock()
+	if ok {
+		waitVMMonitorDone(cur.done)
+	}
 }
 
 func stopAllVMMonitors() {
 	vmMonitors.mu.Lock()
+	waiters := make([]chan struct{}, 0, len(vmMonitors.entries))
 	for name, cur := range vmMonitors.entries {
 		cur.cancel()
+		if cur.done != nil {
+			waiters = append(waiters, cur.done)
+		}
 		delete(vmMonitors.entries, name)
 	}
 	vmMonitors.mu.Unlock()
+	timeout := vmMonitorStopTimeout
+	if timeout <= 0 {
+		for _, done := range waiters {
+			<-done
+		}
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for _, done := range waiters {
+		select {
+		case <-done:
+		case <-timer.C:
+			return
+		}
+	}
 }
 
 func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Time) {
@@ -55,17 +101,20 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 		return
 	}
 	ctx, cancel := context.WithCancel(a.baseCtx())
+	done := make(chan struct{})
+	var prevDone chan struct{}
 	vmMonitors.mu.Lock()
 	if cur, ok := vmMonitors.entries[name]; ok {
 		cur.cancel()
+		prevDone = cur.done
 	}
 	vmMonitors.seq++
 	myID := vmMonitors.seq
-	vmMonitors.entries[name] = struct {
-		id     uint64
-		cancel context.CancelFunc
-	}{id: myID, cancel: cancel}
+	vmMonitors.entries[name] = vmMonitorEntry{id: myID, cancel: cancel, done: done}
 	vmMonitors.mu.Unlock()
+	if prevDone != nil {
+		waitVMMonitorDone(prevDone)
+	}
 
 	if vmstart.ReadVMDisplay(detail.Directory).TargetDisplay != "" {
 		go func() {
@@ -80,6 +129,7 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 	}
 
 	go func() {
+		defer close(done)
 		defer func() {
 			cancel()
 			vmMonitors.mu.Lock()
@@ -137,10 +187,18 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 				}
 			case <-hbTicker.C:
 				loc := a.locale()
-				pid, running := a.currentVMPID(ctx, name)
+				hbCtx, hbCancel := context.WithTimeout(ctx, vmMonitorPollTimeout)
+				pid, running := a.currentVMPID(hbCtx, name)
+				hbCancel()
+				if ctx.Err() != nil {
+					return
+				}
 				if !running {
 					a.emitLog(name, i18n.T(loc, "monitor.exited"))
 					return
+				}
+				if pid <= 0 {
+					continue
 				}
 				now := time.Now()
 				dt := now.Sub(lastSampleAt).Seconds()

@@ -143,22 +143,22 @@ func Cleanup(exe string) {
 }
 
 func copyFile(src, dst string) error {
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	err = writeExecutable(src, out)
+	return errors.Join(err, out.Close())
+}
+
+func writeExecutable(src string, out *os.File) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return err
-	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
 		return err
 	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return out.Sync()
 }
