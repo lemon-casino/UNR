@@ -242,6 +242,9 @@ func BuildCompactDiskArgsWithOptions(srcPath, dstPath string, opts QCOW2CreateOp
 // NeedsDiskConversion reports whether srcPath is a disk format (VMDK or RAW)
 // that should be converted to qcow2 via qemu-img before handing off to reims-ctl.
 func NeedsDiskConversion(srcPath string) bool {
+	if IsWindowsRawDevicePath(srcPath) {
+		return false
+	}
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(srcPath)))
 	return ext == ".vmdk" || ext == ".raw"
 }
@@ -337,6 +340,9 @@ func CreateCoWOverlay(ctx context.Context, qemuImgPath string, env []string, bac
 
 // ResizeDisk expands a stopped VM's disk image via `qemu-img resize`.
 func ResizeDisk(ctx context.Context, qemuImgPath string, env []string, diskPath, sizeSpec string, stdout, stderr io.Writer) (DiskResizeResult, error) {
+	if IsWindowsRawDevicePath(diskPath) {
+		return DiskResizeResult{}, fmt.Errorf("raw disk partitions cannot be resized here")
+	}
 	if _, err := os.Stat(qemuImgPath); err != nil {
 		return DiskResizeResult{}, fmt.Errorf("qemu-img not found in runtime (%s): %w", qemuImgPath, err)
 	}
@@ -380,6 +386,9 @@ func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath
 }
 
 func CompactDiskWithOptions(ctx context.Context, qemuImgPath string, env []string, diskPath string, compactOpts CompactDiskOptions, stdout, stderr io.Writer) (DiskCompactResult, error) {
+	if IsWindowsRawDevicePath(diskPath) {
+		return DiskCompactResult{}, fmt.Errorf("raw disk partitions cannot be compacted")
+	}
 	before, err := host.InspectDiskUsage(diskPath)
 	if err != nil {
 		return DiskCompactResult{}, fmt.Errorf("inspect disk %s: %w", diskPath, err)

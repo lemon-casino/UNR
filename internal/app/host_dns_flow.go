@@ -25,16 +25,16 @@ func (a *App) SetHostDNSConfig(cfg guesttools.HostDNSConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	prev := a.hostDNSConfigLocked()
-	a.cfg.HostDNSMode, a.cfg.HostDNSDoHURL = cfg.Mode, cfg.DoHURL
-	if err := config.Save("", a.cfg); err != nil {
-		a.cfg.HostDNSMode, a.cfg.HostDNSDoHURL = prev.Mode, prev.DoHURL
+	if err := a.setPreference(func(c *config.Config) {
+		c.HostDNSMode, c.HostDNSDoHURL = cfg.Mode, cfg.DoHURL
+	}); err != nil {
 		return err
 	}
-	if a.guestTools != nil {
-		a.guestTools.SetHostDNSConfig(cfg)
+	a.mu.Lock()
+	gt := a.guestTools
+	a.mu.Unlock()
+	if gt != nil {
+		gt.SetHostDNSConfig(cfg)
 	}
 	return nil
 }

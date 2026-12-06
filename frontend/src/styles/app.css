@@ -656,6 +656,10 @@ h1, h2, h3, p { margin: 0; }
 .host-dns-custom > .input { flex: 1; min-width: 0; }
 .host-dns-feedback { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); line-height: 1.45; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .host-dns-feedback > svg { flex-shrink: 0; }
+.tip-anchor { display: inline-flex; border-radius: var(--r-md); }
+.hypervisor-hvci-notice { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-12); line-height: 1.48; overflow-wrap: anywhere; }
+.hypervisor-hvci-notice > svg { flex-shrink: 0; margin-top: 2px; }
+.hypervisor-hvci-notice .link-btn { white-space: nowrap; margin-inline-start: 4px; font-weight: var(--fw-medium); }
 .row.hotkey-row { flex-direction: column; align-items: stretch; gap: var(--sp-3); }
 .hotkey-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); width: 100%; }
 .hotkey-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
@@ -960,6 +964,8 @@ button.status-issue + .status-metric { margin-left: 6px; }
   box-shadow: var(--shadow-overlay), var(--highlight-top);
 }
 .dialog.sm { width: 420px; }
+.dialog.md { width: 480px; }
+.dialog-prose { font-size: var(--fs-13); color: var(--text-2); line-height: 1.55; gap: var(--sp-3); }
 .dialog-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-block: 14px; padding-inline: 22px 14px; border-bottom: 1px solid var(--border); }
 .dialog-title { font-size: var(--fs-16); font-weight: var(--fw-strong); letter-spacing: -0.01em; text-wrap: balance; }
 .dialog-desc { font-size: var(--fs-13); color: var(--text-2); margin-top: 2px; overflow-wrap: anywhere; }
@@ -1018,6 +1024,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .toast-main-row:has(.toast-desc) { align-items: flex-start; }
 .toast-main-row:has(.toast-desc) > svg { margin-top: 2px; }
 .toast.ok .toast-main-row > svg { color: var(--status-running); }
+.toast.warning .toast-main-row > svg { color: var(--status-busy); }
 .toast.error .toast-main-row > svg { color: var(--status-error); }
 .toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .toast-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

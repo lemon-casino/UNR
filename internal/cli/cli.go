@@ -101,6 +101,8 @@ func run(args []string) (i18n.Locale, error) {
 		return loc, cmdInstaller(cfg, loc, rest[1:])
 	case "plugin":
 		return loc, cmdPlugin(cfg, loc, rest[1:])
+	case "host":
+		return loc, cmdHost(cfg, rest[1:])
 	case "mcp":
 		return loc, cmdMCP(rest[1:])
 	case "version", "-v", "--version":
@@ -190,6 +192,8 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 	switch rep.WHPX {
 	case host.WHPXReady:
 		whpxKey = "doctor.whpx.ok"
+	case host.WHPXHypervisorOff:
+		whpxKey = "doctor.whpx.hypervisor_off"
 	case host.WHPXNoHypervisor:
 		whpxKey = "doctor.whpx.no_hv"
 	case host.WHPXMissing:
@@ -285,6 +289,12 @@ func formatGPUCompatNote(loc i18n.Locale, g host.GPUInfo) string {
 	}
 }
 
+func activateRuntime(ctx context.Context, cfg *config.Config, loc i18n.Locale, commit string) error {
+	return rt.Activate(ctx, cfg, commit, func(warning error) {
+		fmt.Fprintln(os.Stderr, i18n.FormatCLIError(loc, warning))
+	})
+}
+
 func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: lemon-unr runtime <available|fetch|install|list|use|remove>")
@@ -301,8 +311,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 			}
 			return err
 		}
-		cfg.ActiveRuntime = inst.Commit
-		if err := config.Save("", cfg); err != nil {
+		if err := activateRuntime(context.Background(), cfg, loc, inst.Commit); err != nil {
 			return err
 		}
 		fmt.Println(i18n.T(loc, "runtime.installed", inst.Commit, inst.Dir))
@@ -337,21 +346,14 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: lemon-unr runtime use <commit>")
 		}
-		list, err := rt.List(cfg)
-		if err != nil {
+		if err := activateRuntime(context.Background(), cfg, loc, args[1]); err != nil {
+			if errors.Is(err, rt.ErrNotFound) {
+				return errors.New(i18n.T(loc, "runtime.not_found", args[1]))
+			}
 			return err
 		}
-		for _, item := range list {
-			if item.Commit == args[1] {
-				cfg.ActiveRuntime = item.Commit
-				if err := config.Save("", cfg); err != nil {
-					return err
-				}
-				fmt.Println(i18n.T(loc, "runtime.activated", item.Commit))
-				return nil
-			}
-		}
-		return fmt.Errorf("%s", i18n.T(loc, "runtime.not_found", args[1]))
+		fmt.Println(i18n.T(loc, "runtime.activated", args[1]))
+		return nil
 	case "remove", "rm", "delete":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: lemon-unr runtime remove <commit>")
@@ -419,6 +421,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		cpus := fs.Int("cpus", 8, "vCPU count")
 		mem := fs.String("memory", "16G", "RAM size (e.g. 8G, 16G)")
 		diskSize := fs.String("disk-size", "128G", "New disk size (e.g. 128G)")
+		disk := fs.String("disk", "", "Existing disk image or Windows raw partition path")
+		diskMode := fs.String("disk-mode", "", "Existing disk attach mode (copy, in-place)")
+		diskCache := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
 		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
 		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
 		network := fs.Bool("network", true, "Enable virtual NAT network")
@@ -450,6 +455,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			if err != nil {
 				return err
 			}
+			if strings.TrimSpace(*disk) != "" || strings.TrimSpace(*diskMode) != "" || strings.TrimSpace(*diskCache) != "" {
+				return fmt.Errorf("--disk, --disk-mode, and --disk-cache are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
+			}
 			req := driver.CreateRequest{
 				DriverID: drv.ID(),
 				Name:     name,
@@ -471,6 +479,14 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			}
 			return nil
 		}
+		if !active.Manifest.HasCapability("win32-native-aio") {
+			if dcache := strings.TrimSpace(*diskCache); dcache != "" && !strings.EqualFold(dcache, "default") {
+				return errors.New(i18n.T(loc, "validate.disk_cache_requires_runtime"))
+			}
+			if reims.IsWindowsRawDevicePath(*disk) {
+				return errors.New(i18n.T(loc, "validate.raw_disk_requires_runtime"))
+			}
+		}
 		startAfterCreate := *start
 		opts := reims.CreateOpts{
 			Name:      name,
@@ -479,6 +495,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			CPUs:      *cpus,
 			Memory:    *mem,
 			DiskSize:  *diskSize,
+			Disk:      strings.TrimSpace(*disk),
+			DiskMode:  strings.TrimSpace(*diskMode),
+			DiskCache: strings.TrimSpace(*diskCache),
 			GPU:       *gpu,
 			Capture:   capture,
 			SSHPort:   *sshPort,
@@ -608,6 +627,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		fs := flag.NewFlagSet("vm set", flag.ContinueOnError)
 		cpus := fs.Int("cpus", 0, "vCPU count")
 		mem := fs.String("memory", "", "RAM size")
+		diskCache := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
 		gpu := fs.String("gpu", "", "GPU selector or Vulkan ICD JSON")
 		res := fs.String("resolution", "", "Window resolution WIDTHxHEIGHT")
 		audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
@@ -625,6 +645,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			Name:         fs.Arg(0),
 			CPUs:         *cpus,
 			Memory:       *mem,
+			DiskCache:    strings.TrimSpace(*diskCache),
 			GPU:          *gpu,
 			Resolution:   *res,
 			AudioBackend: strings.TrimSpace(*audioBackend),
@@ -659,6 +680,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		defer release()
 		if d.State == "stopped" && reims.HasSuspendState(d.Directory) {
 			return i18n.NewCodedError(loc, "E_SET_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": setOpts.Name}, nil)
+		}
+		if strings.TrimSpace(setOpts.DiskCache) != "" && !active.Manifest.HasCapability("win32-native-aio") {
+			return errors.New(i18n.T(loc, "validate.disk_cache_requires_runtime"))
 		}
 		if issues := reims.ValidateSetLocalized(setOpts, d, host.Inspect(cfg.DataRoot), loc); len(issues) > 0 {
 			return fmt.Errorf("%s", issues[0].Message)
@@ -799,4 +823,36 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	default:
 		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))
 	}
+}
+
+func cmdHost(cfg *config.Config, args []string) error {
+	if len(args) == 0 || args[0] != "raw-disks" {
+		return fmt.Errorf("usage: lemon-unr host raw-disks [--json]")
+	}
+	fs := flag.NewFlagSet("host raw-disks", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Output JSON")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	list, err := host.ListRawPartitions(cfg.DataRoot)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(list)
+	}
+	if len(list) == 0 {
+		fmt.Println("No eligible unmounted raw partitions or offline disks found.")
+		return nil
+	}
+	for _, c := range list {
+		apfs := ""
+		if c.IsAPFS {
+			apfs = " [APFS]"
+		}
+		fmt.Printf("%-46s  %7.1f GiB  disk=%d part=%d%s\n", c.DevicePath, float64(c.SizeBytes)/float64(1<<30), c.DiskNumber, c.PartitionNumber, apfs)
+	}
+	return nil
 }

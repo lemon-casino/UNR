@@ -151,6 +151,12 @@
   },
   "runtime.empty": "尚未安装任何便携运行时。",
   "runtime.install_in_use": "停止使用此运行时的虚拟机后再试一次导入",
+  "runtime.installed_not_activated": {
+    "message": "运行时 {commit} 已安装，点击「激活」重试",
+    "$params": [
+      "commit"
+    ]
+  },
   "runtime.not_found": {
     "message": "未找到运行时 \"{name}\"",
     "$params": [
@@ -210,6 +216,10 @@
     ]
   },
   "err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `lemon-unr runtime install <归档路径>`",
+  "err.qemu_aslr.cancelled": "已取消 Windows 管理员授权，QEMU ASLR 设置保持原样",
+  "err.qemu_aslr.image_policy": "Windows 已按程序名为 qemu-system-x86_64.exe 配置防护，已跳过此运行时的 ASLR 规则。可在 Windows 安全中心的「漏洞保护 → 程序设置」中管理 QEMU 的 ASLR",
+  "err.runtime_changed": "操作期间运行时已切换，请重试以使用当前选定的版本。",
+  "runtime.qemu_aslr.warning": "本次启动未能确认 QEMU 的 ASLR 设置。可在「内核」页关闭再开启 ASLR 以重试。",
   "err.vm_not_running": "虚拟机 {name} 未运行",
   "err.fullscreen_vmware_svga": "在 {name} 的 QEMU 窗口中按 Ctrl+Alt+F 切换全屏",
   "err.vm_window_not_found": "找不到 {name} 的显示窗口",
@@ -412,7 +422,11 @@
   "validate.missing_release": "请选择要离线安装的 macOS 版本",
   "validate.invalid_disk_size": "新建磁盘上限不能小于 32G（推荐 128G）",
   "validate.disk_not_found": "所选虚拟磁盘文件不存在",
+  "validate.raw_disk_in_place_only": "Windows 裸分区或物理盘路径仅支持原地直挂（in-place）",
+  "validate.raw_disk_requires_runtime": "当前运行时不支持 Windows 裸分区/物理盘直通，请更新至新版运行时",
   "validate.invalid_disk_controller": "磁盘控制器仅支持 nvme、ahci 或 virtio",
+  "validate.invalid_disk_cache": "磁盘缓存策略仅支持 default、writeback、none 或 unsafe",
+  "validate.disk_cache_requires_runtime": "当前运行时不支持 --disk-cache，请更新至新版运行时",
   "validate.installer_not_found": "所选安装镜像文件不存在",
   "validate.gpu_icd_not_found": "所选 Vulkan ICD JSON 文件不存在",
   "validate.invalid_resolution": "分辨率格式须为 宽x高（如 1920x1080）",
@@ -1188,5 +1202,11 @@
       "name",
       "dir"
     ]
-  }
+  },
+  "doctor.whpx.hypervisor_off": "未随系统启动（BIOS 虚拟化已开启，Hypervisor 启动已关闭；启用并重启 Windows 后可用）",
+  "err.whpx_hypervisor_off": "Windows Hypervisor 启动项当前处于关闭状态（常见于兼容独占模式的 VMware）。在「设置」或「内核」页启用并手动重启 Windows 后再启动虚拟机",
+  "err.hypervisor.busy_vms": "关闭所有运行中或正在切换状态的虚拟机后再更改系统虚拟化启动设置",
+  "err.hypervisor.busy_tasks": "等待虚拟机创建任务结束或取消后再更改系统虚拟化启动设置",
+  "err.hypervisor.set_failed": "未能修改 Windows Hypervisor 启动设置",
+  "err.hypervisor.unsupported": "当前系统不支持切换 Windows Hypervisor 启动设置"
 }

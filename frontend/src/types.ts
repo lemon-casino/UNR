@@ -46,7 +46,8 @@ export type Optimization = Model<host.Optimization> & {
 }
 
 export type HostReport = Omit<Model<host.Report>, 'gpus' | 'recommended_gpu'> & {
-  whpx: 'ready' | 'no_hypervisor' | 'missing' | 'unsupported'
+  whpx: 'ready' | 'hypervisor_off' | 'no_hypervisor' | 'missing' | 'unsupported'
+  pending_hypervisor_boot?: 'auto' | 'off' | ''
   gpus: GPUInfo[]
   recommended_gpu?: GPUInfo
 }
@@ -134,10 +135,13 @@ export type DiskSnapshot = reims.DiskSnapshot
 export type StorageBreakdown = Model<app.StorageBreakdown>
 export type SetOpts = reims.SetOpts
 
+export type DiskCache = 'default' | 'writeback' | 'none' | 'unsafe'
+
 export type CreateOpts = Model<reims.CreateOpts> & {
   source_mode?: 'offline' | 'apple' | 'installer' | 'disk'
   disk_mode?: 'copy' | 'in-place'
   disk_controller?: 'nvme' | 'ahci' | 'virtio'
+  disk_cache?: DiskCache
   graphics: 'reims-vgpu' | 'vmware-svga'
   cpus: number
   memory: string

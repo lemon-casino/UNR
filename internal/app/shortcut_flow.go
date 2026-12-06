@@ -83,16 +83,16 @@ func (a *App) SetShortcutRemap(raw config.ShortcutRemapConfig) (config.ShortcutR
 	if err != nil {
 		return config.ShortcutRemapConfig{}, err
 	}
+	if err := a.setPreference(func(cfg *config.Config) {
+		cp := config.CloneShortcutRemapConfig(norm)
+		cfg.ShortcutRemap = &cp
+	}); err != nil {
+		return config.ShortcutRemapConfig{}, err
+	}
 	a.mu.Lock()
-	cp := config.CloneShortcutRemapConfig(norm)
-	a.cfg.ShortcutRemap = &cp
-	err = config.Save("", a.cfg)
 	sb := a.shortcutBridge
 	ctx := a.ctx
 	a.mu.Unlock()
-	if err != nil {
-		return config.ShortcutRemapConfig{}, err
-	}
 	if sb != nil {
 		sb.Configure(norm.Enabled, configToHostShortcutRules(norm))
 	}

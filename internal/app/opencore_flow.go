@@ -31,19 +31,14 @@ func (a *App) populateGuestLangDetail(d *reims.VMDetail) {
 // prep returns the shared start/OpenCore helpers (internal/vmstart) for one VM,
 // logging to that VM's log panel.
 func (a *App) prep(name string) (*vmstart.Prep, error) {
-	a.mu.Lock()
-	cfg := *a.cfg
-	a.mu.Unlock()
-	return vmstart.New(cfg, func(line string) { a.emitLog(name, line) })
+	return vmstart.New(a.runtimeConfig(), func(line string) { a.emitLog(name, line) })
 }
 
 // GetVMSMBIOS reads the VM's OpenCore PlatformInfo > Generic identity
 // (SystemProductName, SystemSerialNumber, MLB, SystemUUID, and read-only ROM).
 // Values are returned directly to the UI and never written to app or VM logs.
 func (a *App) GetVMSMBIOS(name string) (opencore.SMBIOSIdentity, error) {
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
@@ -75,9 +70,7 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err

@@ -936,6 +936,7 @@ export namespace config {
 	    auto_pin_pcores: boolean;
 	    default_gpu?: string;
 	    runtime_channel?: string;
+	    qemu_aslr?: boolean;
 	    app_update_channel?: string;
 	    minimize_to_tray?: boolean;
 	    sync_host_memory_smbios?: boolean;
@@ -944,6 +945,7 @@ export namespace config {
 	    shortcut_remap?: ShortcutRemapConfig;
 	    fullscreen_hotkey_enabled?: boolean;
 	    fullscreen_hotkey?: string;
+	    enable_hypervisor_switch?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -957,6 +959,7 @@ export namespace config {
 	        this.auto_pin_pcores = source["auto_pin_pcores"];
 	        this.default_gpu = source["default_gpu"];
 	        this.runtime_channel = source["runtime_channel"];
+	        this.qemu_aslr = source["qemu_aslr"];
 	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];
@@ -965,6 +968,7 @@ export namespace config {
 	        this.shortcut_remap = this.convertValues(source["shortcut_remap"], ShortcutRemapConfig);
 	        this.fullscreen_hotkey_enabled = source["fullscreen_hotkey_enabled"];
 	        this.fullscreen_hotkey = source["fullscreen_hotkey"];
+	        this.enable_hypervisor_switch = source["enable_hypervisor_switch"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1319,6 +1323,10 @@ export namespace host {
 	    free_disk_gb: number;
 	    whpx: string;
 	    whpx_caps: WHPXCapabilities;
+	    firmware_virt_enabled?: boolean;
+	    hvci_enabled?: boolean;
+	    vbs_running?: boolean;
+	    pending_hypervisor_boot?: string;
 	    needs_cold_reboot_workaround: boolean;
 	    gpus: GPUInfo[];
 	    vulkan_probe_error?: string;
@@ -1369,6 +1377,10 @@ export namespace host {
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];
 	        this.whpx_caps = this.convertValues(source["whpx_caps"], WHPXCapabilities);
+	        this.firmware_virt_enabled = source["firmware_virt_enabled"];
+	        this.hvci_enabled = source["hvci_enabled"];
+	        this.vbs_running = source["vbs_running"];
+	        this.pending_hypervisor_boot = source["pending_hypervisor_boot"];
 	        this.needs_cold_reboot_workaround = source["needs_cold_reboot_workaround"];
 	        this.gpus = this.convertValues(source["gpus"], GPUInfo);
 	        this.vulkan_probe_error = source["vulkan_probe_error"];
@@ -2774,6 +2786,7 @@ export namespace reims {
 	    disk?: string;
 	    disk_mode?: string;
 	    disk_controller?: string;
+	    disk_cache?: string;
 	    graphics?: string;
 	    gpu?: string;
 	    resolution?: string;
@@ -2806,6 +2819,7 @@ export namespace reims {
 	        this.disk = source["disk"];
 	        this.disk_mode = source["disk_mode"];
 	        this.disk_controller = source["disk_controller"];
+	        this.disk_cache = source["disk_cache"];
 	        this.graphics = source["graphics"];
 	        this.gpu = source["gpu"];
 	        this.resolution = source["resolution"];
@@ -2884,6 +2898,7 @@ export namespace reims {
 	    graphics?: string;
 	    displays?: number;
 	    disk_controller?: string;
+	    disk_cache?: string;
 	    resolution?: string;
 	    auto_resolution?: boolean;
 	    borderless?: boolean;
@@ -2913,6 +2928,7 @@ export namespace reims {
 	        this.graphics = source["graphics"];
 	        this.displays = source["displays"];
 	        this.disk_controller = source["disk_controller"];
+	        this.disk_cache = source["disk_cache"];
 	        this.resolution = source["resolution"];
 	        this.auto_resolution = source["auto_resolution"];
 	        this.borderless = source["borderless"];
@@ -2988,6 +3004,7 @@ export namespace reims {
 	    memory: string;
 	    disk: string;
 	    disk_controller: string;
+	    disk_cache: string;
 	    graphics: string;
 	    display: string;
 	    displays: number;
@@ -3040,6 +3057,7 @@ export namespace reims {
 	        this.memory = source["memory"];
 	        this.disk = source["disk"];
 	        this.disk_controller = source["disk_controller"];
+	        this.disk_cache = source["disk_cache"];
 	        this.graphics = source["graphics"];
 	        this.display = source["display"];
 	        this.displays = source["displays"];

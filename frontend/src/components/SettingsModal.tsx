@@ -42,7 +42,7 @@ import {
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { useVMStats } from '../lib/vmStats'
 import { createVMSettingRequests, type VMSettingState } from '../lib/vmSettingRequests'
-import { DiskCompactResult, DiskResizeResult, DisplayInfo, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, PortConflict, PortForwardBindAddr, PortForwardItem, PortForwardProtocol, ProxyShareConfig, ProxyShareMode, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, SSHProbeResult, ValidationIssue, VMAffinityStatus, VMDetail, VMNetworkStatus, VMStats } from '../types'
+import { DiskCache, DiskCompactResult, DiskResizeResult, DisplayInfo, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, PortConflict, PortForwardBindAddr, PortForwardItem, PortForwardProtocol, ProxyShareConfig, ProxyShareMode, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, SSHProbeResult, ValidationIssue, VMAffinityStatus, VMDetail, VMNetworkStatus, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
@@ -83,6 +83,7 @@ const FIELD_CAT: Record<Field, Cat> = {
   displays: 'display',
   borderless: 'display',
   disk_controller: 'storage',
+  disk_cache: 'storage',
   network: 'storage',
   ssh_port: 'storage',
   capture: 'input',
@@ -137,6 +138,7 @@ function same(field: Field, a: SetOpts[Field], b: SetOpts[Field]): boolean {
     case 'log_level':
     case 'extra_args':
     case 'audio_backend':
+    case 'disk_cache':
     case 'guest_lang': return String(a ?? '').trim() === String(b ?? '').trim()
     default: return a === b
   }
@@ -153,6 +155,7 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
     graphics: detail.graphics,
     displays: detail.displays || 1,
     disk_controller: detail.disk_controller,
+    disk_cache: (detail.disk_cache as DiskCache) || 'default',
     resolution: detail.resolution,
     auto_resolution: !!detail.auto_resolution,
     borderless: detail.borderless,
@@ -176,6 +179,7 @@ interface Props {
   stats?: VMStats | null
   host: HostReport
   fixedModeSupported?: boolean
+  diskCacheSupported?: boolean
   optimizations?: Optimization[]
   running: boolean
   onCopy?: (text: string) => void
@@ -191,7 +195,7 @@ interface Props {
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fixedModeSupported = false, optimizations, running, onCopy, onTypeText, typingBusy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onToast, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fixedModeSupported = false, diskCacheSupported = false, optimizations, running, onCopy, onTypeText, typingBusy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onToast, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -1450,8 +1454,12 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
     </>
   )
 
+  const isRawDevice = /^\\\\\.\\(physicaldrive|harddiskvolume|harddisk|volume\{)|^\\\\\?\\volume\{/i.test((detail.disk ?? '').trim().replace(/\//g, '\\'))
+  const resizeDisabled = running || isRawDevice
+  const resizeReason = isRawDevice ? tr('diskResizeRawDisabled') : tr('stopBeforeDiskOp')
+
   const handleResizeDisk = async () => {
-    if (running || diskOpBusy || !resizeInput.trim()) return
+    if (resizeDisabled || diskOpBusy || !resizeInput.trim()) return
     const vmName = detail.name
     setErr('')
     setDiskOpBusy('resize')
@@ -1471,7 +1479,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
   }
 
   const diskStats = liveStats ?? stats
-  const isQcow2 = !diskStats?.disk_format || diskStats.disk_format === 'qcow2'
+  const isQcow2 = !isRawDevice && (!diskStats?.disk_format || diskStats.disk_format === 'qcow2')
   const diskRewriteBaseReason = running ? tr('stopBeforeDiskOp')
     : (diskStats?.disk_snapshot_count ?? 0) > 0 ? tr('diskRewriteSnapshots')
     : (diskStats?.disk_backing_depth ?? 0) > 0 ? tr('diskRewriteOverlay')
@@ -1573,11 +1581,47 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
             />
           }
         />
+        {(() => {
+          const cacheVal = (form.disk_cache as DiskCache) || 'default'
+          const cacheBaseDesc = cacheVal === 'writeback'
+            ? tr('diskCacheDescWriteback')
+            : cacheVal === 'none'
+              ? tr('diskCacheDescNone')
+              : cacheVal === 'unsafe'
+                ? tr('diskCacheDescUnsafe')
+                : tr('diskCacheDescDefault')
+          const cacheDisabled = !diskCacheSupported && cacheVal === 'default'
+          const cacheDesc = !diskCacheSupported && cacheVal !== 'default'
+            ? `${cacheBaseDesc} · ${tr('diskCacheRequiresRuntime')}`
+            : cacheBaseDesc
+          return (
+            <SetRow
+              {...rowProps('disk_cache')}
+              disabled={cacheDisabled}
+              reason={tr('diskCacheRequiresRuntime')}
+              title={tr('diskCacheTitle')}
+              desc={cacheDesc}
+              control={
+                <Segmented<DiskCache>
+                  label={tr('diskCacheTitle')}
+                  value={cacheVal}
+                  onChange={(disk_cache) => set({ disk_cache })}
+                  options={[
+                    { value: 'default', label: tr('diskCacheOptionDefault') },
+                    { value: 'writeback', label: tr('diskCacheOptionWriteback'), disabled: !diskCacheSupported },
+                    { value: 'none', label: tr('diskCacheOptionNone'), disabled: !diskCacheSupported },
+                    { value: 'unsafe', label: tr('diskCacheOptionUnsafe'), disabled: !diskCacheSupported },
+                  ]}
+                />
+              }
+            />
+          )
+        })()}
         <SetRow
           title={tr('diskResizeTitle')}
           desc={tr('diskResizeDesc')}
-          disabled={running}
-          reason={tr('stopBeforeDiskOp')}
+          disabled={resizeDisabled}
+          reason={resizeReason}
           block={
             <div className="stack-2">
               <div className="hstack">
@@ -1588,7 +1632,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
                       type="button"
                       className="preset"
                       aria-pressed={resizeInput === v}
-                      disabled={running || !!diskOpBusy}
+                      disabled={resizeDisabled || !!diskOpBusy}
                       onClick={() => setResizeInput(v)}
                     >
                       {v}
@@ -1603,14 +1647,14 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
                   value={resizeInput}
                   spellCheck={false}
                   autoComplete="off"
-                  disabled={running || !!diskOpBusy}
+                  disabled={resizeDisabled || !!diskOpBusy}
                   onChange={(e) => setResizeInput(e.target.value)}
                   placeholder="+64G / 256G"
                 />
                 <Button
                   variant="secondary"
                   busy={diskOpBusy === 'resize'}
-                  disabled={running || !!diskOpBusy || !resizeInput.trim()}
+                  disabled={resizeDisabled || !!diskOpBusy || !resizeInput.trim()}
                   onClick={handleResizeDisk}
                 >
                   {tr('diskResizeAction')}

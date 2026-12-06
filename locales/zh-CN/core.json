@@ -139,6 +139,7 @@
   "taskRuntime": "安装运行时 {v}",
   "toastRuntimeReady": "运行时 {v} 已安装",
   "failRuntime": "运行时安装失败",
+  "runtimeActivationFailed": "运行时激活失败",
   "toastSaved": "已保存",
   "toastSavedNextStart": "已保存，下次启动生效",
   "toastCopied": "已复制",

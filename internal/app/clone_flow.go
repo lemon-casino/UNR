@@ -52,9 +52,7 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_SAME_NAME", "err.clone.same_name", nil, nil)
 	}
 
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
@@ -82,6 +80,9 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 	srcDisk := src.DiskPath()
 	if srcDisk == "" {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_NO_DISK", "err.clone.no_disk", i18n.Vars{"name": sourceName}, nil)
+	}
+	if reims.IsWindowsRawDevicePath(srcDisk) {
+		return fmt.Errorf("cannot derive a CoW clone from a raw disk partition")
 	}
 	if _, err := os.Stat(srcDisk); err != nil {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_DISK_MISSING", "err.clone.disk_missing", i18n.Vars{"path": srcDisk}, err)

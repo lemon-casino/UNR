@@ -16,9 +16,7 @@ import (
 // the guest.
 func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error) {
 	loc := a.locale()
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
@@ -41,6 +39,9 @@ func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error)
 	diskPath := d.DiskPath()
 	if diskPath == "" {
 		return reims.DiskResizeResult{}, fmt.Errorf("VM %s has no disk path", name)
+	}
+	if reims.IsWindowsRawDevicePath(diskPath) {
+		return reims.DiskResizeResult{}, fmt.Errorf("raw disk partitions cannot be resized here")
 	}
 	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
 	if err != nil {
@@ -81,9 +82,7 @@ func (a *App) OptimizeVMDisk(name string) (reims.DiskCompactResult, error) {
 
 func (a *App) runCompactVMDisk(name string, opts reims.CompactDiskOptions) (reims.DiskCompactResult, error) {
 	loc := a.locale()
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
@@ -106,6 +105,9 @@ func (a *App) runCompactVMDisk(name string, opts reims.CompactDiskOptions) (reim
 	diskPath := d.DiskPath()
 	if diskPath == "" {
 		return reims.DiskCompactResult{}, fmt.Errorf("VM %s has no disk path", name)
+	}
+	if reims.IsWindowsRawDevicePath(diskPath) {
+		return reims.DiskCompactResult{}, fmt.Errorf("raw disk partitions cannot be compacted")
 	}
 	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
 	if err != nil {

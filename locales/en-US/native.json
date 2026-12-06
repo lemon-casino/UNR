@@ -151,6 +151,12 @@
   },
   "runtime.empty": "No portable runtimes installed.",
   "runtime.install_in_use": "Stop the VMs using this runtime and try the import again",
+  "runtime.installed_not_activated": {
+    "message": "Runtime {commit} is installed. Select Activate to retry activation.",
+    "$params": [
+      "commit"
+    ]
+  },
   "runtime.not_found": {
     "message": "runtime \"{name}\" not found",
     "$params": [
@@ -210,6 +216,10 @@
     ]
   },
   "err.runtime_not_installed": "no active portable runtime found; run `lemon-unr runtime install <archive>` first",
+  "err.qemu_aslr.cancelled": "Windows authorization was canceled before the QEMU ASLR changes were applied",
+  "err.qemu_aslr.image_policy": "Windows already has a program-wide rule for qemu-system-x86_64.exe, so this runtime’s ASLR rule was skipped. Manage QEMU’s ASLR in Windows Security under Exploit protection → Program settings.",
+  "err.runtime_changed": "The selected runtime changed during this operation. Retry to use the current selection.",
+  "runtime.qemu_aslr.warning": "Starting without confirmed QEMU ASLR settings. To retry, turn ASLR off and on in Engine.",
   "err.vm_not_running": "VM {name} is not running",
   "err.fullscreen_vmware_svga": "Press Ctrl+Alt+F in the QEMU window for {name} to toggle full screen",
   "err.vm_window_not_found": "Couldn’t find the display window for {name}",
@@ -412,7 +422,11 @@
   "validate.missing_release": "Choose the macOS release to install offline",
   "validate.invalid_disk_size": "New disk size must be at least 32G (recommended 128G)",
   "validate.disk_not_found": "Selected disk image file does not exist",
+  "validate.raw_disk_in_place_only": "Windows raw partitions and physical drives only support in-place mode",
+  "validate.raw_disk_requires_runtime": "The active runtime does not support Windows raw partition/drive passthrough; update to a newer runtime",
   "validate.invalid_disk_controller": "Disk controller must be nvme, ahci, or virtio",
+  "validate.invalid_disk_cache": "Disk cache mode must be default, writeback, none, or unsafe",
+  "validate.disk_cache_requires_runtime": "The active runtime does not support --disk-cache; update to a newer runtime",
   "validate.installer_not_found": "Selected installer image file does not exist",
   "validate.gpu_icd_not_found": "Selected Vulkan ICD JSON file does not exist",
   "validate.invalid_resolution": "Resolution must match WIDTHxHEIGHT (e.g. 1920x1080)",
@@ -1188,5 +1202,11 @@
       "name",
       "dir"
     ]
-  }
+  },
+  "doctor.whpx.hypervisor_off": "Turned off on boot (BIOS virtualization is on, hypervisor launch is off; enable and restart Windows)",
+  "err.whpx_hypervisor_off": "Windows Hypervisor launch is currently turned off (commonly used for exclusive-mode VMware). Enable it in Settings or on the Engine page and restart Windows before starting the VM",
+  "err.hypervisor.busy_vms": "Stop all running or transitioning virtual machines before changing host virtualization boot settings",
+  "err.hypervisor.busy_tasks": "Wait for active VM creation tasks to finish or cancel them before changing host virtualization boot settings",
+  "err.hypervisor.set_failed": "Could not update Windows Hypervisor boot settings",
+  "err.hypervisor.unsupported": "Switching Windows Hypervisor boot settings is only supported on Windows"
 }

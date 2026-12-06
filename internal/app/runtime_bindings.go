@@ -78,11 +78,11 @@ func (a *App) SetRuntimeChannel(channel string) error {
 	default:
 		return fmt.Errorf("unknown channel %q", channel)
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.RuntimeChannel = channel
+	if err := a.setPreference(func(cfg *config.Config) { cfg.RuntimeChannel = channel }); err != nil {
+		return err
+	}
 	forgetRemoteRuntimes()
-	return config.Save("", a.cfg)
+	return nil
 }
 
 // InstallRuntimeOnline downloads, verifies and installs a published runtime
@@ -171,11 +171,7 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 		r.Commit = inst.Commit
 	}
 
-	a.mu.Lock()
-	a.cfg.ActiveRuntime = r.Commit
-	err = config.Save("", a.cfg)
-	a.mu.Unlock()
-	if err != nil {
+	if err := a.activateInstalledRuntime(cfg, r.Commit); err != nil {
 		return "", err
 	}
 	if r.SourceRepo != "" {
@@ -210,11 +206,7 @@ func (a *App) SetAppUpdateChannel(channel string) error {
 	default:
 		return fmt.Errorf("unknown app update channel %q", channel)
 	}
-	a.mu.Lock()
-	a.cfg.AppUpdateChannel = channel
-	err := config.Save("", a.cfg)
-	a.mu.Unlock()
-	if err != nil {
+	if err := a.setPreference(func(cfg *config.Config) { cfg.AppUpdateChannel = channel }); err != nil {
 		return err
 	}
 	appUpdateCache.Lock()

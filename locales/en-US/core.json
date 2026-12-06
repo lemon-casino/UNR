@@ -139,6 +139,7 @@
   "taskRuntime": "Installing runtime {v}",
   "toastRuntimeReady": "Runtime {v} installed",
   "failRuntime": "Runtime install failed",
+  "runtimeActivationFailed": "Runtime activation failed",
   "toastSaved": "Saved",
   "toastSavedNextStart": "Saved — applies on next start",
   "toastCopied": "Copied",

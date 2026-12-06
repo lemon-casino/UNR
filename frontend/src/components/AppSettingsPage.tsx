@@ -9,10 +9,11 @@ import {
   splitFullscreenHotkey,
 } from '../lib/fullscreenHotkey'
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
+import { buildHypervisorSettingsView, hasHypervisorBlockingWork } from '../lib/hypervisor'
 import { macKeycaps, shortcutDisplayLabel, winKeycaps } from '../lib/shortcuts'
-import { AppState, Locale, ResolvedLocalePack, ShortcutBinding, ShortcutRemapConfig } from '../types'
+import { AppState, Locale, ResolvedLocalePack, ShortcutBinding, ShortcutRemapConfig, Task } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
-import { ConfirmDialog } from '../ui/dialog'
+import { ConfirmDialog, Modal } from '../ui/dialog'
 import { PopupSelect, Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 import { ShortcutEditorDialog, ShortcutEditorMode } from './ShortcutEditorDialog'
@@ -61,17 +62,19 @@ interface Props {
   state: AppState
   locale: Locale
   locales?: ResolvedLocalePack[]
+  tasks?: Task[]
   themeMode: ThemeMode
   canLight?: boolean
   canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
   onSetLocale: (l: Locale) => void
   onRefresh: () => void
+  onToast?: (title: string) => void
   onError: (title: string, e: unknown) => void
 }
 
 export const AppSettingsPage: React.FC<Props> = ({
-  state, locale, locales, themeMode, canLight = true, canDark = true, onThemeMode, onSetLocale, onRefresh, onError,
+  state, locale, locales, tasks, themeMode, canLight = true, canDark = true, onThemeMode, onSetLocale, onRefresh, onToast, onError,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { host, config, optimizations } = state
@@ -510,6 +513,40 @@ export const AppSettingsPage: React.FC<Props> = ({
   const hotkeyParts = splitFullscreenHotkey(hotkeyStatus.hotkey)
   const isDefaultHotkey = hotkeyStatus.hotkey === hotkeyStatus.default_hotkey
 
+  const [hypervisorBusy, setHypervisorBusy] = useState(false)
+  const [confirmHypervisor, setConfirmHypervisor] = useState<{ enable: boolean; isUndo: boolean } | null>(null)
+  const blockingWork = hasHypervisorBlockingWork(state.vms, state.transitions, tasks)
+  const hvView = buildHypervisorSettingsView(locale, host, config, blockingWork)
+
+  const openCoreIsolation = async () => {
+    try {
+      await api.OpenWindowsCoreIsolation()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    }
+  }
+
+  const runSetHypervisorBoot = async (target: { enable: boolean; isUndo: boolean }) => {
+    setConfirmHypervisor(null)
+    setHypervisorBusy(true)
+    try {
+      const changed = await api.SetHypervisorBoot(target.enable)
+      if (!changed) return
+      onToast?.(tr(
+        target.isUndo
+          ? 'toastHypervisorUndone'
+          : target.enable
+            ? 'toastHypervisorPendingOn'
+            : 'toastHypervisorPendingOff',
+      ))
+      onRefresh()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setHypervisorBusy(false)
+    }
+  }
+
   return (
     <div className="page rg-p-settings">
       <header className="page-head">
@@ -790,6 +827,68 @@ export const AppSettingsPage: React.FC<Props> = ({
       </section>
 
       <section className="section">
+        <div className="section-title">{tr('settingsVirtualization')}</div>
+        <div className="list">
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('hypervisorSwitchGateTitle')}</div>
+              <div className="row-sub">
+                {hvView.supported ? tr('hypervisorSwitchGateSub') : tr('whpxUnsupported')}
+              </div>
+            </div>
+            <div className="row-right">
+              <Switch
+                label={tr('hypervisorSwitchGateTitle')}
+                disabled={!hvView.supported || hypervisorBusy}
+                checked={hvView.gateEnabled}
+                onChange={(checked) => guard(() => api.SetEnableHypervisorSwitch(checked))()}
+              />
+            </div>
+          </div>
+          {hvView.expanded && (
+            <div className="row row-stack">
+              <div className="row-head">
+                <div className="row-main">
+                  <div className="row-title">
+                    {tr('hypervisorBootRowTitle')}
+                    <span className={`badge rg-p-badge ${hvView.badgeClass}`}>{hvView.badgeLabel}</span>
+                  </div>
+                  <div className="row-sub">{hvView.subLabel}</div>
+                </div>
+                <div className="row-right">
+                  <Tip label={tr('hypervisorStopVMsFirst')} disabled={!hvView.disableBlockedByVMs}>
+                    <span className="tip-anchor" tabIndex={hvView.disableBlockedByVMs ? 0 : undefined}>
+                      <Button
+                        variant={hvView.actionVariant}
+                        busy={hypervisorBusy}
+                        disabled={hypervisorBusy || hvView.disableBlockedByVMs}
+                        onClick={() => setConfirmHypervisor({ enable: hvView.targetEnable, isUndo: hvView.isUndo })}
+                      >
+                        {hvView.actionLabel}
+                      </Button>
+                    </span>
+                  </Tip>
+                </div>
+              </div>
+              {hvView.showHVCINotice && (
+                <div className="host-dns-extra">
+                  <div className="hypervisor-hvci-notice warn-text">
+                    <CircleAlert size={13} aria-hidden="true" />
+                    <span>
+                      {tr('hypervisorHVCINotice')}{' '}
+                      <button type="button" className="link-btn" onClick={() => void openCoreIsolation()}>
+                        {tr('hypervisorOpenCoreIsolation')}
+                      </button>
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="section">
         <div className="section-title">{tr('settingsAppearance')}</div>
         <div className="list">
           <div className="row">
@@ -986,6 +1085,41 @@ export const AppSettingsPage: React.FC<Props> = ({
           onCancel={() => setConfirmResetShortcuts(false)}
           onConfirm={() => void handleResetShortcuts()}
         />
+      )}
+
+      {confirmHypervisor && (
+        <Modal
+          className="md"
+          title={tr(confirmHypervisor.enable ? 'hypervisorConfirmOnTitle' : 'hypervisorConfirmOffTitle')}
+          closeLabel={tr('close')}
+          dismissable={!hypervisorBusy}
+          onClose={() => setConfirmHypervisor(null)}
+        >
+          <div className="dialog-body dialog-prose">
+            {confirmHypervisor.enable ? (
+              <p>{tr('hypervisorConfirmOnBody')}</p>
+            ) : (
+              <>
+                <p>{tr('hypervisorConfirmOffBody')}</p>
+                {(host.hvci_enabled || host.vbs_running) && (
+                  <p className="warn-text">{tr('hypervisorHVCINotice')}</p>
+                )}
+                <p>{tr('hypervisorConfirmOffBitLocker')}</p>
+              </>
+            )}
+          </div>
+          <div className="dialog-foot">
+            <span />
+            <span className="hstack">
+              <Button variant="ghost" disabled={hypervisorBusy} onClick={() => setConfirmHypervisor(null)}>
+                {tr('cancel')}
+              </Button>
+              <Button variant="primary" busy={hypervisorBusy} onClick={() => void runSetHypervisorBoot(confirmHypervisor)}>
+                {tr(confirmHypervisor.enable ? 'hypervisorConfirmEnableBtn' : 'hypervisorConfirmDisableBtn')}
+              </Button>
+            </span>
+          </div>
+        </Modal>
       )}
     </div>
   )

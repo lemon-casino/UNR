@@ -15,9 +15,7 @@ import (
 
 // ListSnapshots returns all internal qcow2 restore points for a VM, newest first.
 func (a *App) ListSnapshots(name string) ([]reims.DiskSnapshot, error) {
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return nil, err
@@ -27,7 +25,7 @@ func (a *App) ListSnapshots(name string) ([]reims.DiskSnapshot, error) {
 		return nil, err
 	}
 	diskPath := resolveVMDiskPath(d)
-	if diskPath == "" || !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
+	if diskPath == "" || reims.IsWindowsRawDevicePath(diskPath) || !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
 		return nil, nil
 	}
 	env := rt.BuildChildEnv(&cfgCopy, *active)
@@ -69,9 +67,7 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_INVALID", "err.snapshot.name_invalid", nil, err)
 	}
 
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
@@ -95,7 +91,7 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	if diskPath == "" {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_NO_DISK", "err.clone.no_disk", i18n.Vars{"name": name}, nil)
 	}
-	if !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
+	if reims.IsWindowsRawDevicePath(diskPath) || !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_QCOW2_ONLY", "err.snapshot.qcow2_only", nil, nil)
 	}
 	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)

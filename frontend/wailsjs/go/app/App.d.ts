@@ -82,6 +82,9 @@ export function EjectInstaller(arg1:string):Promise<void>;
 export function EnablePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function EnableWHPX():Promise<void>;
+export function SetEnableHypervisorSwitch(arg1:boolean):Promise<void>;
+export function SetHypervisorBoot(arg1:boolean):Promise<boolean>;
+export function OpenWindowsCoreIsolation():Promise<void>;
 
 export function EnterRecovery(arg1:string):Promise<void>;
 
@@ -268,6 +271,8 @@ export function SetLocale(arg1:string):Promise<void>;
 export function SetMinimizeToTray(arg1:boolean):Promise<void>;
 
 export function SetPluginSettings(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
+
+export function SetQEMUASLR(arg1:boolean):Promise<void>;
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
 

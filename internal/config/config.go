@@ -21,6 +21,7 @@ type Config struct {
 	// whether online install offers alpha runtimes (portable-runtime-spec.md §6).
 	// "candidate", the name used before 2026-11-28, is read as "alpha".
 	RuntimeChannel string `json:"runtime_channel,omitempty"`
+	QEMUASLR       bool   `json:"qemu_aslr,omitempty"`
 	// AppUpdateChannel is "stable" (default, also when empty), "alpha", or "dev":
 	// controls which Lemon-UNR client releases CheckAppUpdate offers, and whether
 	// previous executables/installers are kept on startup for rollback.
@@ -39,6 +40,10 @@ type Config struct {
 	ShortcutRemap           *ShortcutRemapConfig `json:"shortcut_remap,omitempty"`
 	FullscreenHotkeyEnabled bool                 `json:"fullscreen_hotkey_enabled,omitempty"`
 	FullscreenHotkey        string               `json:"fullscreen_hotkey,omitempty"`
+	// EnableHypervisorSwitch unlocks the Hyper-V / WHPX boot launch switch in
+	// Settings for users who alternate with exclusive-mode VMware. Off by
+	// default; toggling this preference alone never alters Windows boot config.
+	EnableHypervisorSwitch bool `json:"enable_hypervisor_switch,omitempty"`
 }
 
 // ShouldMinimizeToTray returns true when closing the main window should hide to tray.
@@ -196,11 +201,22 @@ func Load(path string) (*Config, error) {
 	if path == "" {
 		path = DefaultConfigPath()
 	}
-	raw, err := os.ReadFile(path)
+	cfg, err := LoadExisting(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Default(), nil
+	}
+	return cfg, err
+}
+
+// LoadExisting reads an existing config and reports a missing file to the caller.
+func LoadExisting(path string) (*Config, error) {
+	var raw []byte
+	err := retryFileConflict(func() error {
+		var readErr error
+		raw, readErr = os.ReadFile(path)
+		return readErr
+	})
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Default(), nil
-		}
 		return nil, err
 	}
 	cfg := Default()
@@ -248,7 +264,11 @@ func Save(path string, cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	return retryFileConflict(func() error { return os.Rename(tmp, path) })
 }
 
 func (c *Config) RuntimesDir() string  { return filepath.Join(c.DataRoot, "runtimes") }

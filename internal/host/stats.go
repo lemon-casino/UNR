@@ -76,6 +76,9 @@ func ComputeCPUPercent(prev, cur ProcessSample, logicalCPUs int) float64 {
 // InspectDiskUsage returns actual host bytes consumed and virtual logical capacity
 // for a .qcow2 or raw disk image without spawning qemu-img.
 func InspectDiskUsage(path string) (DiskUsage, error) {
+	if IsWindowsRawDevicePath(path) {
+		return DiskUsage{Path: path, Format: "raw"}, nil
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return DiskUsage{}, err

@@ -4,8 +4,10 @@ import '../i18n/domains/settings.gen'
 import '../i18n/domains/wizard.gen'
 import { I18nKey, t } from '../i18n'
 import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib/format'
+import { describeHostWHPX } from '../lib/hypervisor'
 import { AppState, Locale, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
+import { Switch } from '../ui/settings'
 import { api } from '../wails'
 import { sameRuntimeId } from '../lib/runtimeStatus'
 import { RuntimeOnline } from './RuntimeOnline'
@@ -13,19 +15,21 @@ import { RuntimeOnline } from './RuntimeOnline'
 interface Props {
   state: AppState
   locale: Locale
-  onRefresh: () => void
+  onRefresh: () => Promise<void>
   onNewVM?: () => void
   onError: (title: string, e: unknown) => void
   onToast?: (title: string) => void
   runtimeTask: Task | null
   onChannel: (alpha: boolean) => void
   onInstallRuntime: (commit: string) => void
+  onImportRuntime: () => Promise<void>
   onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onInstallRuntime, onImportRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
+  const [savingASLR, setSavingASLR] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState('')
   const [latestRuntimeCommit, setLatestRuntimeCommit] = useState('')
   const [removing, setRemoving] = useState('')
@@ -39,17 +43,12 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
     return () => { live = false }
   }, [state.config.data_root, state.vms?.length, state.runtimes?.length])
 
-  const whpx = {
-    ready: { short: tr('whpxReady'), hint: '', tone: 'ok' },
-    no_hypervisor: { short: tr('whpxNoHvShort'), hint: tr('whpxNoHv'), tone: 'warn' },
-    missing: { short: tr('whpxMissingShort'), hint: tr('whpxMissing'), tone: 'warn' },
-    unsupported: { short: tr('whpxUnsupportedShort'), hint: tr('whpxUnsupported'), tone: 'warn' },
-  }[host.whpx] ?? { short: host.whpx, hint: '', tone: 'warn' }
+  const whpx = describeHostWHPX(locale, host)
 
   const guard = (fn: () => Promise<unknown>) => async () => {
     try {
       await fn()
-      onRefresh()
+      await onRefresh()
     } catch (e) {
       onError(tr('failGeneric'), e)
     }
@@ -57,17 +56,31 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
 
   const enableWHPX = async () => {
     setEnabling(true)
-    await guard(() => api.EnableWHPX())()
-    setEnabling(false)
+    try {
+      const changed = await api.SetHypervisorBoot(true)
+      if (!changed) return
+      onToast?.(tr('toastHypervisorPendingOn'))
+      onRefresh()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setEnabling(false)
+    }
+  }
+
+  const setQEMUASLR = async (enabled: boolean) => {
+    setSavingASLR(true)
+    await guard(() => api.SetQEMUASLR(enabled))()
+    setSavingASLR(false)
   }
 
   const importRuntime = async () => {
     setImporting(true)
-    await guard(async () => {
-      const file = await api.PickFile(tr('importRuntime'), '*.tar.zst;*.zip')
-      if (file) await api.InstallRuntimeArchive(file)
-    })()
-    setImporting(false)
+    try {
+      await onImportRuntime()
+    } finally {
+      setImporting(false)
+    }
   }
 
   const removeRuntime = async (commit: string) => {
@@ -115,7 +128,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             {tr('whpxTitle')}
           </div>
           <div className={`tile-value ${whpx.tone}`}>{whpx.short}</div>
-          {host.whpx === 'missing' ? (
+          {whpx.canEnable ? (
             <Button variant="primary" className="tile-action" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
           ) : whpx.hint ? (
             <div className="tile-sub" title={whpx.hint}>{whpx.hint}</div>
@@ -206,6 +219,15 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             onCancel={onCancelTask}
             onLatestCommit={setLatestRuntimeCommit}
           />
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('qemuASLR')}</div>
+              <div className="row-sub">{tr('qemuASLRHint')}</div>
+            </div>
+            <div className="row-right">
+              <Switch label={tr('qemuASLR')} checked={!!config.qemu_aslr} disabled={savingASLR} onChange={setQEMUASLR} />
+            </div>
+          </div>
           {(runtimes ?? []).filter((rt) => !rt.active).map((rt) => (
             <div className="row" key={rt.commit}>
               <div className="row-main">

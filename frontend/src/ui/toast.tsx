@@ -1,10 +1,10 @@
 import * as RToast from '@radix-ui/react-toast'
-import { Check, CircleCheck, CircleX, X } from 'lucide-react'
+import { AlertTriangle, Check, CircleCheck, CircleX, X } from 'lucide-react'
 import React, { useCallback, useState } from 'react'
 import { IconButton } from './controls'
 
 export interface ToastInput {
-  kind: 'ok' | 'error'
+  kind: 'ok' | 'warning' | 'error'
   title: string
   description?: string
   errorCode?: string
@@ -59,7 +59,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onRemove, closeLabel }) => 
   return (
     <RToast.Root
       className={`toast ${item.kind}${item.rawDetail || item.action ? ' has-extra' : ''}`}
-      duration={expanded ? 600_000 : item.kind === 'error' ? 10_000 : item.action ? 8000 : 3000}
+      duration={expanded ? 600_000 : item.kind !== 'ok' ? 10_000 : item.action ? 8000 : 3000}
       onOpenChange={(open) => {
         if (!open) onRemove(item.id)
       }}
@@ -67,6 +67,8 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onRemove, closeLabel }) => 
       <div className="toast-main-row">
         {item.kind === 'ok' ? (
           <CircleCheck size={16} aria-hidden="true" />
+        ) : item.kind === 'warning' ? (
+          <AlertTriangle size={16} aria-hidden="true" />
         ) : (
           <CircleX size={16} aria-hidden="true" />
         )}

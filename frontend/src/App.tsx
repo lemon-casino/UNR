@@ -354,9 +354,22 @@ export const App: React.FC = () => {
 
   useEffect(() => () => { disposeActiveThemeAndLocaleFonts() }, [])
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const pushToast = toasts.push
+  useEffect(() => events.onRuntimeWarning((message) => {
+    const { summary, code, rawDetail } = parseAppError(message)
+    pushToast({
+      kind: 'warning',
+      title: summary,
+      errorCode: code,
+      rawDetail,
+      detailsLabel: t(locale, 'errRawDetailsToggle'),
+      copyDetailsLabel: t(locale, 'errCopyDetails'),
+    })
+  }), [locale, pushToast])
   const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
   const fixedModeSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'display-fixed-mode') ?? false
+  const diskCacheSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'win32-native-aio') ?? false
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
   const canSuspend = state?.can_suspend ?? false
   const fullscreenHotkey = state?.config.fullscreen_hotkey_enabled
@@ -498,6 +511,7 @@ export const App: React.FC = () => {
       await api.InstallRuntimeArchive(file)
       await refresh()
     } catch (e) {
+      if (parseAppError(e).code === 'E_RUNTIME_ACTIVATION') await refresh()
       fail(tr('failRuntime'), e)
     }
   }
@@ -601,7 +615,7 @@ export const App: React.FC = () => {
     const parsed = parseAppError(e)
     toasts.push({
       kind: 'error',
-      title,
+      title: parsed.code === 'E_RUNTIME_ACTIVATION' ? tr('runtimeActivationFailed') : title,
       description: parsed.summary,
       errorCode: parsed.code,
       rawDetail: parsed.rawDetail,
@@ -1285,12 +1299,14 @@ export const App: React.FC = () => {
                   state={state}
                   locale={locale}
                   locales={pluginUI?.locales}
+                  tasks={Object.values(taskMap)}
                   themeMode={effectiveThemeMode}
                   canLight={canLight}
                   canDark={canDark}
                   onThemeMode={setThemeMode}
                   onSetLocale={setLang}
                   onRefresh={refresh}
+                  onToast={(title) => toasts.push({ kind: 'ok', title })}
                   onError={fail}
                 />
               ) : selected === ABOUT_ID ? (
@@ -1320,6 +1336,7 @@ export const App: React.FC = () => {
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
                   onInstallRuntime={installRuntime}
+                  onImportRuntime={importRuntime}
                   onCancelTask={cancelTask}
                 />
               )}
@@ -1389,6 +1406,7 @@ export const App: React.FC = () => {
             stats={latestVMStats(detail.name)}
             host={state.host}
             fixedModeSupported={fixedModeSupported}
+            diskCacheSupported={diskCacheSupported}
             optimizations={state.optimizations}
             running={effectiveState === 'running'}
             onCopy={copy}

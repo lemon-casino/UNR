@@ -70,16 +70,20 @@ func (c *Client) LockCoWDisks(ctx context.Context, paths ...string) (func(), err
 		if path == "" {
 			continue
 		}
-		path = absoluteDiskPath(path)
+		if !IsWindowsRawDevicePath(path) {
+			path = absoluteDiskPath(path)
+		}
 		keys = append(keys, fmt.Sprintf("path-%x", sha256.Sum256([]byte(diskPathKey(path)))))
-		if info, err := os.Stat(path); err == nil {
-			volume, id, err := mediaFileID(path, info)
-			if err != nil {
+		if !IsWindowsRawDevicePath(path) {
+			if info, err := os.Stat(path); err == nil {
+				volume, id, err := mediaFileID(path, info)
+				if err != nil {
+					return nil, err
+				}
+				keys = append(keys, fmt.Sprintf("file-%x-%x", volume, id))
+			} else if !errors.Is(err, os.ErrNotExist) {
 				return nil, err
 			}
-			keys = append(keys, fmt.Sprintf("file-%x-%x", volume, id))
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
 		}
 	}
 
@@ -224,13 +228,18 @@ func (c *Client) RegisterCoWClone(ctx context.Context, o CreateOpts, stdout, std
 }
 
 func (c *Client) createWithDisk(ctx context.Context, o CreateOpts, args []string, stdout, stderr io.Writer) error {
-	disk := absoluteDiskPath(config.ExpandHomePath(o.Disk))
+	disk := config.ExpandHomePath(o.Disk)
+	if !IsWindowsRawDevicePath(disk) {
+		disk = absoluteDiskPath(disk)
+	}
 	paths := []string{disk}
-	if err := visitDiskBackings(disk, func(parent string) bool {
-		paths = append(paths, parent)
-		return false
-	}); err != nil {
-		return err
+	if !IsWindowsRawDevicePath(disk) {
+		if err := visitDiskBackings(disk, func(parent string) bool {
+			paths = append(paths, parent)
+			return false
+		}); err != nil {
+			return err
+		}
 	}
 	release, err := c.LockCoWDisks(ctx, paths...)
 	if err != nil {
@@ -238,7 +247,11 @@ func (c *Client) createWithDisk(ctx context.Context, o CreateOpts, args []string
 	}
 	defer release()
 
-	switch o.DiskMode {
+	mode := strings.ToLower(strings.TrimSpace(o.DiskMode))
+	if mode == "" && IsWindowsRawDevicePath(disk) {
+		mode = "in-place"
+	}
+	switch mode {
 	case "in-place", "inplace", "link":
 	default:
 		// reims-ctl may copy a large image. Its source and backing files are
@@ -602,6 +615,9 @@ func (c *Client) checkCoWBackingUse(vms []VMRegistryEntry, excludeVM string, mat
 func visitDiskBackings(disk string, visit func(string) bool) error {
 	seen := make(map[string]bool)
 	for disk != "" {
+		if IsWindowsRawDevicePath(disk) {
+			return nil
+		}
 		key := diskPathKey(absoluteDiskPath(disk))
 		if seen[key] {
 			return nil
@@ -632,6 +648,9 @@ func newDiskMatch(path string) diskMatch {
 	if path == "" {
 		return diskMatch{}
 	}
+	if IsWindowsRawDevicePath(path) {
+		return diskMatch{path: path}
+	}
 	path = absoluteDiskPath(path)
 	info, _ := os.Stat(path)
 	return diskMatch{path: path, info: info}
@@ -654,6 +673,9 @@ func (d diskMatch) matches(path string) bool {
 }
 
 func absoluteDiskPath(path string) string {
+	if IsWindowsRawDevicePath(path) {
+		return strings.ReplaceAll(strings.TrimSpace(path), "/", `\`)
+	}
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}

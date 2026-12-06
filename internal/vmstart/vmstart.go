@@ -63,6 +63,8 @@ func (p *Prep) CheckWHPX(rep host.Report) error {
 		return nil
 	case host.WHPXMissing:
 		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_missing"))
+	case host.WHPXHypervisorOff:
+		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_hypervisor_off"))
 	case host.WHPXNoHypervisor:
 		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_no_hypervisor"))
 	default:

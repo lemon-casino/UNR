@@ -209,9 +209,9 @@ func PrepareColdStartDisplay(ctx context.Context, c *reims.Client, cur *reims.VM
 }
 
 type SettingsState struct {
-	CPUs, Displays, SSHPort                                         int
-	Memory, Resolution, GPU, DiskController, AudioBackend, GuestLang string
-	AutoResolution, Borderless, NestedVirt, Audio, Network          bool
+	CPUs, Displays, SSHPort                                                    int
+	Memory, Resolution, GPU, DiskController, DiskCache, AudioBackend, GuestLang string
+	AutoResolution, Borderless, NestedVirt, Audio, Network                     bool
 }
 
 type SettingsOutcome struct {
@@ -320,6 +320,7 @@ func buildSettingsOutcome(cur reims.VMDetail, applied reims.SetOpts, autoResolut
 		Resolution:     cur.Resolution,
 		GPU:            cur.GPU,
 		DiskController: cur.DiskController,
+		DiskCache:      cmp.Or(cur.DiskCache, "default"),
 		AudioBackend:   cmp.Or(cur.AudioBackend, "auto"),
 		GuestLang:      cmp.Or(cur.GuestLang, "en-US:0"),
 		AutoResolution: SupportsAutoResolution(cur.Graphics) && cur.AutoResolution,
@@ -334,6 +335,9 @@ func buildSettingsOutcome(cur reims.VMDetail, applied reims.SetOpts, autoResolut
 	after.GPU = cmp.Or(applied.GPU, before.GPU)
 	if dc := strings.ToLower(strings.TrimSpace(applied.DiskController)); dc != "" {
 		after.DiskController = dc
+	}
+	if dcache := strings.ToLower(strings.TrimSpace(applied.DiskCache)); dcache != "" {
+		after.DiskCache = dcache
 	}
 	after.AudioBackend = cmp.Or(applied.AudioBackend, before.AudioBackend)
 	if applied.Resolution != "" {

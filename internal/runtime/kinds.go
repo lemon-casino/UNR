@@ -272,5 +272,5 @@ func ResolveForKind(cfg *config.Config, kind string) (*Installed, error) {
 	if len(list) == 1 || (kind != DefaultKind && len(list) > 0) {
 		return &list[0], nil
 	}
-	return nil, fmt.Errorf("no active %s runtime installed", kind)
+	return nil, fmt.Errorf("%w: %s", ErrNoActiveRuntime, kind)
 }

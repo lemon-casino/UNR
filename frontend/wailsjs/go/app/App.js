@@ -142,6 +142,18 @@ export function EnableWHPX() {
   return window['go']['app']['App']['EnableWHPX']();
 }
 
+export function SetEnableHypervisorSwitch(arg1) {
+  return window['go']['app']['App']['SetEnableHypervisorSwitch'](arg1);
+}
+
+export function SetHypervisorBoot(arg1) {
+  return window['go']['app']['App']['SetHypervisorBoot'](arg1);
+}
+
+export function OpenWindowsCoreIsolation() {
+  return window['go']['app']['App']['OpenWindowsCoreIsolation']();
+}
+
 export function EnterRecovery(arg1) {
   return window['go']['app']['App']['EnterRecovery'](arg1);
 }
@@ -508,6 +520,10 @@ export function SetMinimizeToTray(arg1) {
 
 export function SetPluginSettings(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetPluginSettings'](arg1, arg2, arg3);
+}
+
+export function SetQEMUASLR(arg1) {
+  return window['go']['app']['App']['SetQEMUASLR'](arg1);
 }
 
 export function SetRuntimeChannel(arg1) {

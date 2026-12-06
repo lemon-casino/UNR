@@ -3,6 +3,7 @@
 package host
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math/bits"
@@ -124,6 +125,8 @@ func Inspect(dataRoot string) Report {
 		cp := *st.memSpec
 		memSpecCopy = &cp
 	}
+	whpx, firmwareVirt := probeWHPXAndFirmware()
+	hvciEnabled, vbsRunning := probeDeviceGuard()
 	rep := Report{
 		DefenderRealtimeActive:    probeDefenderRealtime(),
 		OS:                        "windows",
@@ -131,7 +134,11 @@ func Inspect(dataRoot string) Report {
 		LogicalCPUs:               runtime.NumCPU(),
 		DataRoot:                  dataRoot,
 		Timezone:                  DetectHostTimezone(),
-		WHPX:                      probeWHPX(),
+		WHPX:                      whpx,
+		FirmwareVirtEnabled:       firmwareVirt,
+		HVCIEnabled:               hvciEnabled,
+		VBSRunning:                vbsRunning,
+		PendingHypervisorBoot:     ReadPendingHypervisorBoot(dataRoot, whpx),
 		NeedsColdRebootWorkaround: st.needsColdReboot,
 		GPUs:                      gpusCopy,
 		VulkanProbeError:          st.vulkanProbeError,
@@ -266,33 +273,26 @@ func DisableProcessPowerThrottling(pid uint32) error {
 	return nil
 }
 
-// EnableWHPXElevated invokes a standard Windows UAC prompt to enable Windows Hypervisor Platform.
+// EnableWHPXElevated invokes a standard Windows UAC prompt to enable Windows
+// Hypervisor Platform (if missing) and set hypervisorlaunchtype to auto.
 func EnableWHPXElevated() error {
-	verb, _ := syscall.UTF16PtrFromString("runas")
-	file, _ := syscall.UTF16PtrFromString("powershell.exe")
-	params, _ := syscall.UTF16PtrFromString(`-NoProfile -Command "Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart; Write-Host 'Done. Please restart Windows.'; Start-Sleep -Seconds 3"`)
-	r, _, err := procShellExecuteW.Call(
-		0,
-		uintptr(unsafe.Pointer(verb)),
-		uintptr(unsafe.Pointer(file)),
-		uintptr(unsafe.Pointer(params)),
-		0,
-		1, // SW_SHOWNORMAL
-	)
-	if r <= 32 {
-		return fmt.Errorf("ShellExecuteW runas failed (code %d): %w", r, err)
-	}
-	return nil
+	return SetHypervisorBootElevated(context.Background(), true)
 }
 
 func probeWHPX() WHPXState {
+	st, _ := probeWHPXAndFirmware()
+	return st
+}
+
+func probeWHPXAndFirmware() (WHPXState, bool) {
+	firmwareVirt := probeFirmwareVirtEnabled()
 	mod := syscall.NewLazyDLL("WinHvPlatform.dll")
 	if err := mod.Load(); err != nil {
-		return WHPXMissing
+		return ClassifyWHPXState(false, false, firmwareVirt), firmwareVirt
 	}
 	proc := mod.NewProc("WHvGetCapability")
 	if err := proc.Find(); err != nil {
-		return WHPXMissing
+		return ClassifyWHPXState(false, false, firmwareVirt), firmwareVirt
 	}
 	var capVal uint64
 	var written uint32
@@ -302,13 +302,8 @@ func probeWHPX() WHPXState {
 		uintptr(unsafe.Sizeof(capVal)),
 		uintptr(unsafe.Pointer(&written)),
 	)
-	if int32(hr) < 0 {
-		return WHPXNoHypervisor
-	}
-	if capVal&1 != 0 {
-		return WHPXReady
-	}
-	return WHPXNoHypervisor
+	hvPresent := int32(hr) >= 0 && (capVal&1) != 0
+	return ClassifyWHPXState(true, hvPresent, firmwareVirt), hvPresent || firmwareVirt
 }
 
 // probeNeedsColdRebootWorkaround reports true on Windows hosts whose WinHvPlatform.dll

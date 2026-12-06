@@ -144,7 +144,7 @@ func List(cfg *config.Config) ([]Installed, error) {
 				Kind:     kind,
 				Commit:   commit,
 				Dir:      dir,
-				Active:   kind == DefaultKind && commit == cfg.ActiveRuntime,
+				Active:   (kind == DefaultKind && commit == cfg.ActiveRuntime) || (kind+"/"+commit) == cfg.ActiveRuntime,
 				Manifest: m,
 			})
 			continue
@@ -193,9 +193,10 @@ func ResolveActive(cfg *config.Config) (*Installed, error) {
 }
 
 var (
-	ErrNotFound     = errors.New("runtime not found")
-	ErrRemoveActive = errors.New("cannot remove active runtime")
-	ErrRuntimeInUse = errors.New("runtime files are in use")
+	ErrNoActiveRuntime = errors.New("no active runtime installed")
+	ErrNotFound        = errors.New("runtime not found")
+	ErrRemoveActive    = errors.New("cannot remove active runtime")
+	ErrRuntimeInUse    = errors.New("runtime files are in use")
 )
 
 // Remove deletes an installed non-active portable runtime directory from
@@ -215,7 +216,13 @@ func Remove(cfg *config.Config, commit string) (*Installed, error) {
 		return nil, err
 	}
 	defer release()
-	list, err := List(cfg)
+	// Activation takes the same directory lock. Include any selection published
+	// while this process waited, and leave both runtimes intact upon read errors.
+	current := *cfg
+	if err := RefreshSelection(&current); err != nil {
+		return nil, err
+	}
+	list, err := List(&current)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +242,11 @@ func Remove(cfg *config.Config, commit string) (*Installed, error) {
 	if match.Active {
 		return nil, fmt.Errorf("%w: %s", ErrRemoveActive, match.Commit)
 	}
-	if active, err := ResolveActive(cfg); err == nil && active != nil && samePath(active.Dir, match.Dir) {
+	active, err := ResolveActive(&current)
+	if err != nil && !errors.Is(err, ErrNoActiveRuntime) {
+		return nil, err
+	}
+	if active != nil && samePath(active.Dir, match.Dir) {
 		return nil, fmt.Errorf("%w: %s", ErrRemoveActive, match.Commit)
 	}
 	baseAbs, err := filepath.Abs(cfg.RuntimesDir())
@@ -415,7 +426,14 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 }
 
 func lockRuntimeDirectories(runtimesDir string) (func(), error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	return lockRuntimeDirectoriesContext(context.Background(), runtimesDir)
+}
+
+func lockRuntimeDirectoriesContext(ctx context.Context, runtimesDir string) (func(), error) {
+	if err := os.MkdirAll(runtimesDir, 0o755); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return filelock.Acquire(ctx, filepath.Join(runtimesDir, ".lemon-unr-runtime.lock"), 0)
 }

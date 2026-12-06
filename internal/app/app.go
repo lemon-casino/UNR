@@ -87,6 +87,8 @@ type rebootWatcherEntry struct {
 type App struct {
 	ctx                   context.Context
 	mu                    sync.Mutex
+	configMu              sync.Mutex // serializes config writes and data root changes
+	selectionMu           sync.Mutex // keeps a GUI selection in its data root across UAC
 	cfg                   *config.Config
 	transitions           map[string]string
 	pendingChanges        map[string][]PendingChange
@@ -539,14 +541,12 @@ func (a *App) pollVMs(ctx context.Context) {
 }
 
 func (a *App) client() (*reims.Client, error) {
-	a.mu.Lock()
-	cfg := a.cfg
-	a.mu.Unlock()
-	active, err := rt.ResolveActive(cfg)
+	cfg := a.runtimeConfig()
+	active, err := rt.ResolveActive(&cfg)
 	if err != nil {
 		return nil, fmt.Errorf("%s", i18n.T(cfg.Locale, "err.runtime_not_installed"))
 	}
-	return reims.NewClient(cfg, *active), nil
+	return reims.NewClient(&cfg, *active), nil
 }
 
 func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
@@ -703,8 +703,8 @@ func (a *App) emitLog(source, line string) {
 
 func (a *App) GetState() AppState {
 	a.noteUIAlive()
+	cfgCopy := a.runtimeConfig()
 	a.mu.Lock()
-	cfgCopy := *a.cfg
 	effShortcuts := cfgCopy.EffectiveShortcutRemap()
 	cfgCopy.ShortcutRemap = &effShortcuts
 	trCopy := make(map[string]string, len(a.transitions))
@@ -719,6 +719,9 @@ func (a *App) GetState() AppState {
 	a.mu.Unlock()
 
 	rep := host.Inspect(cfgCopy.DataRoot)
+	if needsSetup {
+		rep.PendingHypervisorBoot = host.ReadPendingHypervisorBoot("", rep.WHPX)
+	}
 	runtimes, _ := rt.List(&cfgCopy)
 	active, _ := rt.ResolveActive(&cfgCopy)
 	// The poller's list (≤ polledMaxAge old, and invalidated by wakePoll after
@@ -809,10 +812,73 @@ func populateNestedVirtDetail(d *reims.VMDetail) {
 	d.NestedVirt = cfg.Enabled
 }
 
-func (a *App) SetLocale(raw string) error {
+func (a *App) setPreference(edit func(*config.Config)) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
 	a.mu.Lock()
-	a.cfg.Locale = i18n.ParsePreference(raw)
-	err := config.Save("", a.cfg)
+	cfg := *a.cfg
+	setup := a.needsSetup
+	a.mu.Unlock()
+	edit(&cfg)
+	if !setup {
+		if err := rt.SavePreferences(&cfg); err != nil {
+			return err
+		}
+	}
+	a.mu.Lock()
+	a.cfg = &cfg
+	a.mu.Unlock()
+	return nil
+}
+
+// Runtime policy may wait for UAC. Publish only its two fields over the
+// current settings once the disk transaction has finished.
+func (a *App) updateSelection(persist func(*config.Config) error) error {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
+	a.mu.Lock()
+	if a.needsSetup {
+		a.mu.Unlock()
+		return errors.New("choose a data folder first")
+	}
+	cfg := *a.cfg
+	a.mu.Unlock()
+	if err := persist(&cfg); err != nil {
+		return err
+	}
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	a.mu.Lock()
+	latest := *a.cfg
+	latest.ActiveRuntime, latest.QEMUASLR = cfg.ActiveRuntime, cfg.QEMUASLR
+	a.cfg = &latest
+	a.mu.Unlock()
+	return nil
+}
+
+// runtimeConfig includes the last selection made by either the GUI or CLI.
+func (a *App) runtimeConfig() config.Config {
+	a.mu.Lock()
+	if a.cfg == nil {
+		a.mu.Unlock()
+		return config.Config{}
+	}
+	cfg := *a.cfg
+	usable := !a.needsSetup && cfg.DataRoot != ""
+	a.mu.Unlock()
+	if usable {
+		if err := rt.RefreshSelection(&cfg); err != nil {
+			a.emitLog("runtime", "Read runtime selection: "+err.Error())
+		}
+	}
+	return cfg
+}
+
+func (a *App) SetLocale(raw string) error {
+	if err := a.setPreference(func(cfg *config.Config) { cfg.Locale = i18n.ParsePreference(raw) }); err != nil {
+		return err
+	}
+	a.mu.Lock()
 	eff := i18n.EffectiveLocale(a.cfg.Locale)
 	mgr := a.pluginMgr
 	a.mu.Unlock()
@@ -822,30 +888,19 @@ func (a *App) SetLocale(raw string) error {
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
-	return err
+	return nil
 }
 
 func (a *App) SetAutoPinPCores(enabled bool) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.AutoPinPCores = enabled
-	return config.Save("", a.cfg)
+	return a.setPreference(func(cfg *config.Config) { cfg.AutoPinPCores = enabled })
 }
 
 func (a *App) SetMinimizeToTray(enabled bool) error {
-	a.mu.Lock()
-	v := enabled
-	a.cfg.MinimizeToTray = &v
-	err := config.Save("", a.cfg)
-	a.mu.Unlock()
-	return err
+	return a.setPreference(func(cfg *config.Config) { cfg.MinimizeToTray = &enabled })
 }
 
 func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.SyncHostMemorySMBIOS = enabled
-	return config.Save("", a.cfg)
+	return a.setPreference(func(cfg *config.Config) { cfg.SyncHostMemorySMBIOS = enabled })
 }
 
 // ShowMainWindow restores and focuses the Wails window from the system tray.
@@ -881,9 +936,9 @@ func (a *App) startTray() {
 		OnVMAction: a.trayVMAction,
 		OnQuit:     a.QuitApp,
 		GetSnapshot: func() tray.Snapshot {
+			cfgCopy := a.runtimeConfig()
 			a.mu.Lock()
-			cfgCopy := *a.cfg
-			loc := a.cfg.Locale
+			loc := cfgCopy.Locale
 			cached := append([]reims.VMListItem(nil), a.lastVMs...)
 			transitions := make(map[string]string, len(a.transitions))
 			for k, v := range a.transitions {
@@ -999,18 +1054,11 @@ func (a *App) resetDataRootCaches() {
 }
 
 func (a *App) SetDataRoot(dir string) error {
+	return a.setDataRoot(dir, host.SyncQEMUASLR)
+}
+
+func (a *App) checkDataRootSwitch(loc i18n.Locale) error {
 	a.mu.Lock()
-	loc := i18n.EffectiveLocale(a.cfg.Locale)
-	prev := a.cfg.DataRoot
-	curLocalePref := a.cfg.Locale
-	curAutoPin := a.cfg.AutoPinPCores
-	curRuntimeChannel := a.cfg.RuntimeChannel
-	curAppUpdateChannel := a.cfg.AppUpdateChannel
-	curMinToTray := a.cfg.MinimizeToTray
-	curSyncHostMemSMBIOS := a.cfg.SyncHostMemorySMBIOS
-	curHostDNS := a.hostDNSConfigLocked()
-	curFullscreenHotkeyEnabled := a.cfg.FullscreenHotkeyEnabled
-	curFullscreenHotkey := a.cfg.FullscreenHotkey
 	for _, v := range a.lastVMs {
 		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
 			a.mu.Unlock()
@@ -1030,6 +1078,20 @@ func (a *App) SetDataRoot(dir string) error {
 			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_TASKS", "err.dataroot.busy_tasks", nil, nil)
 		}
 	}
+	return nil
+}
+
+func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, string) error) (err error) {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
+	a.mu.Lock()
+	prev := *a.cfg
+	setup := a.needsSetup
+	a.mu.Unlock()
+	loc := i18n.EffectiveLocale(prev.Locale)
+	if err := a.checkDataRootSwitch(loc); err != nil {
+		return err
+	}
 
 	dir = strings.TrimSpace(dir)
 	if dir != "" {
@@ -1039,30 +1101,90 @@ func (a *App) SetDataRoot(dir string) error {
 		return err
 	}
 
-	cfgPath := filepath.Join(dir, config.ConfigFileName)
-	nextCfg, err := config.Load(cfgPath)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", cfgPath, err)
-	}
-	nextCfg.DataRoot = dir
-	if _, statErr := os.Stat(cfgPath); statErr != nil {
-		nextCfg.Locale = curLocalePref
-		nextCfg.AutoPinPCores = curAutoPin
-		nextCfg.RuntimeChannel = curRuntimeChannel
-		nextCfg.AppUpdateChannel = curAppUpdateChannel
-		nextCfg.MinimizeToTray = curMinToTray
-		nextCfg.SyncHostMemorySMBIOS = curSyncHostMemSMBIOS
-		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = curHostDNS.Mode, curHostDNS.DoHURL
-		nextCfg.FullscreenHotkeyEnabled = curFullscreenHotkeyEnabled
-		nextCfg.FullscreenHotkey = curFullscreenHotkey
-	}
-	if err := nextCfg.EnsureDirs(); err != nil {
+	target := config.Config{DataRoot: dir}
+	if err := target.EnsureDirs(); err != nil {
 		return err
 	}
 	if err := writable(dir); err != nil {
 		return err
 	}
-	if err := config.Save(cfgPath, nextCfg); err != nil {
+	ctx := a.baseCtx()
+	changed := !sameDataFolder(prev.DataRoot, dir)
+	source := ""
+	if changed && !setup {
+		if _, err := os.Stat(prev.DataRoot); err == nil {
+			source = prev.RuntimesDir()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	release, err := lockDataRootSelections(ctx, source, target.RuntimesDir())
+	if err != nil {
+		return err
+	}
+	defer release()
+	if changed && !setup {
+		if err := rt.RefreshSelection(&prev); err != nil {
+			// A damaged source config must still allow switching to a healthy folder.
+			a.emitLog("runtime", "Read previous runtime selection: "+err.Error())
+		}
+	}
+	cfgPath := filepath.Join(dir, config.ConfigFileName)
+	nextCfg, err := config.LoadExisting(cfgPath)
+	fresh := errors.Is(err, os.ErrNotExist)
+	if fresh {
+		nextCfg = config.Default()
+		nextCfg.Locale = prev.Locale
+		nextCfg.QEMUASLR = prev.QEMUASLR
+	} else if err != nil {
+		return fmt.Errorf("read %s: %w", cfgPath, err)
+	}
+	nextCfg.DataRoot = dir
+	if changed && !setup {
+		restore, policyErr := a.moveDataRootASLR(ctx, &prev, nextCfg, fresh, syncPolicy)
+		if policyErr != nil {
+			return policyErr
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, restore())
+			}
+		}()
+	}
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	if err := a.checkDataRootSwitch(loc); err != nil {
+		return err
+	}
+	if fresh {
+		// Keep preference edits made while Windows was asking for consent.
+		a.mu.Lock()
+		cur := *a.cfg
+		curHostDNS := a.hostDNSConfigLocked()
+		a.mu.Unlock()
+		nextCfg.Locale = cur.Locale
+		nextCfg.AutoPinPCores = cur.AutoPinPCores
+		nextCfg.RuntimeChannel = cur.RuntimeChannel
+		nextCfg.AppUpdateChannel = cur.AppUpdateChannel
+		nextCfg.MinimizeToTray = cur.MinimizeToTray
+		nextCfg.SyncHostMemorySMBIOS = cur.SyncHostMemorySMBIOS
+		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = curHostDNS.Mode, curHostDNS.DoHURL
+		if cur.ShortcutRemap != nil {
+			cp := config.CloneShortcutRemapConfig(*cur.ShortcutRemap)
+			nextCfg.ShortcutRemap = &cp
+		}
+		nextCfg.FullscreenHotkeyEnabled = cur.FullscreenHotkeyEnabled
+		nextCfg.FullscreenHotkey = cur.FullscreenHotkey
+		nextCfg.EnableHypervisorSwitch = cur.EnableHypervisorSwitch
+	} else {
+		// Preserve independent preference saves in the destination during UAC.
+		nextCfg, err = config.LoadExisting(cfgPath)
+		if err != nil {
+			return err
+		}
+		nextCfg.DataRoot = dir
+	}
+	if err := rt.SavePreferences(nextCfg); err != nil {
 		return err
 	}
 	if err := config.SaveLocation(dir); err != nil {
@@ -1076,13 +1198,12 @@ func (a *App) SetDataRoot(dir string) error {
 	}
 	a.mu.Unlock()
 
-	rootChanged := filepath.Clean(prev) != filepath.Clean(dir)
-	if rootChanged {
-		a.relocateRegisteredVMs(dir, prev)
+	if changed {
+		a.relocateRegisteredVMs(dir, prev.DataRoot)
 		a.resetDataRootCaches()
 	}
 	a.syncFullscreenHotkeyTargets()
-	if rootChanged {
+	if changed {
 		a.reloadPlugins()
 		a.wakePoll()
 		if a.ctx != nil {
@@ -1106,11 +1227,6 @@ func (a *App) PickFile(title, pattern string) (string, error) {
 	return wailsRuntime.OpenFileDialog(a.ctx, opts)
 }
 
-func (a *App) EnableWHPX() error {
-	a.emitLog("host", "Requesting Windows UAC to enable HypervisorPlatform...")
-	return host.EnableWHPXElevated()
-}
-
 // OpenProcessorScheduling opens Windows' Performance Options as administrator
 // (one UAC prompt) for the processor scheduling choice. Declining the prompt
 // is not an error.
@@ -1126,11 +1242,15 @@ func (a *App) OpenProcessorScheduling() error {
 
 func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 	a.mu.Lock()
-	cfg := a.cfg
+	if a.needsSetup {
+		a.mu.Unlock()
+		return nil, errors.New("choose a data folder first")
+	}
+	cfg := *a.cfg
 	loc := i18n.EffectiveLocale(cfg.Locale)
 	a.mu.Unlock()
 	a.emitLog("runtime", "Installing portable runtime: "+archivePath)
-	inst, err := rt.InstallFromArchive(cfg, archivePath)
+	inst, err := rt.InstallFromArchive(&cfg, archivePath)
 	if err != nil {
 		a.emitLog("runtime", "Install failed: "+err.Error())
 		if errors.Is(err, rt.ErrRuntimeInUse) {
@@ -1138,29 +1258,62 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 		}
 		return nil, err
 	}
-	a.mu.Lock()
-	a.cfg.ActiveRuntime = inst.Commit
-	_ = config.Save("", a.cfg)
-	a.mu.Unlock()
+	if err := a.activateInstalledRuntime(&cfg, inst.Commit); err != nil {
+		inst.Active = false
+		a.emitLog("runtime", err.Error())
+		return inst, err
+	}
 	a.emitLog("runtime", fmt.Sprintf("Runtime %s installed & activated -> %s", inst.Commit, inst.Dir))
 	return inst, nil
 }
 
 func (a *App) UseRuntime(commit string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.ActiveRuntime = commit
-	return config.Save("", a.cfg)
+	return a.activateRuntime("", commit)
+}
+
+func (a *App) activateInstalledRuntime(cfg *config.Config, commit string) error {
+	if err := a.activateRuntime(cfg.DataRoot, commit); err != nil {
+		return i18n.NewCodedError(i18n.EffectiveLocale(cfg.Locale), "E_RUNTIME_ACTIVATION",
+			"runtime.installed_not_activated", i18n.Vars{"commit": commit}, err)
+	}
+	return nil
+}
+
+func (a *App) activateRuntime(dataRoot, commit string) error {
+	return a.updateSelection(func(cfg *config.Config) error {
+		if dataRoot != "" && cfg.DataRoot != dataRoot {
+			return errors.New("data folder changed during runtime install")
+		}
+		return rt.Activate(a.baseCtx(), cfg, commit, a.warnRuntime)
+	})
+}
+
+func (a *App) warnRuntime(warning error) {
+	message := warning.Error()
+	a.emitLog("runtime", message)
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:runtime-warning", message)
+	}
+}
+
+func (a *App) SetQEMUASLR(enabled bool) error {
+	return a.updateSelection(func(cfg *config.Config) error {
+		return rt.SetQEMUASLR(a.baseCtx(), cfg, enabled)
+	})
 }
 
 func (a *App) RemoveRuntime(commit string) error {
 	a.mu.Lock()
-	cfg := a.cfg
-	loc := i18n.EffectiveLocale(a.cfg.Locale)
+	if a.needsSetup {
+		a.mu.Unlock()
+		return errors.New("choose a data folder first")
+	}
+	cfg := *a.cfg
+	loc := i18n.EffectiveLocale(cfg.Locale)
 	ctx := a.ctx
 	a.mu.Unlock()
 
-	inst, err := rt.Remove(cfg, commit)
+	inst, err := rt.Remove(&cfg, commit)
 	if err != nil {
 		switch {
 		case errors.Is(err, rt.ErrNotFound):
@@ -1214,8 +1367,8 @@ func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 }
 
 func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
+	cfgCopy := a.runtimeConfig()
 	a.mu.Lock()
-	cfgCopy := *a.cfg
 	needsSetup := a.needsSetup
 	a.mu.Unlock()
 	if needsSetup {
@@ -1271,6 +1424,16 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	root := a.cfg.DataRoot
 	loc := a.cfg.Locale
 	a.mu.Unlock()
+	if strings.TrimSpace(opts.DiskCache) != "" {
+		cfgCopy := a.runtimeConfig()
+		active, rerr := rt.ResolveActive(&cfgCopy)
+		if rerr != nil {
+			return fmt.Errorf("%s", i18n.T(loc, "err.runtime_not_installed"))
+		}
+		if !active.Manifest.HasCapability("win32-native-aio") {
+			return errors.New(i18n.T(i18n.EffectiveLocale(loc), "validate.disk_cache_requires_runtime"))
+		}
+	}
 	if issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}
@@ -1344,6 +1507,7 @@ func pendingVMSettingsChanges(outcome vmstart.SettingsOutcome, opts reims.SetOpt
 		{opts.GPU != "", PendingChange{Field: "gpu", From: before.GPU, To: after.GPU}},
 		{opts.Displays > 0, PendingChange{Field: "displays", From: strconv.Itoa(before.Displays), To: strconv.Itoa(after.Displays)}},
 		{strings.TrimSpace(opts.DiskController) != "", PendingChange{Field: "disk_controller", From: before.DiskController, To: after.DiskController}},
+		{strings.TrimSpace(opts.DiskCache) != "", PendingChange{Field: "disk_cache", From: before.DiskCache, To: after.DiskCache}},
 		{opts.Borderless != nil, PendingChange{Field: "borderless", From: strconv.FormatBool(before.Borderless), To: strconv.FormatBool(after.Borderless)}},
 		{opts.NestedVirt != nil, PendingChange{Field: "nested_virt", From: strconv.FormatBool(before.NestedVirt), To: strconv.FormatBool(after.NestedVirt)}},
 		{opts.Audio != nil, PendingChange{Field: "audio", From: strconv.FormatBool(before.Audio), To: strconv.FormatBool(after.Audio)}},
@@ -1377,7 +1541,7 @@ func mergePendingChanges(existing, incoming []PendingChange) []PendingChange {
 }
 
 func noPendingChange(change PendingChange) bool {
-	if change.Field == "memory" || change.Field == "resolution" || change.Field == "disk_controller" {
+	if change.Field == "memory" || change.Field == "resolution" || change.Field == "disk_controller" || change.Field == "disk_cache" {
 		return strings.EqualFold(change.From, change.To)
 	}
 	return change.From == change.To

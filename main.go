@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -31,6 +33,16 @@ var noticeText string
 
 func main() {
 	args := os.Args[1:]
+	if len(args) == 3 && args[0] == host.QEMUASLRHelperArg {
+		if err := host.ApplyQEMUASLR(args[1], args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			if errors.Is(err, host.ErrQEMUASLRImagePolicy) {
+				os.Exit(host.QEMUASLRImagePolicyExitCode)
+			}
+			os.Exit(1)
+		}
+		return
+	}
 	if cli.IsCommand(args) {
 		attachConsole()
 		os.Exit(cli.Main(args))

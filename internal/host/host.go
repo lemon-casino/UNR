@@ -36,10 +36,11 @@ type GPUInfo struct {
 type WHPXState string
 
 const (
-	WHPXReady        WHPXState = "ready"
-	WHPXNoHypervisor WHPXState = "no_hypervisor"
-	WHPXMissing      WHPXState = "missing"
-	WHPXUnsupported  WHPXState = "unsupported"
+	WHPXReady         WHPXState = "ready"
+	WHPXHypervisorOff WHPXState = "hypervisor_off"
+	WHPXNoHypervisor  WHPXState = "no_hypervisor"
+	WHPXMissing       WHPXState = "missing"
+	WHPXUnsupported   WHPXState = "unsupported"
 )
 
 type WHPXCapabilities struct {
@@ -96,6 +97,10 @@ type Report struct {
 	FreeDiskGB                float64             `json:"free_disk_gb"`
 	WHPX                      WHPXState        `json:"whpx"`
 	WHPXCaps                  WHPXCapabilities `json:"whpx_caps"`
+	FirmwareVirtEnabled       bool             `json:"firmware_virt_enabled,omitempty"`
+	HVCIEnabled               bool             `json:"hvci_enabled,omitempty"`
+	VBSRunning                bool             `json:"vbs_running,omitempty"`
+	PendingHypervisorBoot     string           `json:"pending_hypervisor_boot,omitempty"`
 	NeedsColdRebootWorkaround bool             `json:"needs_cold_reboot_workaround"`
 	GPUs                      []GPUInfo        `json:"gpus"`
 	VulkanProbeError          string           `json:"vulkan_probe_error,omitempty"`

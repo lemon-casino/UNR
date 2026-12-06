@@ -124,8 +124,8 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 // runtime manifest, VM detail, serial/QEMU logs, and recent app logs) into
 // `<DataRoot>/reports/` and opens the folder in File Explorer.
 func (a *App) ExportDiagnostics(name string) (string, error) {
+	cfgCopy := a.runtimeConfig()
 	a.mu.Lock()
-	cfgCopy := *a.cfg
 	appLogs := append([]string(nil), a.recentLogs...)
 	a.mu.Unlock()
 
