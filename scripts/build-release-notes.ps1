@@ -20,6 +20,7 @@ param(
     [string]$ChangelogPath = 'CHANGELOG.md',
     [string]$OutFile = '',
     [string]$Repo = 'lemon-casino/UNR',
+    [string]$RuntimeRepo = 'lemon-casino/vgpu',
     [string]$PrevTag = '',
     [string]$Commit = '',
     [string]$StableRuntimeTag = '',
@@ -294,7 +295,7 @@ $downloadLines = @(
 if (-not [string]::IsNullOrWhiteSpace($StableRuntimeTag)) {
     $rtLabel = if (-not [string]::IsNullOrWhiteSpace($StableRuntimeTitle)) { $StableRuntimeTitle } else { $StableRuntimeTag }
     $downloadLines += ''
-    $downloadLines += "当前稳定版运行时为 [$rtLabel](https://github.com/$Repo/releases/tag/$StableRuntimeTag)，已经装过的不用重装。"
+    $downloadLines += "当前稳定版运行时为 [$rtLabel](https://github.com/$RuntimeRepo/releases/tag/$StableRuntimeTag)，已经装过的不用重装。"
 }
 $blocks.Add(($downloadLines -join "`n"))
 

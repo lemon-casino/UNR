@@ -64,7 +64,7 @@ jobs:
           $runtimeTag = ''
           $runtimeTitle = ''
           try {
-            $rels = gh release list -R $env:GITHUB_REPOSITORY --limit 100 --json tagName,name,isPrerelease,isDraft,createdAt | ConvertFrom-Json
+            $rels = gh release list -R lemon-casino/vgpu --limit 100 --json tagName,name,isPrerelease,isDraft,createdAt | ConvertFrom-Json
             $stable = $rels |
               Where-Object { $_.tagName -like 'runtime-*' -and -not $_.isPrerelease -and -not $_.isDraft } |
               Sort-Object createdAt -Descending |
@@ -82,6 +82,7 @@ jobs:
             -Channel $channel `
             -ChangelogPath 'CHANGELOG.md' `
             -Repo $env:GITHUB_REPOSITORY `
+            -RuntimeRepo 'lemon-casino/vgpu' `
             -StableRuntimeTag $runtimeTag `
             -StableRuntimeTitle $runtimeTitle `
             -OutFile $notesFile

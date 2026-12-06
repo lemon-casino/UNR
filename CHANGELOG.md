@@ -1,6 +1,22 @@
 # 更新日志
 
-本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/lemon-casino/UNR/releases)。
+本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
+
+## v0.2.16 — 2026-12-06
+
+### 新功能
+
+- 运行时源全面切换至独立仓库 `lemon-casino/vgpu`（内置 `vendor/qemu/`），配套新版运行时解锁 `--disk-cache` 磁盘缓存策略（默认 / 回写 / 直通原生 AIO / 无刷新）及 Windows 原始磁盘与分区（`\\?\Volume{...}`、`\\.\PhysicalDriveN`）就地直通支持。
+- 新增按显示器自动匹配 HiDPI 分辨率模式：在新建向导、设置弹窗、窗口/无边框热切与宿主机屏幕变化时自动同步最佳分辨率。
+- 新增可选内置插件「macOS 应用窗口」（`builtin.app-window`），支持以独立窗口会话形式访问和管理虚拟机内应用。
+- 新增 Npcap 物理网卡桥接与运行中热切网络上行能力（`builtin.network.npcap-bridge`），支持在共享 NAT 与物理桥接间平滑切换。
+- 增强宿主机与运行时管理能力：新增 Hyper-V 启动项开关门禁（支持开启/关闭、待重启撤销与 HVCI 提示）及 QEMU Windows ASLR 自动保护检测与开关。
+- 升级 Guest Tools 至 Agent v23，新增基于 WebDAV 的双向文件剪贴板同步，并保留与增强宿主修饰键/快捷键重映射和全局热键引擎（含全屏热键与窗口快捷键防冲突）。
+
+### 优化与修复
+
+- 移除历史旧运行时仓库回退源，客户端默认仅对接 `lemon-casino/vgpu`（保留 `LEMON_UNR_RELEASES_REPO` 环境变量覆盖能力）。
+- 同步上游桌面端与运行时状态判定修复（同版本修订匹配、隐藏弹窗快捷键阻塞修复、长弹窗滚动布局与多语种本地化完善）。
 
 ## v0.2.15 — 2026-12-03
 
