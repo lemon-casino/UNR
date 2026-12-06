@@ -2,6 +2,12 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
 
+## v0.2.18 — 2026-12-07
+
+### 修复
+
+- 修复 Windows 下点击「显示窗口」可能无反应的问题：改用与全屏切换一致的 `ProcessDisplayWindow` 定位真实虚拟机显示窗口（排除 0×0 / 辅助 / owned 窗口，并兼容缩小至 `320×200` 的窗口回退），自动将落到屏幕外的窗口居中拉回最近显示器工作区，补充 `AllowSetForegroundWindow` 与 Z-order 抬升兜底，并在轮询缓存尚未刷新或虚拟机重启换 PID 时自动回退实时 PID 查询。
+
 ## v0.2.17 — 2026-12-06
 
 ### 新功能
