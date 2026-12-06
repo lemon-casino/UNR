@@ -85,7 +85,7 @@ reims-runtime-<commit>/
 
 ### 3.2 每日 CI 构建
 Reims vGPU fork 的 [Preview 工作流](https://github.com/lemon-casino/reims-vgpu/blob/master/.github/workflows/runtime-preview.yml) 每日构建，也支持手动指定提交。工作流从运行时仓库读取打包脚本和依赖补丁，在 `windows-latest`（MSYS2 CLANG64）执行以下步骤。
-1. 读取 Reims vGPU fork 的运行时分支，并检出其中固定的 QEMU fork 提交。若该 Reims vGPU 提交已有运行时 Release，则跳过。
+1. 读取 `lemon-casino/reims-vgpu` 的 `master` 分支（内置 `vendor/qemu/`，不再依赖独立 QEMU 子模块仓库）。若该提交已有运行时 Release，则跳过。
 2. 按 [`series.txt`](https://github.com/lemon-casino/reims-vgpu/blob/master/packaging/windows-runtime/patches/series.txt) 顺序为固定的依赖版本应用补丁。已合入上游的补丁会跳过并报告，遇到冲突时中止构建。
 3. 运行 Reims vGPU 源码中的 `scripts/install-ctl.sh --yes` 编译，再调用运行时仓库的打包脚本。
 4. 运行 [`check-runtime-alpha.ps1`](https://github.com/lemon-casino/reims-vgpu/blob/master/packaging/windows-runtime/scripts/check-runtime-alpha.ps1) 校验附件哈希、许可证、挂起能力声明，以及在不含 MSYS2 的 `PATH` 下验证 vGPU 设备枚举、CLI 版本和 `qcow2` 创建读取。
@@ -100,7 +100,7 @@ Reims vGPU fork 的 [Preview 工作流](https://github.com/lemon-casino/reims-vg
 
 ## 4. 补丁队列
 
-Reims vGPU 和 QEMU 的修改由各自的 fork 维护。Reims vGPU fork 的 [依赖补丁目录](https://github.com/lemon-casino/reims-vgpu/tree/master/packaging/windows-runtime/patches) 保存构建时应用的补丁与维护说明。
+Reims vGPU 与内置于 `vendor/qemu/` 的 QEMU 修改统一由 `lemon-casino/reims-vgpu` 维护（不再维护独立的 `qemu-reims-vgpu` 仓库）。其 [依赖补丁目录](https://github.com/lemon-casino/reims-vgpu/tree/master/packaging/windows-runtime/patches) 保存构建时应用的补丁与维护说明。
 
 运行时包的 `manifest.json` 记录源码仓库、提交、运行时能力及打包时应用的依赖补丁和哈希。
 
