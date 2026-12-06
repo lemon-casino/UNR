@@ -91,6 +91,7 @@ type Clipboard interface {
 // VMConfig is persisted per VM in <vmDir>/.lemon-unr-tools.json (0600) so the
 // guest's Bearer token survives Lemon-UNR restarts without reinstalling Guest Tools.
 type VMConfig struct {
+	DriverID            string               `json:"-"`
 	VMName              string               `json:"vm_name"`
 	Token               string               `json:"token"`
 	Port                int                  `json:"port"`
@@ -102,6 +103,13 @@ type VMConfig struct {
 	DriveVolumes        map[string]string    `json:"drive_volumes,omitempty"`
 	SharedFolders       []SharedFolderConfig `json:"shared_folders,omitempty"`
 	GuestTimezone       string               `json:"guest_timezone,omitempty"`
+	ManagementOutPort   int                  `json:"management_out_port,omitempty"`
+	ManagementInPort    int                  `json:"management_in_port,omitempty"`
+	ManagementOutSock   string               `json:"management_out_sock,omitempty"`
+	ManagementInSock    string               `json:"management_in_sock,omitempty"`
+	// Runtime-only peer verification context for management relay connections (never persisted).
+	VMDir    string `json:"-"`
+	QEMUPath string `json:"-"`
 	// DriveRoots is a runtime-only test/platform override keyed by NormalizeDriveLetter.
 	// Persisted configuration stores drive letters only, never arbitrary host roots.
 	DriveRoots       map[string]string                          `json:"-"`
@@ -299,6 +307,7 @@ type registeredVM struct {
 // (reachable from QEMU SLIRP guests as http://10.0.2.2:<port>).
 type Server struct {
 	mu               sync.RWMutex
+	management       map[string]*managementRelay
 	fileMu           sync.Mutex
 	clipWriteMu      sync.Mutex
 	clipArchiveMu    sync.Mutex
@@ -504,6 +513,8 @@ func (s *Server) Close(ctx context.Context) error {
 	s.listener = nil
 	s.port = 0
 	s.watchCancel = nil
+	relays := s.management
+	s.management = nil
 	s.clearAllClipFilesLocked()
 	for _, vm := range s.vms {
 		vm.windowReportGen = 0
@@ -512,6 +523,11 @@ func (s *Server) Close(ctx context.Context) error {
 		vm.fileClipboardReceipt = fileClipboardReceipt{}
 	}
 	s.mu.Unlock()
+	for _, relay := range relays {
+		if relay != nil {
+			relay.close()
+		}
+	}
 	s.cleanupClipFiles()
 	if cancel != nil {
 		cancel()
@@ -652,12 +668,18 @@ func (s *Server) UnregisterVMIfGen(vmKey string, gen uint64) bool {
 	s.folderAccessMu.Lock()
 	defer s.folderAccessMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	vm := s.vms[key]
 	if vm == nil || vm.regGen != gen {
+		s.mu.Unlock()
 		return false
 	}
+	relay := s.management[key]
+	delete(s.management, key)
 	s.unregisterVMLocked(key)
+	s.mu.Unlock()
+	if relay != nil {
+		relay.close()
+	}
 	return true
 }
 
@@ -669,8 +691,13 @@ func (s *Server) UnregisterVM(vmName string) {
 	s.folderAccessMu.Lock()
 	defer s.folderAccessMu.Unlock()
 	s.mu.Lock()
+	relay := s.management[key]
+	delete(s.management, key)
 	s.unregisterVMLocked(key)
 	s.mu.Unlock()
+	if relay != nil {
+		relay.close()
+	}
 }
 
 func (s *Server) unregisterVMLocked(key string) {

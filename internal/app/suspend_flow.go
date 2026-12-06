@@ -75,6 +75,7 @@ func (a *App) SuspendVM(name string) error {
 		return err
 	}
 	a.cancelRebootWatcher(name)
+	a.stopPacketBridge(name)
 	stopVMMonitor(name)
 	if gt != nil {
 		gt.UnregisterVM(name)
@@ -144,9 +145,18 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail, epoch uint64) e
 		a.emitLog(name, "Resume refused: "+err.Error())
 		return err
 	}
+	releaseNet, err := a.prepareManagedVMNetwork(a.baseCtx(), name, true)
+	if err != nil {
+		a.emitLog(name, "Resume refused: "+err.Error())
+		return err
+	}
+	if releaseNet != nil {
+		defer releaseNet()
+	}
 	a.syncVMProxyRelayOnStart(name, d)
 	out := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	if err := prep.ResumeSnapshot(a.baseCtx(), d, rep, out, out); err != nil {
+		a.stopPacketBridge(name)
 		a.emitLog(name, "Resume error: "+err.Error())
 		return err
 	}

@@ -649,3 +649,23 @@ export function ValidateSet(arg1) {
 export function WriteSSHConfig(arg1, arg2) {
   return window['go']['app']['App']['WriteSSHConfig'](arg1, arg2);
 }
+
+export function ApplyVMNetwork(arg1, arg2, arg3) {
+  return window['go']['app']['App']['ApplyVMNetwork'](arg1, arg2, arg3);
+}
+
+export function GetVMNetworkPlan(arg1, arg2, arg3) {
+  return window['go']['app']['App']['GetVMNetworkPlan'](arg1, arg2, arg3);
+}
+
+export function GetVMNetworkSettings(arg1) {
+  return window['go']['app']['App']['GetVMNetworkSettings'](arg1);
+}
+
+export function InstallNpcap() {
+  return window['go']['app']['App']['InstallNpcap']();
+}
+
+export function ListNetworkAdapters() {
+  return window['go']['app']['App']['ListNetworkAdapters']();
+}

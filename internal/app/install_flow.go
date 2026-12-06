@@ -252,7 +252,7 @@ func (a *App) FinishInstall(name string) error {
 	setOpts := reims.SetOpts{Name: name}
 	needSet := false
 	upgradedNVMe := false
-	if !d.Network {
+	if !d.Network && d.NetworkMode != "bridge" && d.NetworkMode != "custom" {
 		on := true
 		setOpts.Network = &on
 		needSet = true

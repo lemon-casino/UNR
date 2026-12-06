@@ -25,6 +25,8 @@ import (
 	"github.com/lemon-casino/UNR/internal/installguide"
 	"github.com/lemon-casino/UNR/internal/mcp"
 	"github.com/lemon-casino/UNR/internal/netproxy"
+	"github.com/lemon-casino/UNR/internal/networkmsg"
+	"github.com/lemon-casino/UNR/internal/packetbridge"
 	"github.com/lemon-casino/UNR/internal/plugin"
 	"github.com/lemon-casino/UNR/internal/plugin/builtin"
 	"github.com/lemon-casino/UNR/internal/qmp"
@@ -98,6 +100,11 @@ type App struct {
 	stopPoll              context.CancelFunc
 	guestTools            *guesttools.Server
 	guestToolsConfigLocks sync.Map
+	packetMu              sync.Mutex
+	packetBridges         map[string]*packetbridge.Bridge
+	packetBridgesStopped  bool
+	vmNetworkLocksMu      sync.Mutex
+	vmNetworkLocks        sync.Map
 	proxyRelays           map[string]*netproxy.Relay
 	vmDeleteEpochs        map[string]uint64
 	resolveFolderVolume   func(string) (host.DirectoryVolume, error)
@@ -223,6 +230,7 @@ func (a *App) startup(ctx context.Context) {
 	if !pluginsUp {
 		a.startIMEBridge()
 		go a.registerExistingGuestTools(pollCtx)
+		go a.registerExistingPacketBridges(pollCtx)
 	}
 	go a.initSavedProxyRelays(pollCtx)
 	go a.finishAppUpdate()
@@ -307,6 +315,7 @@ func (a *App) shutdown(ctx context.Context) {
 		cancel()
 	}
 	a.stopAllProxyRelays()
+	a.closePacketBridges()
 	releaseVMTyping("")
 	releaseVMShortcuts("")
 }
@@ -411,9 +420,18 @@ func (a *App) pollVMs(ctx context.Context) {
 			liveVMs[vm.Name] = struct{}{}
 		}
 		removedVMs := make(map[string]struct{})
+		stoppedVMs := make(map[string]struct{})
+		vmStates := make(map[string]string, len(vms))
+		for _, vm := range vms {
+			vmStates[vm.Name] = vm.State
+		}
 		for _, vm := range a.lastVMs {
 			if _, ok := liveVMs[vm.Name]; !ok {
 				removedVMs[vm.Name] = struct{}{}
+			} else if vm.State == "running" && vmStates[vm.Name] != "running" {
+				if tr := a.transitions[vm.Name]; tr != "starting" && tr != "resuming" {
+					stoppedVMs[vm.Name] = struct{}{}
+				}
 			}
 		}
 		for name := range a.rebootWatchers {
@@ -460,6 +478,12 @@ func (a *App) pollVMs(ctx context.Context) {
 		if guideMgr != nil {
 			guidesChanged = guideMgr.CancelStopped(runningPIDs)
 		}
+		for name := range stoppedVMs {
+			a.stopPacketBridge(name)
+			if gt != nil {
+				gt.StopManagementNetwork(name)
+			}
+		}
 		for name := range removedVMs {
 			a.mu.Lock()
 			delete(a.transitions, name)
@@ -467,6 +491,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			a.mu.Unlock()
 			stopVMMonitor(name)
 			a.cancelRebootWatcher(name)
+			a.stopPacketBridge(name)
 			releaseVMTyping(name)
 			releaseVMShortcuts(name)
 			releaseVMThumbnail(name)
@@ -1412,7 +1437,10 @@ func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
 	return issues, nil
 }
 
-func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
+func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
+	defer a.localizeNetworkError(&err)
+	unlockNet := a.lockVMNetwork(opts.Name)
+	defer unlockNet()
 	epoch := a.vmDeleteEpoch(opts.Name)
 	c, err := a.client()
 	if err != nil {
@@ -1424,6 +1452,26 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	}
 	defer release()
 	a.populateVMDetail(&cur, epoch)
+	if record, rerr := reims.ReadNetworkRecord(cur.Directory); rerr != nil {
+		return rerr
+	} else if record.Corrupt {
+		return networkmsg.Error("record_invalid", nil)
+	} else if record.Pending {
+		return networkmsg.Error("packet_pending", nil)
+	}
+	if cur.NetworkMode == "bridge" {
+		if opts.Network != nil {
+			return networkmsg.Error("mode_managed", nil)
+		}
+		if opts.ExtraArgs != nil {
+			nextExtra := *opts.ExtraArgs
+			if reims.NetworkMode(false, nextExtra) == "custom" ||
+				!sameSocketPath(reims.PacketBridgeSocket(nextExtra), reims.PacketBridgeSocket(cur.ExtraArgs)) ||
+				reims.PacketBridgePort(nextExtra) != reims.PacketBridgePort(cur.ExtraArgs) {
+				return networkmsg.Error("parameters_managed", nil)
+			}
+		}
+	}
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	loc := a.cfg.Locale
@@ -1713,6 +1761,8 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 // produce duplicate QEMU device IDs on upgrade.
 func stripLegacyManagedExtraArgs(extraArgs string) string {
 	s := reims.StripGuestToolsArgs(extraArgs)
+	s = reims.StripPacketBridgeArgs(s)
+	s = reims.StripGuestToolsNetworkArgs(s)
 	s = reims.StripOfflineHelperArgs(s)
 	s = qmp.StripLegacyWin10RebootArgs(s)
 	s = reims.StripIncomingDeferArgs(s)
@@ -1766,6 +1816,14 @@ func (a *App) StartVM(name string) error {
 		return err
 	}
 	a.cancelRebootWatcher(name)
+	releaseNet, err := a.prepareManagedVMNetwork(a.baseCtx(), name, false)
+	if err != nil {
+		a.emitLog(name, "Start refused: "+err.Error())
+		return err
+	}
+	if releaseNet != nil {
+		defer releaseNet()
+	}
 	a.syncVMProxyRelayOnStart(name, curDetail)
 
 	a.mu.Lock()
@@ -1887,6 +1945,7 @@ func (a *App) StartVM(name string) error {
 	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
 		a.emitLog(name, msg)
 	}); err != nil {
+		a.stopPacketBridge(name)
 		a.mu.Lock()
 		delete(a.transitions, name)
 		a.mu.Unlock()
@@ -1935,6 +1994,7 @@ func (a *App) stopVM(ctx context.Context, c *reims.Client, name string, flags ..
 	}
 	defer release()
 	a.cancelRebootWatcher(name)
+	a.stopPacketBridge(name)
 	stopVMMonitor(name)
 	a.mu.Lock()
 	mgr := a.pluginMgr
@@ -1958,9 +2018,14 @@ func (a *App) stopVM(ctx context.Context, c *reims.Client, name string, flags ..
 		a.emitLog(name, "Stop error: "+err.Error())
 		return err
 	}
+	a.stopPacketBridge(name)
 	a.mu.Lock()
+	gt := a.guestTools
 	delete(a.pendingChanges, name)
 	a.mu.Unlock()
+	if gt != nil {
+		gt.StopManagementNetwork(name)
+	}
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStop, plugin.VMEventPayload{
 			VMName:   name,
@@ -2028,6 +2093,7 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 func (a *App) deleteVM(name string, keepFiles bool, deleteVM func(context.Context, string, bool, io.Writer, io.Writer) error, listVMs func(context.Context) ([]reims.VMListItem, error)) error {
 	ctx := context.Background()
 	a.cancelRebootWatcher(name)
+	a.stopPacketBridge(name)
 	stopVMMonitor(name)
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))

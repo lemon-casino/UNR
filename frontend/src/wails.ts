@@ -18,7 +18,7 @@ import type {
   ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
   PortForwardRule, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
-  ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkStatus,
+  ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkPlan, VMNetworkSettings, VMNetworkStatus,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -156,6 +156,11 @@ export const api = {
   GetVMAffinity: boundGo.GetVMAffinity as (name: string) => Promise<VMAffinityStatus>,
   SetVMAffinity: boundGo.SetVMAffinity as (name: string, req: VMAffinityUpdate) => Promise<VMAffinityStatus>,
   GetVMNetworkStatus: boundGo.GetVMNetworkStatus as (name: string) => Promise<VMNetworkStatus>,
+  GetVMNetworkSettings: boundGo.GetVMNetworkSettings as (name: string) => Promise<VMNetworkSettings>,
+  GetVMNetworkPlan: boundGo.GetVMNetworkPlan as (name: string, mode: string, uplink: string) => Promise<VMNetworkPlan>,
+  ListNetworkAdapters: boundGo.ListNetworkAdapters as () => Promise<VMNetworkSettings['adapters']>,
+  ApplyVMNetwork: boundGo.ApplyVMNetwork as (name: string, mode: string, uplink: string) => Promise<VMNetworkSettings>,
+  InstallNpcap: boundGo.InstallNpcap as () => Promise<void>,
   ProbeVMSSH: boundGo.ProbeVMSSH as (name: string) => Promise<SSHProbeResult>,
   CheckVMPortConflict: boundGo.CheckVMPortConflict as (vmName: string, protocol: string, bindAddr: string, hostPort: number, excludeRuleID: string, checkSelfSSH: boolean) => Promise<PortConflict | null>,
   AddVMPortForward: boundGo.AddVMPortForward as (name: string, rule: PortForwardRule) => Promise<VMNetworkStatus>,

@@ -315,5 +315,6 @@
   "state_creating": "正在创建",
   "creatingProgressTitle": "创建进度",
   "creatingPreparing": "正在准备虚拟机环境与磁盘…",
-  "state_driver_unavailable": "驱动不可用"
+  "state_driver_unavailable": "驱动不可用",
+  "bridgeCreateCommandHint": "此命令创建基础配置；桥接由管理器随后应用，单独运行命令不会配置宿主出口"
 }

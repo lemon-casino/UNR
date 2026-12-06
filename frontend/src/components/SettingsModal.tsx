@@ -50,6 +50,7 @@ import type { ToastInput } from '../ui/toast'
 import { api } from '../wails'
 import type { app as WailsApp } from '../../wailsjs/go/models'
 import { formatAffinitySummary } from './AffinityDialog'
+import { VMNetworkSettings } from './VMNetworkSettings'
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 
@@ -525,7 +526,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
       })
       .catch(() => {})
     return () => { active = false }
-  }, [detail.name, running, detail.network, detail.ssh_port])
+  }, [detail.name, running, detail.network, detail.network_mode, detail.ssh_port])
 
   useEffect(() => {
     if (!form.network || !form.ssh_port || form.ssh_port <= 0) {
@@ -1854,29 +1855,16 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
           )
         })}
       </SetGroup>
+      <VMNetworkSettings
+        name={detail.name}
+        locale={locale}
+        running={running}
+        disabled={busy}
+        stagedDirty={changed.length > 0}
+        onBusy={setBusy}
+        onSaved={onSaved}
+      />
       <SetGroup title={tr('catNetwork')}>
-        <SetRow
-          {...rowProps('network')}
-          title={tr('networkTitle')}
-          desc={
-            !form.network && (netStatus?.guest_tools_active || detail.guest_tools_configured || detail.guest_tools_connected || detail.guest_tools_attached)
-              ? <span className="warn-text">{tr('networkDisableGuestToolsWarn')}</span>
-              : tr('networkDesc')
-          }
-          control={
-            <Switch
-              label={tr('enableNetwork')}
-              checked={!!form.network}
-              onChange={(network) => {
-                if (!network && dirty('ssh_port')) {
-                  set({ network, ssh_port: base.ssh_port })
-                } else {
-                  set({ network })
-                }
-              }}
-            />
-          }
-        />
         <SetRow
           {...rowProps('ssh_port')}
           title={tr('sshForward')}
@@ -1951,7 +1939,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
             ) : tr('sshOffDesc')
           }
           disabled={!form.network}
-          reason={tr('sshNeedsNetwork')}
+          reason={tr(detail.network_mode === 'bridge' ? 'sshNeedsNAT' : 'sshNeedsNetwork')}
           control={
             <div className="hstack">
               {sshOn && (

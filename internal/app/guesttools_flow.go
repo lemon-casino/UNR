@@ -15,6 +15,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/networkmsg"
 	"github.com/lemon-casino/UNR/internal/plugin/builtin"
 	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -49,7 +50,7 @@ func (a *App) registerGuestToolsConfig(srv *guesttools.Server, vmDir string, cfg
 	return nil
 }
 
-func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir, name string, epoch uint64) (guesttools.VMConfig, error) {
+func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir, name string, epoch uint64, networkMode ...string) (guesttools.VMConfig, error) {
 	unlock := a.lockGuestToolsVM(name)
 	defer unlock()
 	if a.vmDeleteEpoch(name) != epoch {
@@ -59,10 +60,46 @@ func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir,
 		return guesttools.VMConfig{}, err
 	}
 	cfg, err := guesttools.LoadOrCreateVMConfig(vmDir, name, a.vmSharedDir(name), port)
+	if err == nil && len(networkMode) > 0 {
+		if networkMode[0] == "bridge" && a.npcapPluginEnabled() {
+			previousOut, previousIn := cfg.ManagementOutPort, cfg.ManagementInPort
+			previousOutSock, previousInSock := cfg.ManagementOutSock, cfg.ManagementInSock
+			if !reims.HasSuspendState(vmDir) {
+				cfg.ManagementOutSock = reims.VMUnixSocketPath(vmDir, a.tempDir(), name, "gt-out.sock")
+				cfg.ManagementInSock = reims.VMUnixSocketPath(vmDir, a.tempDir(), name, "gt-in.sock")
+				cfg.ManagementOutPort = 0
+				cfg.ManagementInPort = 0
+			}
+			cfg.VMDir = vmDir
+			cfg.QEMUPath = a.activeQemuPath()
+			cfg, err = srv.EnsureManagementNetwork(cfg)
+			if err == nil && (previousOut != cfg.ManagementOutPort || previousIn != cfg.ManagementInPort || previousOutSock != cfg.ManagementOutSock || previousInSock != cfg.ManagementInSock) {
+				err = guesttools.SaveVMConfig(vmDir, cfg)
+			}
+		} else {
+			srv.StopManagementNetwork(name)
+		}
+	}
 	if err == nil {
 		err = a.registerGuestToolsConfig(srv, vmDir, cfg)
 	}
 	return cfg, err
+}
+
+// 启动钩子仍通过宿主回调登记，管理通道配置与上游共享配置使用同一把锁。
+func (a *App) loadAndRegisterNetworkGuestTools(srv *guesttools.Server, port int, vmDir, name string, epoch uint64) (guesttools.VMConfig, error) {
+	c, err := a.client()
+	if err != nil {
+		return guesttools.VMConfig{}, err
+	}
+	d, err := c.Show(a.baseCtx(), name)
+	if err != nil {
+		return guesttools.VMConfig{}, err
+	}
+	if !strings.EqualFold(filepath.Clean(d.Directory), filepath.Clean(vmDir)) {
+		return guesttools.VMConfig{}, os.ErrNotExist
+	}
+	return a.loadAndRegisterGuestTools(srv, port, vmDir, name, epoch, d.NetworkMode)
 }
 
 func (a *App) vmSharedDir(name string) string {
@@ -284,11 +321,15 @@ func (a *App) registerVMsWithBridge(ctx context.Context, srv *guesttools.Server,
 		if err != nil || det.Directory == "" {
 			continue
 		}
-		a.registerSavedGuestToolsConfig(srv, port, vm.Name, det.Directory, epoch)
+		mode := ""
+		if vm.State == "running" {
+			mode = det.NetworkMode
+		}
+		a.registerSavedGuestToolsConfig(srv, port, vm.Name, det.Directory, epoch, mode)
 	}
 }
 
-func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, name, vmDir string, epoch uint64) {
+func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, name, vmDir string, epoch uint64, networkMode ...string) {
 	unlock := a.lockGuestToolsVM(name)
 	defer unlock()
 	if a.vmDeleteEpoch(name) != epoch {
@@ -307,10 +348,23 @@ func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, na
 		return
 	}
 	cfg.VMName = name
-	if cfg.SharedDir == "" {
-		cfg.SharedDir = a.vmSharedDir(name)
+	hasMgmt := (cfg.ManagementOutSock != "" && cfg.ManagementInSock != "") || (cfg.ManagementOutPort > 0 && cfg.ManagementInPort > 0)
+	if len(networkMode) > 0 && networkMode[0] == "bridge" && hasMgmt && a.npcapPluginEnabled() {
+		cfg.VMDir = vmDir
+		cfg.QEMUPath = a.activeQemuPath()
+		if _, err := srv.EnsureManagementNetwork(cfg); err != nil {
+			a.emitLog(name, networkmsg.Text(a.locale(), "log.management_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
+			return
+		}
+	} else if len(networkMode) > 0 {
+		srv.StopManagementNetwork(name)
 	}
-	if cfg.Port != port {
+	sharedDir := a.vmSharedDir(name)
+	sharedDirChanged := sharedDir != "" && cfg.SharedDir != sharedDir
+	if sharedDirChanged {
+		cfg.SharedDir = sharedDir
+	}
+	if sharedDirChanged || cfg.Port != port {
 		cfg.Port = port
 		if err := guesttools.SaveVMConfig(vmDir, cfg); err != nil {
 			a.emitLog(name, "Warning: could not save Guest Tools config: "+err.Error())

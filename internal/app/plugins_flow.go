@@ -165,7 +165,7 @@ func (a *App) initPlugins() {
 					return guesttools.VMConfig{}, os.ErrNotExist
 				}
 			}
-			return a.loadAndRegisterGuestTools(srv, port, dir, name, epoch)
+			return a.loadAndRegisterNetworkGuestTools(srv, port, dir, name, epoch)
 		},
 		OnIMEText: func(target host.IMETarget, text string) {
 			go a.injectRemoteText(target.VMName, target.VMDir, text)
@@ -200,7 +200,16 @@ func (a *App) initPlugins() {
 		OnMCPChanged: func() {
 			go a.syncMCPHTTPServer()
 		},
-		OpenAppWindow: a.openAppWindow,
+		OpenAppWindow:    a.openAppWindow,
+		PrepareVMNetwork: a.prepareManagedVMNetwork,
+		RestorePacketBridges: func(parent context.Context) func() {
+			return a.startPacketBridgeRestore(parent, func(ctx context.Context) {
+				if !a.needsSetup {
+					a.registerExistingPacketBridges(ctx)
+				}
+			})
+		},
+		StopPacketBridges: a.closePacketBridges,
 	}
 
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {

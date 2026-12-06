@@ -333,3 +333,13 @@ export function ValidateCreate(arg1:reims.CreateOpts):Promise<Array<reims.Valida
 export function ValidateSet(arg1:reims.SetOpts):Promise<Array<reims.ValidationIssue>>;
 
 export function WriteSSHConfig(arg1:string,arg2:string):Promise<string>;
+
+export function ApplyVMNetwork(arg1:string,arg2:string,arg3:string):Promise<app.VMNetworkSettings>;
+
+export function GetVMNetworkPlan(arg1:string,arg2:string,arg3:string):Promise<app.VMNetworkPlan>;
+
+export function GetVMNetworkSettings(arg1:string):Promise<app.VMNetworkSettings>;
+
+export function InstallNpcap():Promise<void>;
+
+export function ListNetworkAdapters():Promise<Array<app.NetworkAdapter>>;

@@ -13,18 +13,27 @@ import (
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
 	"github.com/lemon-casino/UNR/internal/installer"
+	"github.com/lemon-casino/UNR/internal/networkmsg"
 	"github.com/lemon-casino/UNR/internal/opencore"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []host.DisplayInfo) error {
+func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []host.DisplayInfo) (err error) {
+	defer a.localizeNetworkError(&err)
 	if connectedDisplays == nil {
 		connectedDisplays = host.ConnectedDisplays
 	}
 	if issues := a.ValidateCreate(opts); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
+	}
+	if opts.NetworkMode != "" {
+		enabled := opts.NetworkMode != "off"
+		opts.Network = &enabled
+	}
+	if opts.NetworkMode == "bridge" {
+		opts.SSHPort = 0
 	}
 	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
@@ -51,6 +60,13 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 	ctx, cancel := context.WithCancel(a.baseCtx())
 	defer cancel()
 	taskID, w, finishTask := a.ctlTaskWriterWithCancel("vm-create", opts.Name, cancel)
+	if opts.NetworkMode == "bridge" {
+		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: networkmsg.Text(a.locale(), "log.create_network_prepare"), Percent: -1})
+	}
+	if err := a.prepareCreateNetwork(ctx, c, opts); err != nil {
+		finishTask(err)
+		return err
+	}
 	a.emitLog(opts.Name, "Creating VM "+opts.Name+"...")
 
 	existingVMs, _ := c.List(ctx)
@@ -197,6 +213,15 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 		}
 		if lerr != nil {
 			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not apply macOS language (%s): %v", guestLang, lerr))
+		}
+	}
+	if opts.NetworkMode == "bridge" {
+		if _, networkErr := a.applyVMNetwork(ctx, opts.Name, "bridge", opts.UplinkGUID); networkErr != nil {
+			err = networkmsg.Error("create_bridge_pending", networkErr, "name", opts.Name)
+			finishTask(err)
+			a.emitLog(opts.Name, networkmsg.Text(a.locale(), "log.create_bridge_failed")+" "+networkmsg.Localize(networkErr, a.locale()).Error())
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+			return err
 		}
 	}
 	finishTask(nil)

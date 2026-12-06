@@ -868,6 +868,88 @@ export namespace app {
 	        this.running = source["running"];
 	    }
 	}
+	export class NetworkAdapter {
+	    guid: string;
+	    index: number;
+	    name: string;
+	    description: string;
+	    status: string;
+	    speed: string;
+	    wireless: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new NetworkAdapter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.guid = source["guid"];
+	        this.index = source["index"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.status = source["status"];
+	        this.speed = source["speed"];
+	        this.wireless = source["wireless"];
+	    }
+	}
+	export class VMNetworkPlan {
+	    npcap_installed: boolean;
+	    running_vms: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new VMNetworkPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.npcap_installed = source["npcap_installed"];
+	        this.running_vms = source["running_vms"];
+	    }
+	}
+	export class VMNetworkSettings {
+	    adapters: NetworkAdapter[];
+	    uplink_guid: string;
+	    uplink_name: string;
+	    ready: boolean;
+	    recovery_pending: boolean;
+	    notes: string[];
+	    mode: string;
+	    running: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMNetworkSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.adapters = this.convertValues(source["adapters"], NetworkAdapter);
+	        this.uplink_guid = source["uplink_guid"];
+	        this.uplink_name = source["uplink_name"];
+	        this.ready = source["ready"];
+	        this.recovery_pending = source["recovery_pending"];
+	        this.notes = source["notes"];
+	        this.mode = source["mode"];
+	        this.running = source["running"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 }
 
@@ -2798,6 +2880,8 @@ export namespace reims {
 	    capture?: boolean;
 	    audio?: boolean;
 	    network?: boolean;
+	    network_mode?: string;
+	    uplink_guid?: string;
 	    ssh_port?: number;
 	    logs?: boolean;
 	    guest_lang?: string;
@@ -2831,6 +2915,8 @@ export namespace reims {
 	        this.capture = source["capture"];
 	        this.audio = source["audio"];
 	        this.network = source["network"];
+	        this.network_mode = source["network_mode"];
+	        this.uplink_guid = source["uplink_guid"];
 	        this.ssh_port = source["ssh_port"];
 	        this.logs = source["logs"];
 	        this.guest_lang = source["guest_lang"];
@@ -3023,6 +3109,7 @@ export namespace reims {
 	    audio_raw: string;
 	    network: boolean;
 	    network_summary: string;
+	    network_mode: string;
 	    ssh_port: number;
 	    logs: boolean;
 	    log_level: string;
@@ -3076,6 +3163,7 @@ export namespace reims {
 	        this.audio_raw = source["audio_raw"];
 	        this.network = source["network"];
 	        this.network_summary = source["network_summary"];
+	        this.network_mode = source["network_mode"];
 	        this.ssh_port = source["ssh_port"];
 	        this.logs = source["logs"];
 	        this.log_level = source["log_level"];

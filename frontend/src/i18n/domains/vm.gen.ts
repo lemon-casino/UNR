@@ -3,6 +3,7 @@
 export const vmZh: Record<string, string> = {
   "attachGuestTools": "挂载 Guest Tools",
   "attachInstaller": "挂载离线镜像",
+  "bridgeCreateCommandHint": "此命令创建基础配置；桥接由管理器随后应用，单独运行命令不会配置宿主出口",
   "brokenHint": "这台虚拟机的配置无法读取",
   "cloneConfirm": "立即派生",
   "cloneDesc": "副本共享源磁盘，删除副本后才能启动源虚拟机或改写源磁盘",
@@ -304,6 +305,7 @@ export const vmZh: Record<string, string> = {
 export const vmEn: Record<string, string> = {
   "attachGuestTools": "Attach Guest Tools",
   "attachInstaller": "Attach offline image",
+  "bridgeCreateCommandHint": "This command creates the base configuration; the manager applies bridging afterward. Running this command alone does not configure the host uplink.",
   "brokenHint": "This VM’s configuration can’t be read",
   "cloneConfirm": "Create clone",
   "cloneDesc": "This clone shares the source disk, so delete the clone before starting the source VM or changing its disk",
