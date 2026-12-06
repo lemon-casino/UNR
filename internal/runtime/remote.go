@@ -35,12 +35,13 @@ import (
 )
 
 const (
-	DefaultReleasesRepo = "yxc0915/reims-vgpu"
-	LemonReleasesRepo   = "lemon-casino/reims-vgpu"
-	DefaultAPIBase      = "https://api.github.com"
-	DefaultWebBase      = "https://github.com"
-	runtimeTagPrefix    = "runtime-"
-	sumsAsset           = fetch.SumsAsset
+	DefaultReleasesRepo  = "reims-go/reims-vgpu"
+	fallbackReleasesRepo = "Nwflower/Reims-Go"
+	LemonReleasesRepo    = "lemon-casino/reims-vgpu"
+	DefaultAPIBase       = "https://api.github.com"
+	DefaultWebBase       = "https://github.com"
+	runtimeTagPrefix     = "runtime-"
+	sumsAsset            = fetch.SumsAsset
 )
 
 var errRateLimited = errors.New("GitHub API rate limit reached")
@@ -253,8 +254,24 @@ func (s Source) webBase() string {
 }
 
 // ListRemote lists published runtime packages, newest first. Alpha runtimes
-// are included only when includeAlpha is set.
+// are included only when includeAlpha is set. If the default repository cannot
+// be listed, it tries the original Reims-Go releases repository.
 func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+	list, err := s.listRemote(ctx, includeAlpha)
+	if err == nil || s.Repo != DefaultReleasesRepo || ctx.Err() != nil {
+		return list, err
+	}
+
+	fallback := s
+	fallback.Repo = fallbackReleasesRepo
+	list, fallbackErr := fallback.listRemote(ctx, includeAlpha)
+	if fallbackErr != nil {
+		return nil, fmt.Errorf("%s: %w; %s: %w", s.Repo, err, fallback.Repo, fallbackErr)
+	}
+	return list, nil
+}
+
+func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
 	base := strings.TrimRight(s.APIBase, "/")
 	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", base, s.Repo)
 	var rels []ghRelease
