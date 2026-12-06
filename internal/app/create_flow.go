@@ -10,13 +10,18 @@ import (
 	"time"
 
 	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/installer"
 	"github.com/lemon-casino/UNR/internal/opencore"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
+	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-func (a *App) createVMFlow(opts reims.CreateOpts) error {
+func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []host.DisplayInfo) error {
+	if connectedDisplays == nil {
+		connectedDisplays = host.ConnectedDisplays
+	}
 	if issues := a.ValidateCreate(opts); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}
@@ -28,6 +33,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		return err
 	}
 	c := reims.NewClient(&cfgCopy, *active)
+	autoResolution := opts.AutoResolution != nil && *opts.AutoResolution && vmstart.SupportsAutoResolution(opts.Graphics)
 
 	// Always defer starting to StartVM so commit-memory checks, Win10 cold-reboot
 	// QMP wiring, and Win11 WHPX nested-virt fallback apply uniformly.
@@ -121,6 +127,9 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		opts.DiskMode = "copy"
 	}
 
+	if autoResolution {
+		opts.Resolution, _ = host.RecommendAutoResolution(host.PrimaryDisplayOf(connectedDisplays()), opts.Borderless != nil && *opts.Borderless, c.DisplayFixedMode)
+	}
 	err = c.Create(ctx, opts, w, w)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -156,12 +165,18 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		release = strings.TrimSpace(opts.MacOS)
 	}
 	vmDir := ""
-	if guestLang != "" || release != "" {
+	if autoResolution || guestLang != "" || release != "" {
 		vmDir = strings.TrimSpace(opts.Dir)
 		if d, serr := c.Show(ctx, opts.Name); serr == nil && d.Directory != "" {
 			vmDir = d.Directory
 		} else if vmDir == "" {
 			vmDir = filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms", opts.Name)
+		}
+	}
+	if autoResolution {
+		if _, aerr := vmstart.SaveVMAutoResolution(vmDir, true); aerr != nil {
+			finishTask(aerr)
+			return aerr
 		}
 	}
 	if werr := writeVMMacOS(vmDir, release); werr != nil {

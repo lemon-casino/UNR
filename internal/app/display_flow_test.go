@@ -95,3 +95,36 @@ func TestPositionVMDisplayOnStartRetriesAndFallsBack(t *testing.T) {
 		t.Fatalf("fallback log missing: %s", logs)
 	}
 }
+
+func TestSaveVMTargetDisplayPreservesAutoResolution(t *testing.T) {
+	vm := reims.VMDetail{Name: "test-vm", Directory: t.TempDir(), State: "stopped"}
+	displays := []host.DisplayInfo{{Name: "DISPLAY1", Primary: true}, {Name: "DISPLAY2"}}
+	if _, err := vmstart.SaveVMAutoResolution(vm.Directory, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"DISPLAY2", ""} {
+		if _, err := saveVMTargetDisplay(vm, target, displays); err != nil {
+			t.Fatal(err)
+		}
+		if got := vmstart.ReadVMDisplay(vm.Directory); got != (vmstart.VMDisplayConfig{TargetDisplay: target, AutoResolution: true}) {
+			t.Fatalf("selection %q saved %+v", target, got)
+		}
+	}
+}
+
+func TestMergePendingChangesCancelsRevertedFields(t *testing.T) {
+	first := []PendingChange{
+		{Field: "resolution", From: "2560x1440", To: "3200x1800"},
+		{Field: "auto_resolution", From: "false", To: "true"},
+		{Field: "cpus", From: "4", To: "8"},
+	}
+	second := []PendingChange{
+		{Field: "resolution", From: "3200x1800", To: "2560X1440"},
+		{Field: "auto_resolution", From: "true", To: "false"},
+		{Field: "cpus", From: "8", To: "6"},
+	}
+	got := mergePendingChanges(first, second)
+	if len(got) != 1 || got[0] != (PendingChange{Field: "cpus", From: "4", To: "6"}) {
+		t.Fatalf("merged = %+v, want only cpus 4->6", got)
+	}
+}

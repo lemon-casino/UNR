@@ -22,9 +22,10 @@ import (
 
 // Client wraps reims-ctl invocations using an isolated portable runtime.
 type Client struct {
-	Binary string
-	Env    []string
-	Locale i18n.Locale
+	Binary           string
+	Env              []string
+	Locale           i18n.Locale
+	DisplayFixedMode bool
 
 	imagesDir   string
 	registryDir string
@@ -34,8 +35,9 @@ type Client struct {
 
 func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 	c := &Client{
-		Binary: installed.ReimsCtlPath(),
-		Env:    rt.BuildChildEnv(cfg, installed),
+		Binary:           installed.ReimsCtlPath(),
+		Env:              rt.BuildChildEnv(cfg, installed),
+		DisplayFixedMode: installed.Manifest.HasCapability("display-fixed-mode"),
 	}
 	if cfg != nil {
 		c.Locale = cfg.Locale
@@ -92,6 +94,7 @@ type VMDetail struct {
 	Display                string `json:"display"`
 	Displays               int    `json:"displays"`
 	Resolution             string `json:"resolution"`
+	AutoResolution         bool   `json:"auto_resolution"`
 	GPU                    string `json:"gpu"`
 	HasOpenCore            bool   `json:"has_opencore"`
 	HasInstaller           bool   `json:"has_installer"`
@@ -154,6 +157,7 @@ type CreateOpts struct {
 	Graphics       string `json:"graphics,omitempty"`
 	GPU            string `json:"gpu,omitempty"`
 	Resolution     string `json:"resolution,omitempty"`
+	AutoResolution *bool  `json:"auto_resolution,omitempty"`
 	Displays       int    `json:"displays,omitempty"`
 	Borderless     *bool  `json:"borderless,omitempty"`
 	Capture        *bool  `json:"capture,omitempty"`
@@ -173,6 +177,7 @@ type SetOpts struct {
 	Displays       int      `json:"displays,omitempty"`
 	DiskController string   `json:"disk_controller,omitempty"`
 	Resolution     string   `json:"resolution,omitempty"`
+	AutoResolution *bool    `json:"auto_resolution,omitempty"`
 	Borderless     *bool    `json:"borderless,omitempty"`
 	Capture        *bool    `json:"capture,omitempty"`
 	GPU            string   `json:"gpu,omitempty"`
@@ -813,44 +818,94 @@ func applyBorderlessResolutionFallback(d *VMDetail) {
 	if !d.Borderless || d.Directory == "" || reResIn.FindString(d.Display) != "" {
 		return
 	}
-	if res := readVMDisplayResolution(d.Directory); res != "" {
+	raw, _ := ReadConfiguredResolution(d.Directory)
+	if res := strings.ToLower(strings.TrimSpace(raw)); reRes.MatchString(res) {
 		d.Resolution = res
 	}
 }
 
-func readVMDisplayResolution(vmDir string) string {
+// ReadConfiguredResolution reads the full display resolution from vm.toml,
+// including per-display values.
+func ReadConfiguredResolution(vmDir string) (raw string, found bool) {
+	return readVMConfigString(vmDir, "display", "resolution", true)
+}
+
+// ReadConfiguredEnv reads a per-VM environment override from reims-ctl's
+// extra_env table in vm.toml.
+func ReadConfiguredEnv(vmDir, key string) (string, bool) {
+	if strings.TrimSpace(key) == "" {
+		return "", false
+	}
+	return readVMConfigString(vmDir, "extra_env", key, false)
+}
+
+func readVMConfigString(vmDir, targetSection, targetKey string, foldKey bool) (string, bool) {
+	if strings.TrimSpace(vmDir) == "" {
+		return "", false
+	}
 	data, err := os.ReadFile(filepath.Join(vmDir, "vm.toml"))
 	if err != nil {
-		return ""
+		return "", false
 	}
-	inDisplay := false
+	section := ""
 	for _, rawLine := range strings.Split(string(data), "\n") {
-		line := strings.TrimSpace(rawLine)
-		if idx := strings.IndexByte(line, '#'); idx >= 0 {
-			line = strings.TrimSpace(line[:idx])
-		}
+		line := strings.TrimSpace(stripTOMLComment(rawLine))
 		if line == "" {
 			continue
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			section := strings.TrimSpace(line[1 : len(line)-1])
-			inDisplay = strings.EqualFold(section, "display")
+			section = strings.TrimSpace(line[1 : len(line)-1])
 			continue
 		}
-		if !inDisplay {
+		if !strings.EqualFold(section, targetSection) {
 			continue
 		}
 		k, v, ok := strings.Cut(line, "=")
-		if !ok || !strings.EqualFold(strings.TrimSpace(k), "resolution") {
+		if !ok {
 			continue
 		}
-		res := strings.TrimSpace(strings.Trim(strings.TrimSpace(v), `"'`))
-		if reRes.MatchString(res) {
-			return res
+		keyName, ok := unquoteTOMLKey(strings.TrimSpace(k))
+		if !ok {
+			continue
 		}
-		return ""
+		matched := keyName == targetKey
+		if foldKey {
+			matched = strings.EqualFold(keyName, targetKey)
+		}
+		if !matched {
+			continue
+		}
+		val, ok := unquoteTOMLString(strings.TrimSpace(v))
+		if !ok {
+			return "", false
+		}
+		return val, true
 	}
-	return ""
+	return "", false
+}
+
+func unquoteTOMLKey(raw string) (string, bool) {
+	if len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'') {
+		return unquoteTOMLString(raw)
+	}
+	return raw, raw != ""
+}
+
+func unquoteTOMLString(raw string) (string, bool) {
+	if len(raw) < 2 {
+		return "", false
+	}
+	if raw[0] == '\'' && raw[len(raw)-1] == '\'' {
+		return raw[1 : len(raw)-1], true
+	}
+	if raw[0] == '"' && raw[len(raw)-1] == '"' {
+		val, err := strconv.Unquote(raw)
+		if err != nil {
+			return "", false
+		}
+		return val, true
+	}
+	return "", false
 }
 
 func (c *Client) ReadLogs(ctx context.Context, name string, serial bool) (string, error) {

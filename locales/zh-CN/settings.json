@@ -170,6 +170,7 @@
   "gpuSvgaReason": "VMware SVGA 不使用宿主显卡",
   "groupGraphics": "图形",
   "displayGroup": "显示器",
+  "resAutoSub": "当前屏 {res}",
   "resCustom": "自定义",
   "resCustomSub": "宽 × 高",
   "resFullscreen": "全屏",

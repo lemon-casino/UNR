@@ -3,6 +3,7 @@
 export const coreZh: Record<string, string> = {
   "affinityMenu": "处理器相关性…",
   "appearance": "外观",
+  "autoResolution": "自动分辨率",
   "backToEdit": "返回修改",
   "borderless": "无边框全屏",
   "cancel": "取消",
@@ -112,6 +113,8 @@ export const coreZh: Record<string, string> = {
   "quitFailed": "已取消退出",
   "quitInProgress": "正在退出…",
   "refresh": "刷新",
+  "resAuto": "自动",
+  "resAutoValue": "自动（{res}）",
   "resLooksLike": "看起来像 {w} × {h}",
   "resizeLogPanel": "拖动调整日志高度",
   "resolution": "分辨率",
@@ -190,6 +193,7 @@ export const coreZh: Record<string, string> = {
 export const coreEn: Record<string, string> = {
   "affinityMenu": "Processor Affinity…",
   "appearance": "Appearance",
+  "autoResolution": "Auto resolution",
   "backToEdit": "Edit and retry",
   "borderless": "Borderless full screen",
   "cancel": "Cancel",
@@ -299,6 +303,8 @@ export const coreEn: Record<string, string> = {
   "quitFailed": "Quit canceled",
   "quitInProgress": "Quitting…",
   "refresh": "Refresh",
+  "resAuto": "Auto",
+  "resAutoValue": "Auto ({res})",
   "resLooksLike": "Looks like {w} × {h}",
   "resizeLogPanel": "Drag to resize log panel",
   "resolution": "Resolution",

@@ -46,7 +46,7 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import { I18nKey, localeDir, locText, parseAppError, t } from '../i18n'
 import {
   MACOS_ENABLE_SSH_CMD,
-  controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel,
+  controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatResolutionLabel, formatUptime, graphicsLabel,
   parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
 } from '../lib/format'
 import { hasVisibleDialog } from '../lib/dialogState'
@@ -818,6 +818,10 @@ export const VMPage: React.FC<Props> = ({
     }
   }
 
+  const resolutionValue = detail
+    ? (detail.graphics !== 'vmware-svga' && detail.auto_resolution ? formatResolutionLabel(detail.resolution, true, tr) : detail.resolution)
+    : ''
+
   const copyTechSummary = () => {
     if (!detail) return
     const rows = [
@@ -825,7 +829,7 @@ export const VMPage: React.FC<Props> = ({
       `${tr('fieldCPUModel')}: ${detail.cpu_model || 'auto'}`,
       `${tr('fieldGraphicsBackend')}: ${detail.graphics}`,
       ...(detail.gpu && detail.gpu !== 'auto' ? [`${tr('fieldICD')}: ${detail.gpu}`] : []),
-      `${tr('resolution')}: ${detail.displays} × ${detail.resolution}`,
+      `${tr('resolution')}: ${detail.displays} × ${resolutionValue}`,
       `${tr('fieldController')}: ${detail.disk_controller}`,
       `${tr('fieldDisk')}: ${detail.disk}`,
       `${tr('fieldNetwork')}: ${detail.network_summary || tr('off')}`,
@@ -1674,7 +1678,7 @@ export const VMPage: React.FC<Props> = ({
               <dt>{tr('fieldCPUModel')}</dt><dd className="mono">{detail.cpu_model || 'auto'}</dd>
               <dt>{tr('fieldGraphicsBackend')}</dt><dd>{detail.graphics}</dd>
               {detail.gpu && detail.gpu !== 'auto' && (<><dt>{tr('fieldICD')}</dt><dd className="mono">{detail.gpu}</dd></>)}
-              <dt>{tr('resolution')}</dt><dd>{detail.displays} × {detail.resolution}</dd>
+              <dt>{tr('resolution')}</dt><dd>{detail.displays} × {resolutionValue}</dd>
               <dt>{tr('fieldController')}</dt><dd>{detail.disk_controller}</dd>
               <dt>{tr('fieldDisk')}</dt><dd className="mono">{detail.disk}</dd>
               <dt>{tr('fieldNetwork')}</dt><dd className="mono">{detail.network_summary || tr('off')}</dd>

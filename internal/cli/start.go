@@ -78,6 +78,9 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	st := plugin.ReadState(cfg.DataRoot)
 	prep.SkipWHPXFallback = !builtin.CoreSettingOnInState(st, builtin.SettingWHPXFallback)
 	prep.Prepare(ctx, name, rep, &d)
+	if err := vmstart.PrepareColdStartDisplay(vmstart.WithPrimaryDisplayOnly(ctx), prep.Client, &d, rep.Displays, os.Stderr); err != nil {
+		return err
+	}
 	if err := prep.Client.StartWithCompat(ctx, name, os.Stdout, os.Stderr, func(msg string) {
 		fmt.Fprintln(os.Stderr, msg)
 	}); err != nil {

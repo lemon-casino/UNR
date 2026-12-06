@@ -170,6 +170,7 @@
   "gpuSvgaReason": "VMware SVGA does not use the host GPU",
   "groupGraphics": "Graphics",
   "displayGroup": "Displays",
+  "resAutoSub": "Follows display · {res}",
   "resCustom": "Custom",
   "resCustomSub": "Width × height",
   "resFullscreen": "Full screen",

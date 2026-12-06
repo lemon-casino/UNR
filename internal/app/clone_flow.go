@@ -151,8 +151,13 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 			a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone settings: %v", serr))
 		}
 	}
-	if src.GuestLang != "" || vmstart.HasSavedVMAffinity(src.Directory) {
+	if src.GuestLang != "" || vmstart.HasSavedVMAffinity(src.Directory) || vmstart.ReadVMDisplay(src.Directory).AutoResolution {
 		if cloned, serr := c.Show(ctx, cloneName); serr == nil && cloned.Directory != "" {
+			if vmstart.ReadVMDisplay(src.Directory).AutoResolution {
+				if _, aerr := vmstart.SaveVMAutoResolution(cloned.Directory, true); aerr != nil {
+					a.emitLog(cloneName, fmt.Sprintf("Warning: could not copy auto resolution setting: %v", aerr))
+				}
+			}
 			if src.GuestLang != "" {
 				prep, lerr := a.prep(cloneName)
 				if lerr == nil {

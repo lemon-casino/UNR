@@ -663,26 +663,17 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if issues := reims.ValidateSetLocalized(setOpts, d, host.Inspect(cfg.DataRoot), loc); len(issues) > 0 {
 			return fmt.Errorf("%s", issues[0].Message)
 		}
-		if reims.HasCtlSetChanges(setOpts) {
-			if err := client.Set(ctx, setOpts, os.Stdout, os.Stderr); err != nil {
-				return err
+		_, err = vmstart.ApplyVMOptions(ctx, client, d, setOpts, os.Stdout, os.Stderr, host.ConnectedDisplays, func(locked reims.VMDetail) error {
+			live := locked.State == "running" || locked.State == "paused"
+			if lang := strings.TrimSpace(setOpts.GuestLang); lang != "" && lang != locked.GuestLang {
+				return prep.ApplyGuestLang(ctx, locked.Directory, setOpts.GuestLang, live)
 			}
-		}
-		if setOpts.NestedVirt != nil {
-			if err := vmstart.SaveVMNestedVirt(d.Directory, vmstart.VMNestedVirtConfig{Enabled: *setOpts.NestedVirt}); err != nil {
-				return err
+			if !live && setOpts.Graphics != "" && setOpts.Graphics != locked.Graphics {
+				prep.ReplayGuestLang(ctx, locked.Directory)
 			}
-		}
-		if setOpts.GuestLang != "" {
-			d, err := client.Show(ctx, setOpts.Name)
-			if err != nil {
-				return err
-			}
-			if err := prep.ApplyGuestLang(ctx, d.Directory, setOpts.GuestLang, d.State == "running"); err != nil {
-				return err
-			}
-		}
-		return nil
+			return nil
+		})
+		return err
 	case "start":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: lemon-unr vm start <name>")

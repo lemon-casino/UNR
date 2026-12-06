@@ -155,10 +155,18 @@ export function gpuLabel(locale: Locale, icd: string | undefined, host: HostRepo
   return found ? shortGPUName(found.name) : t(locale, 'gpuAuto')
 }
 
+export function formatResolutionLabel(res: string, auto: boolean, tr: Tr): string {
+  const displayRes = (res ?? '').trim().replace(/\s*[x×]\s*/i, ' × ')
+  if (!auto) return displayRes
+  return displayRes ? tr('resAutoValue', { res: displayRes }) : tr('resAuto')
+}
+
 export function graphicsLabel(locale: Locale, d: VMDetail, host: HostReport): string {
   if (d.graphics && d.graphics !== 'reims-vgpu') return t(locale, 'softwareGraphics')
   const gpu = gpuLabel(locale, d.gpu, host)
-  const res = resolutionLabel(d.resolution)
+  const tr: Tr = (k, v) => t(locale, k, v)
+  const isAuto = d.graphics !== 'vmware-svga' && !!d.auto_resolution
+  const res = isAuto ? formatResolutionLabel(d.resolution, true, tr) : resolutionLabel(d.resolution)
   const screens = d.displays > 1 ? `${d.displays} × ${res}` : res
   return res ? `${gpu} · ${screens}` : gpu
 }
@@ -420,6 +428,38 @@ export function fullscreenDisplayPresets(host: HostReport): FullscreenDisplayPre
   return out
 }
 
+export function resolveAutoDisplayPreset(
+  host: HostReport,
+  borderless: boolean,
+  fixedModeSupported: boolean,
+): FullscreenDisplayPreset {
+  if (!borderless) {
+    const presets = recommendedDisplayPresets(host)
+    return presets.find((p) => p.recommended) ?? presets[0]
+  }
+  const d = host.primary_display
+  if (!d || d.width <= 0 || d.height <= 0) {
+    return {
+      resolution: '1920x1080',
+      label: '1920 × 1080',
+      hidpi: false,
+      native: true,
+      recommended: true,
+    }
+  }
+  const fsPresets = fullscreenDisplayPresets(host)
+  if (fixedModeSupported) {
+    return fsPresets.find((p) => p.recommended) ?? fsPresets[0]
+  }
+  return {
+    resolution: `${d.width}x${d.height}`,
+    label: `${d.width} × ${d.height}`,
+    hidpi: !!host.fullscreen_hidpi,
+    native: true,
+    recommended: true,
+  }
+}
+
 export function recommendedResolution(host: HostReport): string {
   if (host.recommended_resolution) return host.recommended_resolution
   const rec = recommendedDisplayPresets(host).find((p) => p.recommended)
@@ -505,6 +545,7 @@ export function pendingChangeText(locale: Locale, p: { field: string; from: stri
     memory: { label: 'factMemory', fmt: (v) => formatMemory(v, locale) },
     nested_virt: { label: 'nestedVirtLabel', fmt: bool },
     resolution: { label: 'resolution', fmt: resolutionLabel },
+    auto_resolution: { label: 'autoResolution', fmt: bool },
     gpu: { label: 'factGraphics', fmt: (v) => gpuLabel(locale, v, host) },
     displays: { label: 'displays', fmt: (v) => v },
     borderless: { label: 'borderless', fmt: bool },

@@ -800,6 +800,7 @@ func (a *App) populateVMDetail(d *reims.VMDetail, epoch uint64) {
 	a.populateGuestLangDetail(d)
 	a.populateSuspendDetail(d)
 	populateNestedVirtDetail(d)
+	d.AutoResolution = vmstart.SupportsAutoResolution(d.Graphics) && vmstart.ReadVMDisplay(d.Directory).AutoResolution
 }
 
 func populateNestedVirtDetail(d *reims.VMDetail) {
@@ -1229,7 +1230,7 @@ func runtimeAllowsCapture(active rt.Installed) bool {
 }
 
 func (a *App) CreateVM(opts reims.CreateOpts) error {
-	return a.createVMFlow(opts)
+	return a.createVMFlow(opts, host.ConnectedDisplays)
 }
 
 func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
@@ -1283,17 +1284,37 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		}
 	}
 	w := vmstart.LineWriter(func(line string) { a.emitLog(opts.Name, line) })
-	if reims.HasCtlSetChanges(opts) {
-		if err := c.Set(context.Background(), opts, w, w); err != nil {
-			a.emitLog(opts.Name, "Set error: "+err.Error())
+	outcome, applyErr := vmstart.ApplyVMOptions(context.Background(), c, cur, opts, w, w, a.displayProvider().displays, func(locked reims.VMDetail) error {
+		live := locked.State == "running" || locked.State == "paused"
+		if lang := strings.TrimSpace(opts.GuestLang); lang != "" && lang != locked.GuestLang {
+			prep, err := a.prep(opts.Name)
+			if err == nil {
+				err = prep.ApplyGuestLang(context.Background(), locked.Directory, opts.GuestLang, live)
+			}
 			return err
 		}
+		if !live && opts.Graphics != "" && opts.Graphics != locked.Graphics {
+			// Switching graphics rebuilds opencore.qcow2; replay any saved prev-lang:kbd.
+			if prep, err := a.prep(opts.Name); err == nil {
+				prep.ReplayGuestLang(context.Background(), locked.Directory)
+			}
+		}
+		return nil
+	})
+	if diffs := pendingVMSettingsChanges(outcome, opts); len(diffs) > 0 {
+		a.mu.Lock()
+		a.pendingChanges[opts.Name] = mergePendingChanges(a.pendingChanges[opts.Name], diffs)
+		if len(a.pendingChanges[opts.Name]) == 0 {
+			delete(a.pendingChanges, opts.Name)
+		}
+		a.mu.Unlock()
 	}
-	if opts.NestedVirt != nil {
-		if err := vmstart.SaveVMNestedVirt(cur.Directory, vmstart.VMNestedVirtConfig{Enabled: *opts.NestedVirt}); err != nil {
-			a.emitLog(opts.Name, "Nested virtualization error: "+err.Error())
-			return err
+	if applyErr != nil {
+		a.emitLog(opts.Name, "Set error: "+applyErr.Error())
+		if outcome.Valid {
+			a.emitStateChanged()
 		}
+		return applyErr
 	}
 	if opts.SSHPort != nil && *opts.SSHPort > 0 && *opts.SSHPort != cur.SSHPort {
 		a.SyncManagedSSHConfigPort(opts.Name, *opts.SSHPort)
@@ -1302,77 +1323,64 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		a.stopVMProxyRelay(opts.Name)
 		a.setGuestToolsProxyURL(opts.Name, "")
 	}
-	guestLangChanged := strings.TrimSpace(opts.GuestLang) != "" && strings.TrimSpace(opts.GuestLang) != cur.GuestLang
-	if guestLangChanged {
-		prep, err := a.prep(opts.Name)
-		if err == nil {
-			err = prep.ApplyGuestLang(context.Background(), cur.Directory, opts.GuestLang, cur.State == "running")
-		}
-		if err != nil {
-			a.emitLog(opts.Name, "Guest language error: "+err.Error())
-			return err
-		}
-	} else if cur.State != "running" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
-		// Switching graphics rebuilds opencore.qcow2; replay any saved prev-lang:kbd.
-		if prep, err := a.prep(opts.Name); err == nil {
-			prep.ReplayGuestLang(context.Background(), cur.Directory)
-		}
-	}
-	if cur.State == "running" {
-		var diffs []PendingChange
-		if opts.CPUs > 0 && opts.CPUs != cur.CPUs {
-			diffs = append(diffs, PendingChange{Field: "cpus", From: fmt.Sprintf("%d", cur.CPUs), To: fmt.Sprintf("%d", opts.CPUs)})
-		}
-		if opts.Memory != "" && !strings.EqualFold(opts.Memory, cur.Memory) {
-			diffs = append(diffs, PendingChange{Field: "memory", From: cur.Memory, To: opts.Memory})
-		}
-		if opts.Resolution != "" && opts.Resolution != cur.Resolution {
-			diffs = append(diffs, PendingChange{Field: "resolution", From: cur.Resolution, To: opts.Resolution})
-		}
-		if opts.GPU != "" && opts.GPU != cur.GPU {
-			diffs = append(diffs, PendingChange{Field: "gpu", From: cur.GPU, To: opts.GPU})
-		}
-		if opts.Displays > 0 && opts.Displays != cur.Displays {
-			diffs = append(diffs, PendingChange{Field: "displays", From: fmt.Sprintf("%d", cur.Displays), To: fmt.Sprintf("%d", opts.Displays)})
-		}
-		if opts.Borderless != nil && *opts.Borderless != cur.Borderless {
-			diffs = append(diffs, PendingChange{Field: "borderless", From: fmt.Sprintf("%v", cur.Borderless), To: fmt.Sprintf("%v", *opts.Borderless)})
-		}
-		if opts.NestedVirt != nil && *opts.NestedVirt != cur.NestedVirt {
-			diffs = append(diffs, PendingChange{Field: "nested_virt", From: fmt.Sprintf("%v", cur.NestedVirt), To: fmt.Sprintf("%v", *opts.NestedVirt)})
-		}
-		if opts.Audio != nil && *opts.Audio != cur.Audio {
-			diffs = append(diffs, PendingChange{Field: "audio", From: fmt.Sprintf("%v", cur.Audio), To: fmt.Sprintf("%v", *opts.Audio)})
-		}
-		if opts.AudioBackend != "" && opts.AudioBackend != cur.AudioBackend {
-			from := cur.AudioBackend
-			if from == "" {
-				from = "auto"
-			}
-			diffs = append(diffs, PendingChange{Field: "audio_backend", From: from, To: opts.AudioBackend})
-		}
-		if opts.Network != nil && *opts.Network != cur.Network {
-			diffs = append(diffs, PendingChange{Field: "network", From: fmt.Sprintf("%v", cur.Network), To: fmt.Sprintf("%v", *opts.Network)})
-		}
-		if opts.SSHPort != nil && *opts.SSHPort != cur.SSHPort {
-			diffs = append(diffs, PendingChange{Field: "ssh_port", From: strconv.Itoa(cur.SSHPort), To: strconv.Itoa(*opts.SSHPort)})
-		}
-		if guestLangChanged {
-			from := cur.GuestLang
-			if from == "" {
-				from = "en-US:0"
-			}
-			diffs = append(diffs, PendingChange{Field: "guest_lang", From: from, To: strings.TrimSpace(opts.GuestLang)})
-		}
-		if len(diffs) > 0 {
-			a.mu.Lock()
-			a.pendingChanges[opts.Name] = append(a.pendingChanges[opts.Name], diffs...)
-			a.mu.Unlock()
-		}
-	}
 	a.emitLog(opts.Name, "Updated VM settings for "+opts.Name)
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
+}
+
+func pendingVMSettingsChanges(outcome vmstart.SettingsOutcome, opts reims.SetOpts) []PendingChange {
+	if !outcome.Valid || !outcome.Running {
+		return nil
+	}
+	before, after := outcome.Before, outcome.After
+	candidates := []struct {
+		touched bool
+		change  PendingChange
+	}{
+		{opts.CPUs > 0, PendingChange{Field: "cpus", From: strconv.Itoa(before.CPUs), To: strconv.Itoa(after.CPUs)}},
+		{opts.Memory != "", PendingChange{Field: "memory", From: before.Memory, To: after.Memory}},
+		{opts.AutoResolution != nil, PendingChange{Field: "auto_resolution", From: strconv.FormatBool(before.AutoResolution), To: strconv.FormatBool(after.AutoResolution)}},
+		{opts.Resolution != "", PendingChange{Field: "resolution", From: before.Resolution, To: after.Resolution}},
+		{opts.GPU != "", PendingChange{Field: "gpu", From: before.GPU, To: after.GPU}},
+		{opts.Displays > 0, PendingChange{Field: "displays", From: strconv.Itoa(before.Displays), To: strconv.Itoa(after.Displays)}},
+		{strings.TrimSpace(opts.DiskController) != "", PendingChange{Field: "disk_controller", From: before.DiskController, To: after.DiskController}},
+		{opts.Borderless != nil, PendingChange{Field: "borderless", From: strconv.FormatBool(before.Borderless), To: strconv.FormatBool(after.Borderless)}},
+		{opts.NestedVirt != nil, PendingChange{Field: "nested_virt", From: strconv.FormatBool(before.NestedVirt), To: strconv.FormatBool(after.NestedVirt)}},
+		{opts.Audio != nil, PendingChange{Field: "audio", From: strconv.FormatBool(before.Audio), To: strconv.FormatBool(after.Audio)}},
+		{opts.AudioBackend != "", PendingChange{Field: "audio_backend", From: before.AudioBackend, To: after.AudioBackend}},
+		{opts.Network != nil, PendingChange{Field: "network", From: strconv.FormatBool(before.Network), To: strconv.FormatBool(after.Network)}},
+		{opts.SSHPort != nil, PendingChange{Field: "ssh_port", From: strconv.Itoa(before.SSHPort), To: strconv.Itoa(after.SSHPort)}},
+		{strings.TrimSpace(opts.GuestLang) != "", PendingChange{Field: "guest_lang", From: before.GuestLang, To: after.GuestLang}},
+	}
+	out := make([]PendingChange, 0, len(candidates))
+	for _, item := range candidates {
+		if item.touched || !noPendingChange(item.change) {
+			out = append(out, item.change)
+		}
+	}
+	return out
+}
+
+func mergePendingChanges(existing, incoming []PendingChange) []PendingChange {
+	merged := make([]PendingChange, 0, len(existing)+len(incoming))
+	for _, changes := range [2][]PendingChange{existing, incoming} {
+		for _, change := range changes {
+			index := slices.IndexFunc(merged, func(pending PendingChange) bool { return pending.Field == change.Field })
+			if index < 0 {
+				merged = append(merged, change)
+			} else {
+				merged[index].To = change.To
+			}
+		}
+	}
+	return slices.DeleteFunc(merged, noPendingChange)
+}
+
+func noPendingChange(change PendingChange) bool {
+	if change.Field == "memory" || change.Field == "resolution" || change.Field == "disk_controller" {
+		return strings.EqualFold(change.From, change.To)
+	}
+	return change.From == change.To
 }
 
 const (
@@ -1690,9 +1698,10 @@ func (a *App) StartVM(name string) error {
 		}
 	}
 
-	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
-		vmstart.UsesFixedGuestMode(curDetail.Directory, rep.Displays, curDetail.Borderless, curDetail.Resolution) {
-		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
+	if err := vmstart.PrepareColdStartDisplay(context.Background(), c, &curDetail, rep.Displays, w); err != nil {
+		a.emitLog(name, "Start error: "+err.Error())
+		return err
 	}
 	if prep.Runtime.Manifest.HasCapability("client-window-close") {
 		c.Env = append(c.Env, vmCloseRequestEnv(name)...)
@@ -1706,7 +1715,6 @@ func (a *App) StartVM(name string) error {
 
 	startAt := time.Now()
 	a.emitStartSummary(name, curDetail, rep, qmpAddr)
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, "Starting "+name+"...")
 	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
 		a.emitLog(name, msg)

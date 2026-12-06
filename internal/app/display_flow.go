@@ -95,21 +95,16 @@ func (a *App) SetVMDisplay(name, targetDisplay string) (VMDisplayStatus, error) 
 	defer placement.Unlock()
 
 	dh := a.displayProvider()
-	displays := dh.displays()
-	cfg := vmstart.VMDisplayConfig{TargetDisplay: vmstart.NormalizeTargetDisplay(targetDisplay)}
-	status := buildVMDisplayStatus(vm, cfg, displays)
-	if status.FallbackToPrimary && !strings.EqualFold(cfg.TargetDisplay, vmstart.ReadVMDisplay(vm.Directory).TargetDisplay) {
-		return VMDisplayStatus{}, fmt.Errorf("%w: %q is not connected", host.ErrDisplayNotFound, cfg.TargetDisplay)
-	}
-	if _, err := vmstart.SaveVMDisplay(vm.Directory, cfg); err != nil {
+	status, err := saveVMTargetDisplay(vm, targetDisplay, dh.displays())
+	if err != nil {
 		return VMDisplayStatus{}, err
 	}
 	defer a.emitStateChanged()
-	if !status.Running || len(displays) == 0 {
+	if !status.Running || len(status.Displays) == 0 {
 		return status, nil
 	}
 	if status.FallbackToPrimary {
-		a.emitLog(vm.Name, displayFallbackLog(cfg.TargetDisplay))
+		a.emitLog(vm.Name, displayFallbackLog(status.TargetDisplay))
 	}
 
 	ctx := a.baseCtx()
@@ -139,6 +134,25 @@ func (a *App) SetVMDisplay(name, targetDisplay string) (VMDisplayStatus, error) 
 		status.AppliedLive = true
 		placement.moveEpoch++
 		a.emitLog(vm.Name, fmt.Sprintf("Moved VM window to display %q.", status.EffectiveDisplay))
+	}
+	return status, nil
+}
+
+func saveVMTargetDisplay(vm reims.VMDetail, targetDisplay string, displays []host.DisplayInfo) (VMDisplayStatus, error) {
+	release, err := reims.LockVMOperation(vm.Directory)
+	if err != nil {
+		return VMDisplayStatus{}, err
+	}
+	defer release()
+	cfg := vmstart.ReadVMDisplay(vm.Directory)
+	previousTarget := cfg.TargetDisplay
+	cfg.TargetDisplay = vmstart.NormalizeTargetDisplay(targetDisplay)
+	status := buildVMDisplayStatus(vm, cfg, displays)
+	if status.FallbackToPrimary && !strings.EqualFold(cfg.TargetDisplay, previousTarget) {
+		return VMDisplayStatus{}, fmt.Errorf("%w: %q is not connected", host.ErrDisplayNotFound, cfg.TargetDisplay)
+	}
+	if _, err := vmstart.SaveVMDisplay(vm.Directory, cfg); err != nil {
+		return VMDisplayStatus{}, err
 	}
 	return status, nil
 }
