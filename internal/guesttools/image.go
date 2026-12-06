@@ -25,6 +25,12 @@ const (
 //go:embed file_sync.sh
 var guestFileSync string
 
+//go:embed drop_resolve.js
+var guestDropResolveJS string
+
+//go:embed active_window_reporter.js
+var guestWindowReporter []byte
+
 //go:embed dns-proxy.pl
 var guestDNSProxy []byte
 
@@ -34,29 +40,39 @@ var guestApplyHostDNS []byte
 //go:embed Disable-Host-DNS.command
 var guestDisableHostDNS []byte
 
-// BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, the POSIX guest agent script
-// (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
-// sync, caffeinate prevent-sleep daemon, optional host proxy shell sync,
-// bidirectional drag-and-drop, timezone sync, and Host DNS status), plus
-// install/uninstall/pmset/DNS/timezone scripts.
-func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return err
-	}
+// ToolsDiskFile describes one file to place into the read-only REIMSTOOLS
+// disk image without coupling guesttools to a specific disk-image format.
+type ToolsDiskFile struct {
+	Name string
+	Mode uint16
+	Size int64
+	Open func() (io.ReadCloser, error)
+}
+
+// ToolsDiskFiles returns the files to package into the read-only REIMSTOOLS
+// image: per-VM Bearer token config, POSIX guest agent, and install/pmset/DNS/
+// timezone scripts.
+func ToolsDiskFiles(cfg VMConfig) []ToolsDiskFile {
 	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL='http://10.0.2.2:%d'\nREIMS_HOST_PORT='%d'\nREIMS_TOKEN=%s\nREIMS_VM=%s\n",
 		cfg.Port, cfg.Port, shellSingleQuote(cfg.Token), shellSingleQuote(cfg.VMName)))
 	agentBytes := GuestAgentScript()
+	dropResolveJS := strings.ReplaceAll(guestDropResolveJS, "\r\n", "\n")
 	installBytes := GuestInstallScript()
 	uninstallBytes := GuestUninstallScript()
 	pmsetBytes := GuestPmsetScript()
 
-	files := []installer.HFSFile{
+	files := []ToolsDiskFile{
 		{
 			Name: "config",
 			Mode: 0o100600,
 			Size: int64(len(confBytes)),
 			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(confBytes)), nil },
+		},
+		{
+			Name: "drop-resolve.js",
+			Mode: 0o100755,
+			Size: int64(len(dropResolveJS)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(dropResolveJS)), nil },
 		},
 		{
 			Name: "guest-tools.sh",
@@ -102,32 +118,46 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 		{"dns-proxy.pl", guestDNSProxy},
 		{"Apply-Host-DNS.command", guestApplyHostDNS},
 		{"Disable-Host-DNS.command", guestDisableHostDNS},
+		{"active-window-reporter.js", guestWindowReporter},
 	} {
 		// The Windows checkout may have CRLF line endings.
 		data := bytes.ReplaceAll(script.data, []byte("\r\n"), []byte("\n"))
-		files = append(files, installer.HFSFile{
+		files = append(files, ToolsDiskFile{
 			Name: script.name,
 			Mode: 0o100755,
 			Size: int64(len(data)),
 			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil },
 		})
 	}
+	return files
+}
+
+// BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
+// containing the per-VM Bearer token config, the POSIX guest agent script, and
+// install/uninstall/pmset/DNS/timezone scripts.
+func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		return err
+	}
+	src := ToolsDiskFiles(cfg)
+	files := make([]installer.HFSFile, len(src))
+	for i, f := range src {
+		files[i] = installer.HFSFile{
+			Name: f.Name,
+			Mode: f.Mode,
+			Size: f.Size,
+			Open: f.Open,
+		}
+	}
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the Guest Tools 12 stock-macOS POSIX shell daemon
-// (no Xcode or Python required):
-//   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
-//   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
-//   - Host-controlled read-only Windows fixed-drive mounts with automatic unmount
-//   - Host-controlled custom shared folder mounts
-//   - Host-controlled optional shell proxy env sync (one-click enable/clear)
-//   - Bidirectional file & folder drag-and-drop (Windows <-> macOS Desktop)
-//   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
-//   - Timezone sync and Host DNS status reporting
+// GuestAgentScript returns the stock-macOS POSIX shell daemon handling
+// clipboard sync, WebDAV and fallback folder shares, read-only host drive
+// mounts, caffeinate prevent-sleep, and timezone sync.
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools 12: clipboard, WebDAV shares, Windows drives, proxy sync, bidirectional DnD, prevent-sleep, timezone sync, Host DNS.
+# Reims Guest Tools agent: clipboard, WebDAV shares, read-only Windows drives, prevent-sleep, timezone sync.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -141,6 +171,9 @@ APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 CONF="$APP_DIR/config"
 SHARE_SYNC="$HOME/ReimsShare"
 SHARE_MOUNT="$HOME/ReimsShareMount"
+DROP_MOUNT="$HOME/Library/Caches/ReimsDropMount"
+DROP_CACHE="$HOME/Library/Caches/ReimsDropCache"
+CLIP_CACHE="$APP_DIR/clipboard-files"
 DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 FOLDER_MOUNT_ROOT="$HOME/ReimsSharedFolders"
 FOLDER_MODE_DIR="$APP_DIR/folder_modes"
@@ -148,21 +181,42 @@ FOLDER_DESKTOP_LINK="$HOME/Desktop/ReimsSharedFolders"
 DESKTOP_LINK="$HOME/Desktop/ReimsShare"
 TMP_DIR="$APP_DIR/tmp"
 INJECT_LOCK="$TMP_DIR/injecting"
-mkdir -p "$APP_DIR" "$SHARE_SYNC" "$SHARE_MOUNT" "$DRIVE_MOUNT_ROOT" "$TMP_DIR"
-rm -f "$INJECT_LOCK" 2>/dev/null || true
+DROP_INJECT_LOCK="$TMP_DIR/drop-injecting"
+CLIP_LOCK="$TMP_DIR/clip.lock"
+mkdir -p "$APP_DIR" "$SHARE_SYNC" "$SHARE_MOUNT" "$DRIVE_MOUNT_ROOT" "$TMP_DIR" "$DROP_MOUNT"
+rm -f "$INJECT_LOCK" "$INJECT_LOCK.completed" "${DROP_INJECT_LOCK:-}" "$TMP_DIR/clip_file_config" 2>/dev/null || true
+rm -rf "$CLIP_LOCK" "$CLIP_LOCK".reaping.* 2>/dev/null || true
 
 CAFFEINATE_PID=""
 TEXT_INPUT_PID=""
 DND_INBOX_PID=""
 DND_OUT_PID=""
+CLIPBOARD_PID=""
+WINDOW_REPORTER_PID=""
+window_report_generation=""
+FILE_SYNC_PID=""
+FILE_SYNC_DONE="$TMP_DIR/file-sync.done"
 ` + guestTimezoneAgent + guestTimezoneConfig + `
 
+stop_window_reporter() {
+    if [ -n "${WINDOW_REPORTER_PID:-}" ]; then
+        kill "$WINDOW_REPORTER_PID" 2>/dev/null || true
+        wait "$WINDOW_REPORTER_PID" 2>/dev/null || true
+    fi
+    WINDOW_REPORTER_PID=""
+    window_report_generation=""
+}
+
 cleanup() {
+    if [ -n "${FILE_SYNC_PID:-}" ]; then
+        if [ ! -f "$FILE_SYNC_DONE" ]; then
+            pkill -P "$FILE_SYNC_PID" 2>/dev/null || true
+            kill "$FILE_SYNC_PID" 2>/dev/null || true
+        fi
+        wait "$FILE_SYNC_PID" 2>/dev/null || true
+    fi
     if [ -n "$CAFFEINATE_PID" ]; then
         kill "$CAFFEINATE_PID" 2>/dev/null || true
-    fi
-    if [ -n "$TEXT_INPUT_PID" ]; then
-        kill "$TEXT_INPUT_PID" 2>/dev/null || true
     fi
     if [ -n "$DND_INBOX_PID" ]; then
         kill "$DND_INBOX_PID" 2>/dev/null || true
@@ -170,17 +224,32 @@ cleanup() {
     if [ -n "$DND_OUT_PID" ]; then
         kill "$DND_OUT_PID" 2>/dev/null || true
     fi
-    rm -f "$INJECT_LOCK" 2>/dev/null || true
+    if [ -n "$TEXT_INPUT_PID" ]; then
+        kill "$TEXT_INPUT_PID" 2>/dev/null || true
+    fi
+    if [ -n "$CLIPBOARD_PID" ]; then
+        kill "$CLIPBOARD_PID" 2>/dev/null || true
+    fi
+    stop_window_reporter
+    if [ -n "${SHARE_PROBE_PID:-}" ]; then
+        kill "$SHARE_PROBE_PID" 2>/dev/null || true
+    fi
+    rm -f "$INJECT_LOCK" "$INJECT_LOCK.completed" "${DROP_INJECT_LOCK:-}" \
+        ${FILE_SYNC_DONE:+"$FILE_SYNC_DONE"} ${TMP_DIR:+"$TMP_DIR/sync-download.part"} 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 0' INT TERM
 
 ` + guestIdentityHelpers + `
 
 load_conf() {
     if [ -f "/Volumes/REIMSTOOLS/config" ] &&
         { [ ! -f "$CONF" ] || same_guest_identity "$CONF" "/Volumes/REIMSTOOLS/config"; }; then
-        cp "/Volumes/REIMSTOOLS/config" "$CONF" 2>/dev/null || true
-        chmod 600 "$CONF" 2>/dev/null || true
+        if conf_tmp=$(mktemp "$TMP_DIR/config.XXXXXX"); then
+            if ! cp "/Volumes/REIMSTOOLS/config" "$conf_tmp" || ! mv -f "$conf_tmp" "$CONF"; then
+                rm -f "$conf_tmp"
+            fi
+        fi
     fi
     if [ -f "$CONF" ]; then
         # shellcheck disable=SC1090
@@ -205,6 +274,10 @@ hash_png_file() {
     { printf 'png:'; cat "$1"; } | shasum -a 256 2>/dev/null | awk '{print $1}'
 }
 
+hash_files_file() {
+    { printf 'files:'; cat "$1"; } | shasum -a 256 2>/dev/null | awk '{print $1}'
+}
+
 update_desktop_link() {
     target="$1"
     if [ -L "$DESKTOP_LINK" ]; then
@@ -218,29 +291,107 @@ update_desktop_link() {
 }
 
 mount_mode="sync"
+share_mount_failed="0"
+share_probe_failures=0
+share_unresponsive_logged="0"
+SHARE_PROBE_PID=""
+SHARE_PROBE_RESULT="$TMP_DIR/share-probe"
+
+# Reading a dead WebDAV mount can block in the kernel. The probe runs in the
+# background so it delays the main loop by at most three seconds.
+probe_share_mount() {
+    if [ -z "$SHARE_PROBE_PID" ]; then
+        rm -f "$SHARE_PROBE_RESULT"
+        (
+            trap - EXIT INT TERM
+            probe_result=failed
+            ls "$SHARE_MOUNT" >/dev/null 2>&1 && probe_result=ok
+            printf '%s\n' "$probe_result" > "$SHARE_PROBE_RESULT"
+        ) &
+        SHARE_PROBE_PID=$!
+    fi
+    probe_polls=0
+    while [ ! -s "$SHARE_PROBE_RESULT" ]; do
+        [ "$probe_polls" -lt 30 ] || return 1
+        probe_polls=$((probe_polls + 1))
+        sleep 0.1
+    done
+    wait "$SHARE_PROBE_PID" 2>/dev/null || true
+    SHARE_PROBE_PID=""
+    probe_result=$(cat "$SHARE_PROBE_RESULT" 2>/dev/null || true)
+    rm -f "$SHARE_PROBE_RESULT"
+    [ "$probe_result" = ok ]
+}
+
+discard_share_probe() {
+    if [ -n "$SHARE_PROBE_PID" ]; then
+        kill "$SHARE_PROBE_PID" 2>/dev/null || true
+        SHARE_PROBE_PID=""
+    fi
+    rm -f "$SHARE_PROBE_RESULT"
+}
+
+share_host_reachable() {
+    curl -fsS -m 3 -o /dev/null -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null
+}
 
 ensure_webdav_mount() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] && [ -n "$REIMS_VM" ] || return 0
-    if is_reims_dav_mounted "$SHARE_MOUNT" "/dav/$(urlencode "$REIMS_VM")/"; then
-        mount_mode="webdav"
-        update_desktop_link "$SHARE_MOUNT"
-        return 0
-    fi
-    if is_drive_mounted "$SHARE_MOUNT" || ! command -v mount_webdav >/dev/null 2>&1; then
+    share_route="/dav/$(urlencode "$REIMS_VM")/"
+    case "$(reims_dav_mount_match "$SHARE_MOUNT" "$share_route")" in
+        exact)
+            if probe_share_mount; then
+                share_mount_failed="0"
+                share_probe_failures=0
+                share_unresponsive_logged="0"
+            else
+                share_probe_failures=$((share_probe_failures + 1))
+            fi
+            # Remounting cannot help while the host is down, and a forced
+            # unmount would drop writes the mount may still deliver.
+            if [ "$share_probe_failures" -lt 3 ] || ! share_host_reachable; then
+                mount_mode="webdav"
+                update_desktop_link "$SHARE_MOUNT"
+                return 0
+            fi
+            if [ "$share_unresponsive_logged" = "0" ]; then
+                printf 'ReimsShare: WebDAV mount is unresponsive\n' >&2
+                share_unresponsive_logged="1"
+            fi
+            discard_share_probe
+            umount -f "$SHARE_MOUNT" >/dev/null 2>&1 || true
+            ;;
+        stale)
+            discard_share_probe
+            share_probe_failures=0
+            unmount_shared_folder "$SHARE_MOUNT" || umount -f "$SHARE_MOUNT" >/dev/null 2>&1 || true
+            ;;
+        *)
+            share_probe_failures=0
+            ;;
+    esac
+
+    if [ -L "$SHARE_MOUNT" ] || is_drive_mounted "$SHARE_MOUNT" ||
+       ! command -v mount_webdav >/dev/null 2>&1 || ! mkdir -p "$SHARE_MOUNT" 2>/dev/null; then
         mount_mode="sync"
         update_desktop_link "$SHARE_SYNC"
         return 0
     fi
-    host_addr=${REIMS_HOST_URL#http://}
-    host_addr=${host_addr#https://}
-    host_addr=${host_addr%/}
-    dav_url="http://reims:${REIMS_TOKEN}@${host_addr}/dav/$(urlencode "$REIMS_VM")/"
-    mkdir -p "$SHARE_MOUNT"
-    if mount_webdav -v "ReimsShare" "$dav_url" "$SHARE_MOUNT" >/dev/null 2>&1 || \
-       mount_webdav "$dav_url" "$SHARE_MOUNT" >/dev/null 2>&1; then
+    dav_url="${REIMS_HOST_URL%/}$share_route"
+    share_exit=0
+    share_error=$(mount_authenticated_webdav -v "ReimsShare" "$dav_url" "$SHARE_MOUNT" 2>&1 >/dev/null) || share_exit=$?
+    if [ "$share_exit" -eq 0 ]; then
+        share_mount_failed="0"
+        share_probe_failures=0
+        share_unresponsive_logged="0"
         mount_mode="webdav"
         update_desktop_link "$SHARE_MOUNT"
     else
+        if [ "$share_mount_failed" = "0" ]; then
+            printf 'ReimsShare: mount failed (exit %s)\n' "$share_exit" >&2
+            [ -z "$share_error" ] || printf '%s\n' "$share_error" >&2
+            share_mount_failed="1"
+        fi
         mount_mode="sync"
         update_desktop_link "$SHARE_SYNC"
     fi
@@ -274,6 +425,23 @@ mount_authenticated_webdav() (
         exec mount_webdav -a 3 -S "$@"
     } 3<"$auth_file" 4>"$auth_file"
 )
+
+ensure_drop_webdav_mount() {
+    [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] && [ -n "$REIMS_VM" ] || return 0
+    if is_reims_dav_mounted "$DROP_MOUNT" "/dav-drop/$(urlencode "$REIMS_VM")/"; then
+        [ ! -f "$TMP_DIR/drop_mount_denied" ] || return 0
+        mount 2>/dev/null | awk -v mp="$DROP_MOUNT" '
+            index($0, " on " mp " (") && /[(,] *nobrowse *[,)]/ { found=1 }
+            END { exit !found }' || return 0
+        unmount_shared_folder "$DROP_MOUNT" >/dev/null 2>&1 || return 0
+    fi
+    if [ -L "$DROP_MOUNT" ] || is_drive_mounted "$DROP_MOUNT" || ! command -v mount_webdav >/dev/null 2>&1; then
+        return 0
+    fi
+    mkdir -p "$DROP_MOUNT" 2>/dev/null || return 0
+    drop_dav_url="${REIMS_HOST_URL%/}/dav-drop/$(urlencode "$REIMS_VM")/"
+    mount_authenticated_webdav -o rdonly -v "ReimsDrop" "$drop_dav_url" "$DROP_MOUNT" >/dev/null 2>&1 || true
+}
 
 mount_drive_readonly() (
     drive="$1"
@@ -450,20 +618,58 @@ EOF
     fi
 }
 
+sync_window_reporter() {
+    requested_generation=$(printf '%s\n' "$1" | sed -n 's/.*"window_report_generation"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+    case "$requested_generation" in
+        ''|0)
+            stop_window_reporter
+            return
+            ;;
+    esac
+    if [ "$requested_generation" = "${window_report_generation:-}" ] &&
+        [ -n "${WINDOW_REPORTER_PID:-}" ] && kill -0 "$WINDOW_REPORTER_PID" 2>/dev/null; then
+        return
+    fi
+    stop_window_reporter
+    [ -f "$APP_DIR/active-window-reporter.js" ] || return 0
+    REIMS_HOST_URL="$REIMS_HOST_URL" REIMS_TOKEN="$REIMS_TOKEN" /usr/bin/osascript -l JavaScript \
+        "$APP_DIR/active-window-reporter.js" "$requested_generation" >/dev/null 2>&1 &
+    WINDOW_REPORTER_PID=$!
+    window_report_generation="$requested_generation"
+}
+
 apply_host_config() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
     cfg_json=$(curl -fsS -m 3 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null || true)
+    sync_window_reporter "$cfg_json"
     [ -n "$cfg_json" ] || return 0
-    sync_drive_mounts "$cfg_json"
-    folders_count=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"shared_folders_count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
-    sync_folder_mounts "${folders_count:-0}"
-    sync_proxy_config "$cfg_json"
-    sync_timezone "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"clipboard_enabled"[[:space:]]*:[[:space:]]*false'; then
         clip_enabled="0"
     else
         clip_enabled="1"
     fi
+    printf '%s\n' "$clip_enabled" > "$TMP_DIR/clip_enabled.tmp" &&
+        mv -f "$TMP_DIR/clip_enabled.tmp" "$TMP_DIR/clip_enabled"
+    archive_bytes=0
+    upload_files=0
+    if [ "$clip_enabled" = 1 ] &&
+        printf '%s' "$cfg_json" | grep -q '"clipboard_sync_files"[[:space:]]*:[[:space:]]*true'; then
+        max_bytes=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"clipboard_max_file_bytes"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+        case "$max_bytes" in
+            ''|*[!0-9]*|0*) ;;
+            *) if [ "${#max_bytes}" -le 9 ] && [ "$max_bytes" -le 536870912 ]; then archive_bytes=$max_bytes; fi ;;
+        esac
+        if printf '%s' "$cfg_json" | grep -q '"clipboard_upload_files"[[:space:]]*:[[:space:]]*true'; then
+            upload_files=1
+        fi
+    fi
+    printf '%s %s\n' "$upload_files" "$archive_bytes" > "$TMP_DIR/clip_file_config.tmp" &&
+        mv -f "$TMP_DIR/clip_file_config.tmp" "$TMP_DIR/clip_file_config"
+    sync_drive_mounts "$cfg_json"
+    folders_count=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"shared_folders_count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+    sync_folder_mounts "${folders_count:-0}"
+    sync_proxy_config "$cfg_json"
+    sync_timezone "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"prevent_sleep"[[:space:]]*:[[:space:]]*true'; then
         if [ -z "$CAFFEINATE_PID" ] || ! kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
             if command -v caffeinate >/dev/null 2>&1; then
@@ -487,6 +693,13 @@ apply_host_config() {
 
 report_status() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
+    drop_mount_denied=false
+    if [ -n "${TMP_DIR:-}" ] && [ -f "$TMP_DIR/drop_mount_denied" ]; then
+        if drop_webdav_mounted && drop_mount_readable; then
+            rm -f "$TMP_DIR/drop_mount_denied" || true
+        fi
+        [ ! -f "$TMP_DIR/drop_mount_denied" ] || drop_mount_denied=true
+    fi
     host_dns_active=false
     host_dns_config_stale=false
     dns_plist=/Library/LaunchDaemons/com.lemonunr.dns-proxy.plist
@@ -502,22 +715,51 @@ report_status() {
         fi
     fi
     timezone_applied=$(current_timezone)
-    curl -fsS -m "${1:-3}" -X POST \
+    if curl -fsS -m "${1:-3}" -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\",\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale}" \
-        "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\",\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale,\"drop_mount_denied\":$drop_mount_denied}" \
+        "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1; then
+        reported_drop_mount_denied="$drop_mount_denied"
+    fi
 }
 
 read_local_clipboard() {
     out_file="$1"
-    cinfo=$(osascript -e 'clipboard info' 2>/dev/null || true)
+    read_failed=0
+    if ! cinfo=$(osascript -e 'clipboard info' 2>/dev/null); then
+        echo "error"
+        return 0
+    fi
     case "$cinfo" in
+        *furl*|*NSFilenamesPboardType*)
+            if [ -z "${APP_DIR:-}" ] || [ ! -f "$APP_DIR/drop-resolve.js" ]; then
+                echo "empty"
+            elif osascript -l JavaScript "$APP_DIR/drop-resolve.js" read-clip-files >"$out_file" 2>/dev/null && [ -s "$out_file" ]; then
+                echo "files"
+            else
+                echo "error"
+            fi
+            return 0
+            ;;
         *utf8*|*"Unicode text"*|*string*)
-            if pbpaste >"$out_file" 2>/dev/null && [ -s "$out_file" ]; then
+            if ! pbpaste >"$out_file" 2>/dev/null; then
+                echo "error"
+                return 0
+            elif [ -s "$out_file" ]; then
                 echo "text"
                 return 0
             fi
+            ;;
+        *PNGf*|*TIFF*) ;;
+        *)
+            # Without a recognized text flavor, pbpaste can fall back to RTF or EPS.
+            if pbpaste >/dev/null 2>&1; then
+                echo "empty"
+            else
+                echo "error"
+            fi
+            return 0
             ;;
     esac
     case "$cinfo" in
@@ -530,73 +772,468 @@ read_local_clipboard() {
                 echo "png"
                 return 0
             fi
+            read_failed=1
             ;;
     esac
     case "$cinfo" in
         *TIFF*)
-            tiff_tmp="$TMP_DIR/clip_in.tiff"
+            tiff_tmp="$out_file.tiff"
             rm -f "$tiff_tmp" "$out_file"
             if osascript -e "set fp to open for access POSIX file \"$tiff_tmp\" with write permission" \
                          -e "set eof fp to 0" \
                          -e "write (the clipboard as TIFF picture) to fp" \
-                         -e "close access fp" >/dev/null 2>&1 && [ -s "$tiff_tmp" ] &&
-               sips -s format png "$tiff_tmp" --out "$out_file" >/dev/null 2>&1 && [ -s "$out_file" ]; then
-                rm -f "$tiff_tmp"
-                echo "png"
-                return 0
+                         -e "close access fp" >/dev/null 2>&1 && [ -s "$tiff_tmp" ]; then
+                if [ "${2:-}" = "keep_tiff" ]; then
+                    if mv -f "$tiff_tmp" "$out_file"; then
+                        echo "tiff"
+                        return 0
+                    fi
+                elif sips -s format png "$tiff_tmp" --out "$out_file" >/dev/null 2>&1 && [ -s "$out_file" ]; then
+                    rm -f "$tiff_tmp"
+                    echo "png"
+                    return 0
+                fi
             fi
             rm -f "$tiff_tmp"
+            read_failed=1
             ;;
     esac
-    case "$cinfo" in
-        *PNGf*|*TIFF*)
-            echo "empty"
-            ;;
-        *)
-            pbpaste >"$out_file" 2>/dev/null || : >"$out_file"
-            echo "text"
-            ;;
-    esac
+    if [ "$read_failed" = 1 ]; then
+        echo "error"
+    else
+        echo "empty"
+    fi
+}
+
+read_clipboard_change_count() {
+    clip_cc=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.changeCount' 2>/dev/null) || clip_cc=""
+    case "$clip_cc" in ""|*[!0-9]*) clip_cc="" ;; esac
 }
 
 write_local_png() {
     osascript -e "set the clipboard to (read (POSIX file \"$1\") as «class PNGf»)" >/dev/null 2>&1
 }
 
+write_local_files() (
+    [ -n "${DROP_MOUNT:-}" ] && [ -n "${APP_DIR:-}" ] && [ -f "$APP_DIR/drop-resolve.js" ] || return 2
+    [ -n "${REIMS_VM:-}" ] || return 2
+    route="/dav-drop/$(urlencode "$REIMS_VM")/"
+    for attempt in first retry; do
+        if ! is_reims_dav_mounted "$DROP_MOUNT" "$route"; then
+            ensure_drop_webdav_mount && is_reims_dav_mounted "$DROP_MOUNT" "$route" || return 2
+        fi
+        clipboard_poll_interrupted && return 1
+        res=$(osascript -l JavaScript "$APP_DIR/drop-resolve.js" write-clip-files "$1" "$DROP_MOUNT" "$2" 2>/dev/null) || return 1
+        case "$res" in
+            ok) return 0 ;;
+            unreadable) return 2 ;;
+            denied) return 3 ;;
+            remount) ;;
+            *) return 1 ;;
+        esac
+        [ "$attempt" = first ] && is_reims_dav_mounted "$DROP_MOUNT" "$route" &&
+            unmount_shared_folder "$DROP_MOUNT" >/dev/null 2>&1 || return 2
+    done
+    return 2
+)
+
+read_clip_file_config() {
+    upload_files=0
+    archive_bytes=0
+    if [ -f "$TMP_DIR/clip_file_config" ]; then
+        read -r upload_files archive_bytes < "$TMP_DIR/clip_file_config" || archive_bytes=0
+    fi
+    case "$archive_bytes" in ''|*[!0-9]*|0*) archive_bytes=0 ;; esac
+    if [ "${#archive_bytes}" -gt 9 ] || [ "$archive_bytes" -gt 536870912 ]; then archive_bytes=0; fi
+}
+
+prune_clip_cache() {
+    [ -n "${CLIP_CACHE:-}" ] && [ -d "$CLIP_CACHE" ] && [ ! -L "$CLIP_CACHE" ] || return 0
+    ls -1dt "$CLIP_CACHE"/clip-[0-9a-f]* 2>/dev/null |
+        sed -n '4,$p' |
+        while IFS= read -r old_batch; do
+            [ "$old_batch" = "$CLIP_CACHE/$1" ] || rm -rf "$old_batch"
+        done
+}
+
+stage_clip_archive() (
+    [ -n "${CLIP_CACHE:-}" ] && [ -n "${APP_DIR:-}" ] && [ -f "$APP_DIR/drop-resolve.js" ] || return 1
+    umask 077
+    [ ! -L "$CLIP_CACHE" ] && mkdir -p "$CLIP_CACHE" || return 1
+    drop_id=$(osascript -l JavaScript "$APP_DIR/drop-resolve.js" clip-manifest-id "$1" 2>/dev/null) || return 1
+    case "$drop_id" in clip-*) ;; *) return 1 ;; esac
+    case "${drop_id#clip-}" in ''|*[!0-9a-f]*) return 1 ;; esac
+    [ "${#drop_id}" -eq 21 ] || return 1
+    cache_dir="$CLIP_CACHE/$drop_id"
+    [ ! -L "$cache_dir" ] || return 1
+    if [ -d "$cache_dir" ]; then
+        touch "$cache_dir" || return 1
+        printf '%s\n' "$drop_id"
+        return 0
+    fi
+
+    stage=$(mktemp -d "$CLIP_CACHE/stage.XXXXXX") || return 1
+    trap 'rm -rf "$stage"' EXIT
+    trap 'exit 1' INT TERM
+    mkdir "$stage/files" || return 1
+    max_wire=$(($2 + 4194304))
+    code=$(
+        ulimit -f "$((max_wire / 512))" || exit 1
+        curl -sS -m 15 --max-filesize "$max_wire" -o "$stage/archive.tar" -w '%{http_code}' \
+            -H "Authorization: Bearer $REIMS_TOKEN" \
+            "$REIMS_HOST_URL/v1/clipboard?format=tar&drop_id=$drop_id" 2>/dev/null
+    ) || return 1
+    [ "$code" = 200 ] && [ -s "$stage/archive.tar" ] || return 1
+    # The host writes an uncompressed ustar/pax archive. Verify the entry types
+    # and manifest before extracting regular files/directories into a private directory.
+    [ "$(dd if="$stage/archive.tar" bs=1 skip=257 count=5 2>/dev/null)" = ustar ] || return 1
+    (ulimit -f 32768 && tar -tvf "$stage/archive.tar") >"$stage/types" 2>/dev/null || return 1
+    awk -v max="$2" '
+        !/^[-d]/ || NR > 2000 { exit 1 }
+        /^-/ {
+            size = $4 ~ /^[0-9][0-9][0-9][0-9]-/ ? $3 : $5
+            if (size !~ /^[0-9]+$/) exit 1
+            total += size
+            if (total > max) exit 1
+        }
+    ' "$stage/types" || return 1
+    (ulimit -f 32768 && tar -tf "$stage/archive.tar") >"$stage/entries" 2>/dev/null || return 1
+    [ "$(osascript -l JavaScript "$APP_DIR/drop-resolve.js" validate-clip-archive "$1" "$stage/entries" 2>/dev/null)" = ok ] || return 1
+    COPYFILE_DISABLE=1 tar -xkf "$stage/archive.tar" --no-same-owner --no-same-permissions -C "$stage/files" 2>/dev/null || return 1
+    mv "$stage/files" "$cache_dir" || return 1
+    prune_clip_cache "$drop_id"
+    printf '%s\n' "$drop_id"
+)
+
+pack_clip_upload() (
+    list=$1
+    archive=$2
+    max_wire=$3
+    item_count=0
+    set --
+    while IFS= read -r path || [ -n "$path" ]; do
+        case "$path" in /*) ;; *) return 1 ;; esac
+        if [ -L "$path" ] || { [ ! -f "$path" ] && [ ! -d "$path" ]; }; then return 1; fi
+        base=${path##*/}
+        parent=${path%/*}
+        # Limit the preflight traversal before invoking tar. Do not follow links.
+        count=$(find "$path" -xdev \( \( -type d -o -type f \) -print -o -exec printf 'invalid\n' \; -quit \) 2>/dev/null |
+            awk -v remaining="$((2000 - item_count))" '
+                $0 == "invalid" || NR > remaining { invalid = 1; exit }
+                END { if (invalid || NR == 0) exit 1; print NR }
+            ') || return 1
+        item_count=$((item_count + count))
+        set -- ${1+"$@"} -C "${parent:-/}" "./$base"
+    done < "$list"
+    [ "$#" -gt 0 ] || return 1
+    ulimit -f "$((max_wire / 512))" || return 1
+    # Use an uncompressed streaming archive and suppress resource-fork sidecars.
+    COPYFILE_DISABLE=1 tar -cf "$archive" --one-file-system ${1+"$@"} 2>/dev/null
+)
+
+upload_clip_files() (
+    umask 077
+    selection=$1
+    stage=$(mktemp -d "$TMP_DIR/clip_upload.XXXXXX") || { rm -f "$selection"; return 1; }
+    trap 'rm -f "$selection"; rm -rf "$stage"' EXIT
+    trap 'exit 1' INT TERM
+    osascript -l JavaScript "$APP_DIR/drop-resolve.js" local-clip-paths "$selection" \
+        "${DROP_MOUNT:-}" "${DROP_CACHE:-}" "${CLIP_CACHE:-}" "${SHARE_MOUNT:-}" \
+        "${DRIVE_MOUNT_ROOT:-}" "${FOLDER_MOUNT_ROOT:-}" >"$stage/paths" 2>/dev/null || return 1
+    [ -s "$stage/paths" ] && pack_clip_upload "$stage/paths" "$stage/upload.tar" "$(($2 + 4194304))" || return 1
+    for attempt in first retry; do
+        read_clip_file_config
+        [ "$upload_files" = 1 ] && [ "$archive_bytes" = "$2" ] || return 1
+        read_clipboard_change_count
+        [ "$clip_cc" = "$3" ] && ! clipboard_poll_interrupted || return 1
+        # Reuse the original base on retry. If the first response was lost
+        # after committing, the host comparison will reject the duplicate.
+        code=$(curl -sS -m 60 -X POST -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $REIMS_TOKEN" -H 'Content-Type: application/x-tar' \
+            -H "X-Clip-Base-Seq: $4" --upload-file "$stage/upload.tar" \
+            "$REIMS_HOST_URL/v1/clipboard" 2>/dev/null) || code=000
+        case "$code" in
+            200|204) return 0 ;;
+            000|502|503|504) [ "$attempt" = first ] || return 1; sleep 1 ;;
+            *) return 1 ;;
+        esac
+    done
+)
+
 local_clip_hash() {
     case "$1" in
+        files) hash_files_file "$2" ;;
         png) hash_png_file "$2" ;;
         text) hash_file "$2" ;;
         empty) echo "empty" ;;
     esac
 }
 
-clip_header() {
-    awk -v name="$1:" 'tolower($1)==name {gsub(/\r/,"",$2); print $2; exit}' "$hdr_out"
+read_clipboard_for_sync() {
+    read_ok=1
+    read_cc=""
+    read_kind=$(read_local_clipboard "$clip_in")
+    read_hash=""
+    if [ "$read_kind" = error ]; then
+        read_ok=0
+        return 0
+    fi
+    read_hash=$(local_clip_hash "$read_kind" "$clip_in")
+    # Only associate the snapshot with a count if it stayed stable through the read.
+    if [ -n "$1" ]; then
+        read_clipboard_change_count
+        if [ "$1" = "$clip_cc" ]; then
+            read_cc="$1"
+        fi
+    fi
 }
 
+clip_header() {
+    while IFS=':' read -r hdr_key hdr_val; do
+        case "$1:$hdr_key" in
+            x-clip-hash:[Xx]-[Cc][Ll][Ii][Pp]-[Hh][Aa][Ss][Hh]|\
+            x-clip-kind:[Xx]-[Cc][Ll][Ii][Pp]-[Kk][Ii][Nn][Dd]|\
+            x-clip-seq:[Xx]-[Cc][Ll][Ii][Pp]-[Ss][Ee][Qq]|\
+            x-reims-clipboard-ack:[Xx]-[Rr][Ee][Ii][Mm][Ss]-[Cc][Ll][Ii][Pp][Bb][Oo][Aa][Rr][Dd]-[Aa][Cc][Kk]|\
+            x-reims-clipboard-generation:[Xx]-[Rr][Ee][Ii][Mm][Ss]-[Cc][Ll][Ii][Pp][Bb][Oo][Aa][Rr][Dd]-[Gg][Ee][Nn][Ee][Rr][Aa][Tt][Ii][Oo][Nn]|\
+            x-reims-clipboard-request:[Xx]-[Rr][Ee][Ii][Mm][Ss]-[Cc][Ll][Ii][Pp][Bb][Oo][Aa][Rr][Dd]-[Rr][Ee][Qq][Uu][Ee][Ss][Tt]|\
+            x-reims-clipboard-recheck:[Xx]-[Rr][Ee][Ii][Mm][Ss]-[Cc][Ll][Ii][Pp][Bb][Oo][Aa][Rr][Dd]-[Rr][Ee][Cc][Hh][Ee][Cc][Kk]|\
+            x-reims-clipboard-file-request:[Xx]-[Rr][Ee][Ii][Mm][Ss]-[Cc][Ll][Ii][Pp][Bb][Oo][Aa][Rr][Dd]-[Ff][Ii][Ll][Ee]-[Rr][Ee][Qq][Uu][Ee][Ss][Tt])
+                hdr_val=${hdr_val#"${hdr_val%%[![:space:]]*}"}
+                hdr_val=${hdr_val%"${hdr_val##*[![:space:]]}"}
+                printf '%s\n' "$hdr_val"
+                return 0
+                ;;
+        esac
+    done < "$hdr_out"
+}
+
+acknowledge_clipboard() {
+    [ "$(clip_header x-reims-clipboard-ack)" = 1 ] &&
+        [ "$read_ok" = 1 ] && [ -n "$read_cc" ] && ! clipboard_poll_interrupted || return 0
+    if [ "$1" != 1 ]; then
+        # macOS can re-encode PNGs, and a file offer's hash identifies the
+        # Windows manifest, so only text has the same wire and read-back hash.
+        [ "$read_kind" = "$new_kind" ] || return 0
+        [ "$new_kind" != text ] || [ "$read_hash" = "$new_hash" ] || return 0
+    fi
+    case "$new_seq" in ''|*[!0-9]*) return 0 ;; esac
+    case "$new_hash" in ''|*[!0-9a-f]*) return 0 ;; esac
+    ack_generation=$(clip_header x-reims-clipboard-generation)
+    case "$ack_generation" in ''|0*|*[!0-9]*) return 0 ;; esac
+    ack_request=$(clip_header x-reims-clipboard-request)
+    case "$ack_request" in ''|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZ234567]*) return 0 ;; esac
+    [ "${#new_seq}" -le 10 ] && [ "${#new_hash}" -eq 64 ] &&
+        [ "${#ack_generation}" -le 20 ] && [ "${#ack_request}" -eq 26 ] || return 0
+    curl -fsS -m 1 -X POST -H "Authorization: Bearer $REIMS_TOKEN" \
+        -H "X-Clip-Seq: $new_seq" -H "X-Clip-Hash: $new_hash" \
+        -H "X-Reims-Clipboard-Generation: $ack_generation" \
+        -H "X-Reims-Clipboard-Request: $ack_request" \
+        "$REIMS_HOST_URL/v1/clipboard/applied" >/dev/null 2>&1 || true
+}
+
+ack_file_clipboard() (
+    receipt=$(clip_header x-reims-clipboard-file-request)
+    case "$receipt" in ''|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZ234567]*) return 0 ;; esac
+    case "$1" in ''|*[!0-9]*) return 0 ;; esac
+    case "$2" in ''|*[!0123456789abcdef]*) return 0 ;; esac
+    [ "${#receipt}" -eq 26 ] && [ "${#1}" -le 10 ] && [ "${#2}" -eq 64 ] || return 0
+    curl -fsS -m 2 -X POST -H "Authorization: Bearer $REIMS_TOKEN" \
+        -H "X-Reims-Clipboard-File-Request: $receipt" -H "X-Clip-Seq: $1" -H "X-Clip-Hash: $2" \
+        "$REIMS_HOST_URL/v1/clipboard/files/applied" >/dev/null 2>&1 || true
+)
+
 last_local_hash=""
+synced_local_cc=""
+synced_local_kind=""
 last_server_hash=""
 last_server_seq=""
-clip_enabled="1"
+unreadable_baseline=0
+readback_kind=""
+readback_cc=""
+file_retry_hash=""
+file_retry_polls=0
+file_upload_pid=""
+file_upload_cc=""
 tick=0
 TAB=$(printf '\t')
 
+clip_lock_recent() {
+    lock_at="$2"
+    case "$lock_at" in
+        ""|*[!0-9]*)
+            lock_at=$(stat -f %m "$1" 2>/dev/null) ||
+                lock_at=$(stat -c %Y "$1" 2>/dev/null) || return 1
+            ;;
+    esac
+    [ "$lock_at" -ge "$(($(date +%s) - 15))" ]
+}
+
+clip_lock_owner_active() {
+    case "$2" in
+        ""|0|*[!0-9]*) clip_lock_recent "$1" "$3" ;;
+        *) kill -0 "$2" 2>/dev/null ;;
+    esac
+}
+
+acquire_clip_lock() {
+    if ! mkdir "$CLIP_LOCK" 2>/dev/null; then
+        lock_pid=""
+        lock_time=""
+        [ ! -f "$CLIP_LOCK/pid" ] || IFS= read -r lock_pid < "$CLIP_LOCK/pid" || lock_pid=""
+        [ ! -f "$CLIP_LOCK/at" ] || IFS= read -r lock_time < "$CLIP_LOCK/at" || lock_time=""
+        clip_lock_owner_active "$CLIP_LOCK" "$lock_pid" "$lock_time" && return 1
+
+        # Serialize stale lock removal and recheck ownership before deleting.
+        (
+            reap_lock="$CLIP_LOCK.reaping.$(sh -c 'echo $PPID')"
+            mkdir "$reap_lock" 2>/dev/null || exit 1
+            trap 'rmdir "$reap_lock"' EXIT
+            trap 'exit 1' INT TERM
+            for claim in "$CLIP_LOCK".reaping.*; do
+                [ "$claim" != "$reap_lock" ] || continue
+                kill -0 "${claim##*.}" 2>/dev/null && exit 1
+                rmdir "$claim" 2>/dev/null || true
+            done
+            lock_pid=""
+            lock_time=""
+            [ ! -f "$CLIP_LOCK/pid" ] || IFS= read -r lock_pid < "$CLIP_LOCK/pid" || lock_pid=""
+            [ ! -f "$CLIP_LOCK/at" ] || IFS= read -r lock_time < "$CLIP_LOCK/at" || lock_time=""
+            [ -d "$CLIP_LOCK" ] || exit 0
+            clip_lock_owner_active "$CLIP_LOCK" "$lock_pid" "$lock_time" && exit 1
+            rm -rf "$CLIP_LOCK"
+        ) || return 1
+        mkdir "$CLIP_LOCK" 2>/dev/null || return 1
+    fi
+    printf '%s\n' "$cur_pid" > "$CLIP_LOCK/pid"
+    date +%s > "$CLIP_LOCK/at"
+}
+
+release_clip_lock() {
+    lock_pid=""
+    [ ! -f "$CLIP_LOCK/pid" ] || IFS= read -r lock_pid < "$CLIP_LOCK/pid" || lock_pid=""
+    [ -z "$lock_pid" ] || [ "$lock_pid" = "${cur_pid:-}" ] || return 0
+    rm -f "$CLIP_LOCK/at" "$CLIP_LOCK/pid" 2>/dev/null || true
+    rmdir "$CLIP_LOCK" 2>/dev/null || true
+}
+
+inject_lock_active() {
+    if [ -n "${DROP_INJECT_LOCK:-}" ] && [ -f "$DROP_INJECT_LOCK" ]; then return 0; fi
+    [ -f "$INJECT_LOCK" ] || return 1
+    lock_value=""
+    IFS= read -r lock_value < "$INJECT_LOCK" || lock_value=""
+    case "$lock_value" in
+        *:*) lock_pid="${lock_value%%:*}"; lock_time="${lock_value#*:}" ;;
+        *) lock_pid=""; lock_time="$lock_value" ;;
+    esac
+    clip_lock_owner_active "$INJECT_LOCK" "$lock_pid" "$lock_time" && return 0
+    rm -f "$INJECT_LOCK" 2>/dev/null || true
+    return 1
+}
+
+clipboard_poll_interrupted() {
+    [ -f "$INJECT_LOCK.completed" ] || inject_lock_active
+}
+
+remember_pre_get_clipboard() {
+    if [ "$local_kind" != error ] && [ -z "$last_local_hash" ]; then
+        last_local_hash="$cur_hash"
+    fi
+}
+
+defer_file_delivery() {
+    remember_pre_get_clipboard
+    file_retry_hash="$new_hash"
+    file_retry_polls=3
+    last_server_seq="$new_seq"
+}
+
 sync_clipboard() {
-    [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
-    if [ -f "$INJECT_LOCK" ]; then
+    if [ -z "$REIMS_HOST_URL" ] || [ -z "$REIMS_TOKEN" ]; then
+        sleep 2
+        return 0
+    fi
+    if ! acquire_clip_lock; then
         sleep 1
         return 0
+    fi
+    if inject_lock_active; then
+        release_clip_lock
+        sleep 1
+        return 0
+    fi
+    # Clear the previous injection marker while holding the clipboard lock.
+    input_restored=0
+    if [ -f "$INJECT_LOCK.completed" ]; then
+        if ! rm -f "$INJECT_LOCK.completed"; then
+            release_clip_lock
+            sleep 1
+            return 0
+        fi
+        input_restored=1
     fi
     clip_in="$TMP_DIR/clip_in"
     clip_out="$TMP_DIR/clip_out"
     hdr_out="$TMP_DIR/clip_hdr"
 
-    local_kind=$(read_local_clipboard "$clip_in")
-    cur_hash=$(local_clip_hash "$local_kind" "$clip_in")
+    read_clipboard_change_count
+    cur_cc="$clip_cc"
+    if [ -n "$cur_cc" ] && [ "$cur_cc" = "$synced_local_cc" ] && [ -n "$last_local_hash" ]; then
+        read_cc="$cur_cc"
+        local_kind="$synced_local_kind"
+        cur_hash="$last_local_hash"
+    else
+        read_clipboard_for_sync "$cur_cc"
+        local_kind="$read_kind"
+        cur_hash="$read_hash"
+    fi
+    if clipboard_poll_interrupted; then
+        release_clip_lock
+        return 0
+    fi
+    # Recover the baseline after a successful text or PNG write whose
+    # readback failed. A later copy has a different pasteboard change count.
+    if [ "$local_kind" != error ] && [ -n "$readback_kind" ]; then
+        if [ "$local_kind" = "$readback_kind" ]; then
+            if [ -z "$read_cc" ]; then
+                local_kind=error
+            elif [ -z "$readback_cc" ] || [ "$read_cc" = "$readback_cc" ]; then
+                last_local_hash="$cur_hash"
+            fi
+        fi
+        if [ "$local_kind" != error ]; then readback_kind=""; fi
+    fi
+    if [ "$local_kind" != error ] && [ "$cur_cc" != "$synced_local_cc" ]; then
+        synced_local_cc=""
+    fi
+    release_clip_lock
     post_conflict=0
 
-    if [ "$local_kind" != "empty" ] && [ -n "$last_local_hash" ] && [ "$cur_hash" != "$last_local_hash" ]; then
+    if [ "$local_kind" = files ]; then
+        read_clip_file_config
+        if [ "$upload_files" = 1 ] && [ "$archive_bytes" -gt 0 ] &&
+            [ -n "$last_server_seq" ] && [ -n "$read_cc" ] &&
+            [ -n "${APP_DIR:-}" ] && [ -f "$APP_DIR/drop-resolve.js" ] &&
+            { [ "$cur_hash" != "$last_local_hash" ] ||
+                { [ "$read_cc" != "$file_upload_cc" ] && [ "$input_restored" = 0 ]; }; } &&
+            { [ -z "$file_upload_pid" ] || ! kill -0 "$file_upload_pid" 2>/dev/null; }; then
+            # Freeze the URL list before returning to the polling loop.
+            if clip_selection=$(mktemp "$TMP_DIR/clip_selection.XXXXXX") && cp "$clip_in" "$clip_selection"; then
+                upload_clip_files "$clip_selection" "$archive_bytes" "$read_cc" "$last_server_seq" >/dev/null 2>&1 &
+                file_upload_pid=$!
+                file_upload_cc="$read_cc"
+            elif [ -n "${clip_selection:-}" ]; then
+                rm -f "$clip_selection"
+            fi
+        elif [ "$input_restored" = 1 ] && [ "$cur_hash" = "$last_local_hash" ]; then
+            file_upload_cc="$read_cc"
+        fi
+        last_local_hash="$cur_hash"
+        synced_local_cc="$read_cc"
+        synced_local_kind="$local_kind"
+    elif { [ "$local_kind" = text ] || [ "$local_kind" = png ]; } &&
+         { [ -n "$last_local_hash" ] || [ "$unreadable_baseline" = 1 ]; } &&
+         [ "$cur_hash" != "$last_local_hash" ]; then
         ct="text/plain; charset=utf-8"
         [ "$local_kind" = "png" ] && ct="image/png"
         set --
@@ -611,12 +1248,20 @@ sync_clipboard() {
         case "$code" in
             200)
                 last_local_hash="$cur_hash"
+                synced_local_cc="$read_cc"
+                synced_local_kind="$local_kind"
                 last_server_hash=$(clip_header x-clip-hash)
                 last_server_seq=$(clip_header x-clip-seq)
+                file_retry_polls=0
                 return 0
                 ;;
             204|413)
                 last_local_hash="$cur_hash"
+                synced_local_cc="$read_cc"
+                synced_local_kind="$local_kind"
+                if [ -z "$last_server_seq" ]; then
+                    last_server_hash=""
+                fi
                 ;;
             409)
                 post_conflict=1
@@ -625,40 +1270,173 @@ sync_clipboard() {
     fi
 
     # Long-poll up to 2s: host changes return immediately (~150ms), idle stays quiet.
+    poll_hash="$last_server_hash"
+    cooling_file=0
+    if [ "$file_retry_polls" -gt 0 ]; then
+        # Poll for a new event during cooldown without acknowledging delivery.
+        cooling_file=1
+        poll_hash="$file_retry_hash"
+        file_retry_polls=$((file_retry_polls - 1))
+    fi
+    clip_url="$REIMS_HOST_URL/v1/clipboard?since=$poll_hash&wait=2&accept=image,files"
+    if [ -n "$last_server_seq" ]; then
+        clip_url="$clip_url&since_seq=$last_server_seq"
+    fi
     code=$(curl -sS -m 5 -D "$hdr_out" -o "$clip_out" -w '%{http_code}' \
-        -H "Authorization: Bearer $REIMS_TOKEN" \
-        "$REIMS_HOST_URL/v1/clipboard?since=$last_server_hash&wait=2&accept=image" 2>/dev/null) || code=000
+        -H "Authorization: Bearer $REIMS_TOKEN" -H "Accept: image/png" \
+        -H "X-Reims-Clipboard-Ack: 1" -H "X-Reims-Clipboard-File-Receipt: 1" \
+        "$clip_url" 2>/dev/null) || code=000
     case "$code" in
         200)
             new_hash=$(clip_header x-clip-hash)
-            [ -n "$new_hash" ] || return 0
+            [ -n "$new_hash" ] || { sleep 2; return 0; }
             new_kind=$(clip_header x-clip-kind)
             new_seq=$(clip_header x-clip-seq)
-            post_get_kind=$(read_local_clipboard "$clip_in")
-            post_get_hash=$(local_clip_hash "$post_get_kind" "$clip_in")
-            if [ "$post_get_hash" != "$cur_hash" ]; then
+            file_applied=0
+            if [ "$cooling_file" = 1 ] && [ "$new_hash" = "$poll_hash" ]; then
+                # A host that ignores conditional polls can return immediately.
                 last_server_seq="$new_seq"
+                sleep 2
                 return 0
             fi
-            if [ "$new_hash" != "$cur_hash" ]; then
-                if [ "$new_kind" = "png" ]; then
-                    write_local_png "$clip_out" || return 0
-                else
-                    pbcopy <"$clip_out" 2>/dev/null || return 0
-                fi
-                post_get_kind=$(read_local_clipboard "$clip_in")
-                post_get_hash=$(local_clip_hash "$post_get_kind" "$clip_in")
+            file_retry_polls=0
+            acquire_clip_lock || {
+                remember_pre_get_clipboard
+                return 0
+            }
+            if clipboard_poll_interrupted; then
+                remember_pre_get_clipboard
+                release_clip_lock
+                return 0
             fi
-            last_local_hash="$post_get_hash"
+            read_clipboard_change_count
+            if [ "$local_kind" != error ] && [ -n "$read_cc" ] && [ "$clip_cc" = "$read_cc" ]; then
+                read_ok=1
+                read_kind="$local_kind"
+                read_hash="$cur_hash"
+            else
+                read_clipboard_for_sync "$clip_cc"
+            fi
+            post_get_hash="$read_hash"
+            if clipboard_poll_interrupted; then
+                release_clip_lock
+                return 0
+            fi
+            if [ "$read_ok" = 0 ] ||
+                { [ "$local_kind" != error ] && [ "$post_get_hash" != "$cur_hash" ]; } ||
+                { [ "$local_kind" = error ] && [ -n "$cur_cc" ] && [ "$cur_cc" != "$read_cc" ]; }; then
+                remember_pre_get_clipboard
+                if [ "$read_ok" = 1 ]; then synced_local_cc=""; fi
+                last_server_seq="$new_seq"
+                if [ "$read_ok" = 0 ] && [ "$new_kind" = files ]; then defer_file_delivery; fi
+                release_clip_lock
+                return 0
+            fi
+            if [ "$(clip_header x-reims-clipboard-recheck)" = 1 ]; then
+                # A paste of an unchanged host snapshot uses the current
+                # ordinary macOS clipboard. A newer guest copy keeps ownership.
+                release_clip_lock
+                acknowledge_clipboard 1
+                return 0
+            fi
+            if [ "$new_hash" != "$post_get_hash" ]; then
+                if [ "$new_kind" = files ]; then
+                    delivery=0
+                    write_local_files "$clip_out" "$read_cc" || delivery=$?
+                    if [ "$delivery" = 3 ]; then
+                        # The permission dialog can wait for the user while IME keeps running.
+                        release_clip_lock
+                        drop_access=$(probe_drop_mount) || drop_access=unhealthy
+                        if ! acquire_clip_lock; then
+                            defer_file_delivery
+                            return 0
+                        fi
+                        if clipboard_poll_interrupted; then
+                            defer_file_delivery
+                            release_clip_lock
+                            return 0
+                        fi
+                        delivery=2
+                        if [ "$drop_access" = ok ] && [ -n "$read_cc" ]; then
+                            delivery=0
+                            write_local_files "$clip_out" "$read_cc" || delivery=$?
+                            [ "$delivery" != 3 ] || delivery=2
+                        fi
+                    fi
+                    if [ "$delivery" = 2 ] && [ -n "$read_cc" ]; then
+                        read_clip_file_config
+                        if [ "$archive_bytes" -gt 0 ]; then
+                            # Keep IME responsive during HTTP I/O. Require the original
+                            # change count again before changing the pasteboard.
+                            release_clip_lock
+                            cache_id=$(stage_clip_archive "$clip_out" "$archive_bytes") || cache_id=""
+                            if ! acquire_clip_lock; then
+                                defer_file_delivery
+                                return 0
+                            fi
+                            read_clip_file_config
+                            if [ -n "$cache_id" ] && [ "$archive_bytes" -gt 0 ] && ! clipboard_poll_interrupted &&
+                                [ "$(osascript -l JavaScript "$APP_DIR/drop-resolve.js" write-clip-files \
+                                    "$clip_out" "$CLIP_CACHE" "$read_cc" cache 2>/dev/null)" = ok ]; then
+                                delivery=0
+                            fi
+                        fi
+                    fi
+                    if [ "$delivery" != 0 ]; then
+                        defer_file_delivery
+                        release_clip_lock
+                        return 0
+                    fi
+                elif [ "$new_kind" = "png" ]; then
+                    write_local_png "$clip_out" || { release_clip_lock; sleep 2; return 0; }
+                else
+                    pbcopy <"$clip_out" 2>/dev/null || { release_clip_lock; sleep 2; return 0; }
+                fi
+                read_clipboard_change_count
+                write_cc="$clip_cc"
+                read_clipboard_for_sync "$write_cc"
+                if clipboard_poll_interrupted; then
+                    release_clip_lock
+                    return 0
+                fi
+                if [ "$new_kind" = files ] &&
+                    { [ "$read_kind" != files ] || { [ -n "$write_cc" ] && [ "$read_cc" != "$write_cc" ]; }; }; then
+                    defer_file_delivery
+                    release_clip_lock
+                    return 0
+                fi
+                if [ "$new_kind" = files ] && [ -n "$write_cc" ] && [ "$read_cc" = "$write_cc" ]; then
+                    file_applied=1
+                fi
+                post_get_hash="$read_hash"
+            fi
+            release_clip_lock
+            if [ "$read_ok" = 1 ]; then
+                last_local_hash="$post_get_hash"
+                synced_local_cc="$read_cc"
+                synced_local_kind="$read_kind"
+                readback_kind=""
+            else
+                readback_kind="${new_kind:-text}"
+                readback_cc="$write_cc"
+            fi
             last_server_hash="$new_hash"
             last_server_seq="$new_seq"
+            acknowledge_clipboard 0
+            if [ "$file_applied" = 1 ] && ! clipboard_poll_interrupted; then
+                ack_file_clipboard "$new_seq" "$new_hash"
+            fi
             ;;
         204|304)
             if [ -z "$last_local_hash" ]; then
-                last_local_hash="$cur_hash"
+                if [ "$local_kind" = error ]; then
+                    unreadable_baseline=1
+                else
+                    last_local_hash="$cur_hash"
+                fi
             fi
             if [ "$code" = 204 ]; then
-                last_server_seq=""
+                last_server_seq=$(clip_header x-clip-seq)
             else
                 new_seq=$(clip_header x-clip-seq)
                 if [ -n "$new_seq" ]; then
@@ -669,24 +1447,79 @@ sync_clipboard() {
                     last_local_hash="$cur_hash"
                 fi
             fi
+            if [ "$local_kind" != error ] && [ "$last_local_hash" = "$cur_hash" ]; then
+                synced_local_cc="$read_cc"
+                synced_local_kind="$local_kind"
+            fi
             ;;
         503)
-            # Feature disabled on host: back off instead of busy-looping osascript + curl (M11).
+            # Feature disabled on host: back off instead of busy-looping osascript + curl.
             sleep 5
             ;;
-        000)
+        *)
             sleep 2
             ;;
     esac
 }
 
-` + guestFileSync + `
+clipboard_loop() {
+    cur_pid=$(sh -c 'echo $PPID')
+    trap 'jobs -p | while IFS= read -r job; do kill "$job" 2>/dev/null || true; done' EXIT
+    trap 'exit 0' INT TERM
+    while :; do
+        load_conf
+        clip_enabled=1
+        if [ -f "$TMP_DIR/clip_enabled" ]; then
+            read -r clip_enabled < "$TMP_DIR/clip_enabled"
+        fi
+        if [ "$clip_enabled" = "1" ]; then
+            sync_clipboard
+        else
+            sleep 3
+            if [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ]; then
+                cfg_json=$(curl -fsS -m 3 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null) || continue
+                if [ -n "$cfg_json" ] && ! printf '%s' "$cfg_json" | grep -q '"clipboard_enabled"[[:space:]]*:[[:space:]]*false'; then
+                    printf '1\n' > "$TMP_DIR/clip_enabled.worker.tmp" &&
+                        mv -f "$TMP_DIR/clip_enabled.worker.tmp" "$TMP_DIR/clip_enabled"
+                fi
+            fi
+        fi
+    done
+}
 
-text_input_loop() {
-    hdr="$TMP_DIR/txt_hdr"
-    body="$TMP_DIR/txt_body"
+` + strings.ReplaceAll(guestFileSync+dropMountProbeHelpers, "\r\n", "\n") + `
+
+inject_text() {
+    if [ -n "${APP_DIR:-}" ] && [ -f "$APP_DIR/drop-resolve.js" ]; then
+        REIMS_TOKEN="$REIMS_TOKEN" osascript -l JavaScript "$APP_DIR/drop-resolve.js" inject-text \
+            "$1" "$REIMS_HOST_URL/v1/text-input/ack" "$2" >/dev/null
+        return $?
+    fi
+
     bak="$TMP_DIR/txt_clip_bak"
     cur_chk="$TMP_DIR/txt_clip_chk"
+    bak_kind=$(read_local_clipboard "$bak" keep_tiff)
+    [ "$bak_kind" != error ] || return 1
+    pbcopy <"$1" 2>/dev/null || return 1
+    inj_hash=$(hash_file "$1")
+    curl -fsS -m 8 -X POST -H "Authorization: Bearer $REIMS_TOKEN" \
+        "$REIMS_HOST_URL/v1/text-input/ack?id=$2" >/dev/null 2>&1 || true
+    cur_kind=$(read_local_clipboard "$cur_chk" keep_tiff)
+    if [ "$cur_kind" = text ] && [ "$(local_clip_hash "$cur_kind" "$cur_chk")" = "$inj_hash" ]; then
+        case "$bak_kind" in
+            text) [ ! -s "$bak" ] || pbcopy <"$bak" 2>/dev/null || true ;;
+            png) [ ! -s "$bak" ] || write_local_png "$bak" || true ;;
+            tiff) osascript -e "set the clipboard to (read (POSIX file \"$bak\") as TIFF picture)" >/dev/null 2>&1 || true ;;
+            empty) pbcopy </dev/null 2>/dev/null || true ;;
+        esac
+    fi
+}
+
+text_input_loop() {
+    trap 'exit 0' INT TERM
+    cur_pid=$(sh -c 'echo $PPID')
+    hdr="$TMP_DIR/txt_hdr"
+    body="$TMP_DIR/txt_body"
     while :; do
         load_conf
         if [ -z "$REIMS_HOST_URL" ] || [ -z "$REIMS_TOKEN" ]; then
@@ -698,26 +1531,50 @@ text_input_loop() {
             "$REIMS_HOST_URL/v1/text-input?wait=25" 2>/dev/null || echo "000")
         if [ "$code" = "200" ]; then
             input_id=$(awk 'tolower($1)=="x-input-id:" {gsub(/\r/,"",$2); print $2; exit}' "$hdr")
-            : > "$INJECT_LOCK"
-            pbpaste >"$bak" 2>/dev/null || : >"$bak"
-            pbcopy <"$body" 2>/dev/null || true
-            inj_hash=$(hash_file "$body")
-            if [ -n "$input_id" ]; then
-                curl -fsS -m 8 -X POST \
-                    -H "Authorization: Bearer $REIMS_TOKEN" \
-                    "$REIMS_HOST_URL/v1/text-input/ack?id=$input_id" >/dev/null 2>&1 || true
-            fi
-            # Restore prior text clipboard unless user copied something else during paste.
-            pbpaste >"$cur_chk" 2>/dev/null || : >"$cur_chk"
-            cur_after=$(hash_file "$cur_chk")
-            if [ "$cur_after" = "$inj_hash" ] && [ -s "$bak" ]; then
-                pbcopy <"$bak" 2>/dev/null || true
-            fi
-            rm -f "$INJECT_LOCK" 2>/dev/null || true
+            [ -n "$input_id" ] || continue
+            attempts=0
+            while ! acquire_clip_lock; do
+                attempts=$((attempts + 1))
+                [ "$attempts" -lt 35 ] || break
+                sleep 0.1
+            done
+            [ "$attempts" -lt 35 ] || continue
+            trap 'rm -f "$INJECT_LOCK" 2>/dev/null || true; release_clip_lock' EXIT
+            printf '%s:%s\n' "$cur_pid" "$(date +%s)" > "$INJECT_LOCK"
+            inject_text "$body" "$input_id" || echo "Text injection failed" >&2
+            # A poll that released the lock for its GET still holds an older snapshot.
+            mv -f "$INJECT_LOCK" "$INJECT_LOCK.completed" || rm -f "$INJECT_LOCK"
+            trap - EXIT
+            release_clip_lock
         elif [ "$code" != "204" ]; then
             sleep 1
         fi
     done
+}
+
+reap_file_sync() {
+    [ -n "${FILE_SYNC_PID:-}" ] || return 0
+    # A completed child can still answer kill -0 until it is reaped.
+    if [ ! -f "$FILE_SYNC_DONE" ] && kill -0 "$FILE_SYNC_PID" 2>/dev/null; then
+        case "$(ps -o stat= -p "$FILE_SYNC_PID" 2>/dev/null || true)" in
+            *Z*) ;;
+            *) return 0 ;;
+        esac
+    fi
+    wait "$FILE_SYNC_PID" 2>/dev/null || true
+    FILE_SYNC_PID=""
+    rm -f "$FILE_SYNC_DONE" 2>/dev/null || true
+}
+
+run_file_sync_async() {
+    [ -z "$FILE_SYNC_PID" ] || return 0
+    rm -f "$FILE_SYNC_DONE" || return
+    (
+        trap 'rm -f "$TMP_DIR/sync-download.part" 2>/dev/null || true; : > "$FILE_SYNC_DONE"' EXIT
+        trap - INT TERM
+        sync_files
+    ) &
+    FILE_SYNC_PID=$!
 }
 
 text_input_loop &
@@ -726,23 +1583,29 @@ dnd_inbox_loop &
 DND_INBOX_PID=$!
 dnd_out_loop &
 DND_OUT_PID=$!
+clipboard_loop &
+CLIPBOARD_PID=$!
 
 while :; do
+    reap_file_sync
     if [ $((tick % 5)) -eq 0 ]; then
         load_conf
-        ensure_webdav_mount
         apply_host_config
+        ensure_webdav_mount
+        ensure_drop_webdav_mount
         report_status
-    fi
-    if [ "$clip_enabled" = "1" ]; then
-        sync_clipboard
     else
-        sleep 3
+        drop_mount_denied=false
+        [ ! -f "$TMP_DIR/drop_mount_denied" ] || drop_mount_denied=true
+        if [ "$drop_mount_denied" != "${reported_drop_mount_denied:-false}" ]; then
+            report_status
+        fi
     fi
     if [ "$mount_mode" != "webdav" ] && [ $((tick % 2)) -eq 0 ]; then
-        sync_files
+        run_file_sync_async
     fi
     tick=$((tick + 1))
+    sleep 2
 done
 `)
 }
@@ -791,6 +1654,13 @@ fi
 mkdir -p "$APP_DIR" "$HOME/Library/LaunchAgents" "$SHARE_SYNC" "$SHARE_MOUNT"
 cp "$SRC/config" "$APP_DIR/config"
 cp "$SRC/guest-tools.sh" "$APP_DIR/guest-tools.sh"
+if [ -f "$SRC/drop-resolve.js" ]; then
+    cp "$SRC/drop-resolve.js" "$APP_DIR/drop-resolve.js"
+    chmod 755 "$APP_DIR/drop-resolve.js"
+fi
+if [ -f "$SRC/active-window-reporter.js" ]; then
+    cp "$SRC/active-window-reporter.js" "$APP_DIR/active-window-reporter.js"
+fi
 chmod 600 "$APP_DIR/config"
 chmod 755 "$APP_DIR/guest-tools.sh"
 [ -e "$HOME/Desktop/ReimsShare" ] || ln -s "$SHARE_SYNC" "$HOME/Desktop/ReimsShare" 2>/dev/null || true
@@ -839,7 +1709,7 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
     echo "Reims Guest Tools ` + strconv.Itoa(CurrentAgentVersion) + ` installed and connected!"
-    echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
+    echo "Clipboard: UTF-8 text + PNG screenshots + files (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
     echo "Drag & drop: files and folders between Windows and macOS Desktop"
     echo "Prevent-sleep: controlled live from Lemon-UNR host UI"
@@ -877,6 +1747,8 @@ CONF="$APP_DIR/config"
 PLIST="$HOME/Library/LaunchAgents/com.lemonunr.guest-tools.plist"
 LEGACY_PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
 SHARE_MOUNT="$HOME/ReimsShareMount"
+DROP_MOUNT="$HOME/Library/Caches/ReimsDropMount"
+DROP_CACHE="$HOME/Library/Caches/ReimsDropCache"
 DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 FOLDER_MOUNT_ROOT="$HOME/ReimsSharedFolders"
 FOLDER_MODE_DIR="$APP_DIR/folder_modes"
@@ -908,6 +1780,8 @@ if owns_folder_link; then
 fi
 rm -f "$PLIST" "$LEGACY_PLIST"
 rm -rf "$APP_DIR"
+rm -rf "$DROP_CACHE"
+rmdir "$DROP_MOUNT" 2>/dev/null || true
 ` + guestTimezoneUninstall + `
 echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."
 `)
@@ -931,6 +1805,9 @@ unmount_reims_shares() (
     vm_route="/dav/$(urlencode "${REIMS_VM:-}")"
     if is_reims_dav_mounted "$SHARE_MOUNT" "$vm_route/"; then
         unmount_shared_folder "$SHARE_MOUNT" || unmount_failed=1
+    fi
+    if [ -n "${DROP_MOUNT:-}" ] && is_reims_dav_mounted "$DROP_MOUNT" "/dav-drop/$(urlencode "${REIMS_VM:-}")/"; then
+        unmount_shared_folder "$DROP_MOUNT" || unmount_failed=1
     fi
     for mount_point in "$DRIVE_MOUNT_ROOT"/*; do
         [ -d "$mount_point" ] && [ ! -L "$mount_point" ] || continue
@@ -1018,11 +1895,14 @@ unmount_unused_drives() {
     done
 }
 
-is_reims_dav_mounted() {
-    [ -n "${REIMS_VM:-}" ] && [ -n "${REIMS_HOST_URL:-}" ] || return 1
+reims_dav_mount_match() {
+    [ -n "${REIMS_VM:-}" ] && [ -n "${REIMS_HOST_URL:-}" ] || return 0
     mount_host=${REIMS_HOST_URL#http://}
     mount_host=${mount_host#https://}
-    mount 2>/dev/null | awk -v target=" on $1 (" -v expected="${mount_host%/}${2%/}" '
+    mount_host_clean=${mount_host%/}
+    mount_host_name=${mount_host%%/*}
+    mount_host_name=${mount_host_name%:*}
+    mount 2>/dev/null | awk -v target=" on $1 (" -v expected="${mount_host_clean}${2%/}" -v expected_host="$mount_host_name" -v expected_route="${2%/}" '
         match($0, /^https?:\/\//) && (pos = index($0, target)) {
             split(substr($0, pos + length(target)), options, /[,)]/)
             if (options[1] != "webdav") next
@@ -1033,10 +1913,22 @@ is_reims_dav_mounted() {
             sub(/^.*@/, "", host)
             route = substr(source, slash)
             sub(/\/$/, "", route)
-            if (host route == expected) found = 1
+            if (host route == expected) {
+                matched = "exact"
+                exit
+            }
+            host_name = host
+            sub(/:[0-9]+$/, "", host_name)
+            if (host_name == expected_host && route == expected_route) {
+                matched = "stale"
+            }
         }
-        END { exit !found }
+        END { if (matched != "") print matched }
     '
+}
+
+is_reims_dav_mounted() {
+    [ "$(reims_dav_mount_match "$1" "$2")" = "exact" ]
 }
 
 owns_folder_mount_point() {
@@ -1073,6 +1965,49 @@ has_folder_mounts() {
 owns_folder_link() {
     [ -L "$FOLDER_DESKTOP_LINK" ] && [ "$(readlink "$FOLDER_DESKTOP_LINK")" = "$FOLDER_MOUNT_ROOT" ]
 }
+`
+
+const dropMountProbeHelpers = `
+drop_helper() {
+    osascript -l JavaScript "$APP_DIR/drop-resolve.js" "$@"
+}
+
+drop_webdav_mounted() {
+    [ -n "${DROP_MOUNT:-}" ] && [ -n "${REIMS_VM:-}" ] &&
+        is_reims_dav_mounted "$DROP_MOUNT" "/dav-drop/$(urlencode "$REIMS_VM")/"
+}
+
+# Perl cannot prompt for Network Volumes. Use it for heartbeat checks and cached denials.
+drop_mount_readable() {
+    /usr/bin/perl -MErrno=EPERM,EACCES -e '
+        alarm 2;
+        sub failed { exit(($! == EPERM || $! == EACCES) ? 2 : 1) }
+        opendir(my $dir, $ARGV[0]) or failed();
+        $! = 0;
+        defined(readdir($dir)) || !$! or failed();
+    ' -- "$DROP_MOUNT" >/dev/null 2>&1
+}
+
+probe_drop_mount() (
+    probe_mode=${1:-probe-mount}
+    if [ "$#" -gt 0 ]; then shift; fi
+    marker="$TMP_DIR/drop_mount_denied"
+    if [ -f "$marker" ]; then
+        access=0
+        drop_mount_readable || access=$?
+        case "$access" in
+            0) rm -f "$marker" ;;
+            2) printf '%s\n' denied; return 0 ;;
+        esac
+    fi
+    access=$(drop_helper "$probe_mode" "$DROP_MOUNT" "$@" 2>/dev/null) || access=unhealthy
+    case "$access" in
+        ok) rm -f "$marker" ;;
+        denied) (umask 077; : > "$marker") ;;
+        *) access=unhealthy ;;
+    esac
+    printf '%s\n' "$access"
+)
 `
 
 const proxyShellHelpers = `

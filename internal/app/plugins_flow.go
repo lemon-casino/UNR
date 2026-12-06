@@ -515,6 +515,21 @@ func clipboardPolicyFromMap(vals map[string]any) guesttools.ClipboardPolicy {
 			p.MaxImageBytes = v << 20
 		}
 	}
+	if v, ok := vals["sync_files"].(bool); ok {
+		p.SyncFiles = v
+	}
+	switch v := vals["max_file_mb"].(type) {
+	case float64:
+		if v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) {
+			mb := int(math.Round(min(max(v, guesttools.MinClipboardMaxFileMB), guesttools.MaxClipboardMaxFileMB)))
+			p.MaxFileBytes = mb << 20
+		}
+	case int:
+		if v > 0 {
+			mb := min(max(v, guesttools.MinClipboardMaxFileMB), guesttools.MaxClipboardMaxFileMB)
+			p.MaxFileBytes = mb << 20
+		}
+	}
 	return p
 }
 

@@ -31,7 +31,11 @@ sync_files() {
         for file do
             rel=${file#"$root"/./}
             case "$rel" in *"$tab"*|*"$newline"*|*"$cr"*) continue ;; esac
-            row=$(stat -f "%m${tab}%z${tab}%Fm:%Fc:%i:%z" "$file") || exit 1
+            row=$(stat -f "%m${tab}%z${tab}%Fm:%Fc:%i:%z" "$file") || {
+                # An unreadable file cannot confirm a deletion.
+                printf "\t\t\t%s\n" "$rel"
+                continue
+            }
             printf "%s\t%s\n" "$row" "$rel"
         done
     ' sh "$SHARE_SYNC" "$TAB" {} + > "$sync_local" 2>/dev/null; then
@@ -52,18 +56,37 @@ sync_files() {
             }
         }
         FILENAME == ARGV[3] && $4 != "" {
+            if ($3 == "") { unreadable[$4] = 1; next }
             localTime[$4] = $1; localSize[$4] = $2; local[$4] = $3; paths[$4] = 1
         }
         END {
             for (p in paths) {
+                if (p in unreadable) continue
                 l = p in local; r = p in remote
                 paired = state[p] != "" && state[p] != "different"
                 op = ""
                 if (l && r) {
-                    if (remoteTime[p] + 0 > localTime[p] + 2) op = "download"
-                    else if (localTime[p] + 0 > remoteTime[p] + 2 && localSize[p] <= 268435456) op = "upload"
-                    else if (extended != "" && localTime[p] == remoteTime[p] && localSize[p] == remoteSize[p] &&
-                             (local[p] != previousLocal[p] || remote[p] != previousRemote[p])) op = "verify"
+                    compareByMeta = 0
+                    if (extended != "" && paired) {
+                        if (remote[p] != previousRemote[p] && local[p] == previousLocal[p]) op = "download"
+                        else if (local[p] != previousLocal[p] && remote[p] == previousRemote[p]) {
+                            if (localSize[p] <= 268435456) op = "upload"
+                        } else if (local[p] != previousLocal[p] && remote[p] != previousRemote[p]) {
+                            compareByMeta = 1
+                        }
+                    } else {
+                        compareByMeta = 1
+                    }
+                    if (compareByMeta) {
+                        if (remoteTime[p] + 0 > localTime[p] + 2) op = "download"
+                        else if (localTime[p] + 0 > remoteTime[p] + 2 && localSize[p] <= 268435456) op = "upload"
+                        else if (localSize[p] != remoteSize[p]) {
+                            # Equal times do not show which copy is complete, so keep both.
+                            if (remoteTime[p] + 0 > localTime[p] + 0) op = "download"
+                            else if (localTime[p] + 0 > remoteTime[p] + 0 && localSize[p] <= 268435456) op = "upload"
+                        } else if (extended != "" && localTime[p] == remoteTime[p] && localSize[p] == remoteSize[p] &&
+                                 (local[p] != previousLocal[p] || remote[p] != previousRemote[p])) op = "verify"
+                    }
                 } else if (r) {
                     op = paired && remote[p] == previousRemote[p] ? "delete-host" : "download"
                 } else if (l) {
@@ -176,7 +199,7 @@ sync_apply_file() {
     case "$sync_op" in
         download)
             sync_part="$TMP_DIR/sync-download.part"
-            if sync_request -fsS -m 60 "$@" -D "$sync_headers" -o "$sync_part" "$sync_url" 2>/dev/null; then
+            if sync_request -fsS --connect-timeout 10 --speed-time 30 --speed-limit 1024 "$@" -D "$sync_headers" -o "$sync_part" "$sync_url" 2>/dev/null; then
                 sync_download_digest=""
                 if [ -n "$sync_scope" ]; then
                     sync_download_digest=$(hash_file "$sync_part")
@@ -195,9 +218,12 @@ sync_apply_file() {
             if [ -n "$sync_scope" ] && [ "$sync_host_rev" = - ]; then
                 set -- "$@" -H 'If-None-Match: *'
             fi
-            if sync_request -fsS -m 60 "$@" -X PUT --data-binary "@$sync_target" -D "$sync_headers" -o /dev/null \
+            if sync_request -fsS --connect-timeout 10 --speed-time 30 --speed-limit 1024 "$@" -X PUT --data-binary "@$sync_target" -D "$sync_headers" -o /dev/null \
                 "$sync_url&mtime=$sync_guest_time" 2>/dev/null &&
-               [ -n "$sync_scope" ] && [ "$(sync_guest_revision "$sync_target")" = "$sync_guest_rev" ]; then
+               [ -n "$sync_scope" ] && sync_uploaded_rev=$(sync_guest_revision "$sync_target") &&
+               [ -n "$sync_uploaded_rev" ] && [ "$sync_uploaded_rev" != - ]; then
+                # A file written during the upload differs from this revision,
+                # so the next round uploads the finished copy.
                 sync_record "$sync_guest_rev" "$(sync_header ETag)" "$(sync_header X-Reims-File-SHA256)"
             fi
             ;;

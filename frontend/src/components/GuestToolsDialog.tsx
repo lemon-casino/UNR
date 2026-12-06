@@ -6,7 +6,7 @@ import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import type { VMAction } from './VMPage'
 
-export const GUEST_TOOLS_TARGET_VERSION = 12
+export const GUEST_TOOLS_TARGET_VERSION = 23
 export const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 
 interface Props {

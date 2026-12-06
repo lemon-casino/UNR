@@ -142,6 +142,7 @@ func (a *App) CompleteSetup(dir string) error {
 	a.cfg = cfg
 	a.needsSetup = false
 	a.mu.Unlock()
+	a.syncClipboardStagingDir()
 	if filepath.Clean(prevRoot) != filepath.Clean(dir) {
 		a.resetDataRootCaches()
 		a.reloadPlugins()

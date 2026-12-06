@@ -63,7 +63,8 @@ type AppState struct {
 	ActiveRuntime           *rt.Installed              `json:"active_runtime,omitempty"`
 	RuntimeCaptureSupported bool                       `json:"runtime_capture_supported"`
 	CanSuspend              bool                       `json:"can_suspend"`
-	VMs            []reims.VMListItem         `json:"vms"`
+	CurrentAgentVersion     int                        `json:"current_agent_version"`
+	VMs                     []reims.VMListItem         `json:"vms"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
 	ActiveGuides   []string                   `json:"active_guides,omitempty"`
@@ -765,6 +766,7 @@ func (a *App) GetState() AppState {
 		ActiveRuntime:           active,
 		RuntimeCaptureSupported: !needsSetup && active != nil && runtimeAllowsCapture(*active),
 		CanSuspend:              active != nil && active.Manifest.HasCapability("vm-suspend"),
+		CurrentAgentVersion:     guesttools.CurrentAgentVersion,
 		VMs:                 vms,
 		Transitions:         trCopy,
 		PendingChanges:      pcCopy,
@@ -1197,6 +1199,7 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 		a.guestTools.SetHostDNSConfig(a.hostDNSConfigLocked())
 	}
 	a.mu.Unlock()
+	a.syncClipboardStagingDir()
 
 	if changed {
 		a.relocateRegisteredVMs(dir, prev.DataRoot)

@@ -67,9 +67,24 @@ func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir,
 
 func (a *App) vmSharedDir(name string) string {
 	a.mu.Lock()
-	dir := filepath.Join(a.cfg.SharedDir(), name)
+	defer a.mu.Unlock()
+	if a.cfg == nil {
+		return ""
+	}
+	return filepath.Join(a.cfg.SharedDir(), name)
+}
+
+func (a *App) syncClipboardStagingDir() {
+	a.mu.Lock()
+	srv := a.guestTools
+	var dir string
+	if !a.needsSetup && a.cfg != nil && strings.TrimSpace(a.cfg.DataRoot) != "" {
+		dir = filepath.Join(a.cfg.TempDir(), "clipboard-files")
+	}
 	a.mu.Unlock()
-	return dir
+	if srv != nil {
+		srv.SetClipStagingDir(dir)
+	}
 }
 
 func (a *App) guestToolsImagePath(name string) string {
@@ -185,6 +200,7 @@ func (a *App) startGuestToolsServer() (srv *guesttools.Server, port int, created
 		created = true
 	}
 	a.mu.Unlock()
+	a.syncClipboardStagingDir()
 
 	port, err = srv.Start(guesttools.DefaultPort)
 	if err != nil {
@@ -312,7 +328,8 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 	}
 	d.GuestToolsAttached = reims.HasGuestToolsArgs(d.ExtraArgs)
 	d.GuestToolsDisabled = !a.guestToolsEnabled()
-	d.SharedDir = a.vmSharedDir(d.Name)
+	sharedDir := a.vmSharedDir(d.Name)
+	d.SharedDir = sharedDir
 	unlock := a.lockGuestToolsVM(d.Name)
 	defer unlock()
 	if a.vmDeleteEpoch(d.Name) != epoch {
@@ -327,8 +344,11 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 		cfg.VMName = d.Name
 		d.GuestToolsConfigured = true
 		d.GuestToolsPreventSleep = cfg.PreventSleep
-		if cfg.SharedDir != "" {
-			d.SharedDir = cfg.SharedDir
+		if sharedDir != "" && cfg.SharedDir != sharedDir {
+			cfg.SharedDir = sharedDir
+			if err := guesttools.SaveVMConfig(d.Directory, cfg); err != nil {
+				a.emitLog(d.Name, "Warning: could not save Guest Tools config: "+err.Error())
+			}
 		}
 		if srv, _, err := a.ensureGuestToolsBridge(); err == nil {
 			if err := a.registerGuestToolsConfig(srv, d.Directory, cfg); err != nil {

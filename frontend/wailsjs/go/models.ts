@@ -41,6 +41,7 @@ export namespace app {
 	    active_runtime?: runtime.Installed;
 	    runtime_capture_supported: boolean;
 	    can_suspend: boolean;
+	    current_agent_version: number;
 	    vms: reims.VMListItem[];
 	    transitions: Record<string, string>;
 	    pending_changes: Record<string, Array<PendingChange>>;
@@ -68,6 +69,7 @@ export namespace app {
 	        this.active_runtime = this.convertValues(source["active_runtime"], runtime.Installed);
 	        this.runtime_capture_supported = source["runtime_capture_supported"];
 	        this.can_suspend = source["can_suspend"];
+	        this.current_agent_version = source["current_agent_version"];
 	        this.vms = this.convertValues(source["vms"], reims.VMListItem);
 	        this.transitions = source["transitions"];
 	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);

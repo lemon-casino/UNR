@@ -41,8 +41,8 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 		"/Volumes/REIMSTOOLS/Disable-Host-DNS.command", "$PWD/media/Disable-Host-DNS.command",
 	)
 	uninstall = dnsPaths.Replace(uninstall)
-	if CurrentAgentVersion != HostDNSAgentVersion {
-		t.Fatalf("CurrentAgentVersion = %d, want Host DNS version %d", CurrentAgentVersion, HostDNSAgentVersion)
+	if CurrentAgentVersion < HostDNSAgentVersion {
+		t.Fatalf("CurrentAgentVersion = %d, want at least Host DNS version %d", CurrentAgentVersion, HostDNSAgentVersion)
 	}
 	versionMarker := `"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,`
 	if !strings.Contains(agent, versionMarker) ||
@@ -53,8 +53,24 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 		t.Run(name+"_syntax", func(t *testing.T) { run(t, script, "-n") })
 	}
 	mounts := guestTimezoneAgent + guestTimezoneConfig +
+		scriptSection(t, agent, "\nstop_window_reporter() {", "\ncleanup() {") +
 		scriptSection(t, agent, "urlencode() {", "\nhash_file() {") +
 		scriptSection(t, agent, "\ndrive_mount_failures=", "\nreport_status() {")
+	t.Run("clipboard_setting_before_mounts", func(t *testing.T) {
+		run(t, folderShellFixture+mounts+`
+curl() { printf '{"clipboard_enabled":%s}' "$enabled"; }
+sync_drive_mounts() {
+    expect "$(cat "$TMP_DIR/clip_enabled")" "$expected"
+    [ ! -e "$TMP_DIR/clip_enabled.tmp" ]
+}
+enabled=false
+expected=0
+apply_host_config
+enabled=true
+expected=1
+apply_host_config
+`, "-s")
+	})
 	t.Run("reconcile", func(t *testing.T) {
 		run(t, folderShellFixture+mounts+folderReconcileChecks, "-s")
 	})

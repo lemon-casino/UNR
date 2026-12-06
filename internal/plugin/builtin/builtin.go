@@ -193,6 +193,8 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) plugin.PluginDef {
 	minMB := 1.0
 	maxMB := 16.0
+	minFileMB := float64(guesttools.MinClipboardMaxFileMB)
+	maxFileMB := float64(guesttools.MaxClipboardMaxFileMB)
 	return plugin.PluginDef{
 		Manifest: plugin.Manifest{
 			Schema:  1,
@@ -200,8 +202,8 @@ func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) boo
 			Version: ver,
 			Name:    plugin.LocalizedText{ZhCN: "剪贴板互通", EnUS: "Clipboard Sync"},
 			Description: plugin.LocalizedText{
-				ZhCN: "在 Windows 和 macOS 之间同步复制的文本与截图",
-				EnUS: "Sync copied text and screenshots between Windows and macOS",
+				ZhCN: "在 Windows 和 macOS 之间同步复制的文本、截图与文件",
+				EnUS: "Sync copied text, screenshots, and files between Windows and macOS",
 			},
 			Publisher:      "Lemon-UNR",
 			License:        "Apache-2.0",
@@ -212,7 +214,7 @@ func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) boo
 				Title: plugin.LocalizedText{ZhCN: "剪贴板互通", EnUS: "Clipboard Sync"},
 				Group: "collaboration",
 				Scope: "vm",
-				Order: []string{"enabled", "direction", "sync_images", "max_image_mb"},
+				Order: []string{"enabled", "direction", "sync_images", "max_image_mb", "sync_files", "max_file_mb"},
 				Properties: map[string]plugin.SettingProperty{
 					"enabled": {
 						Type:    "boolean",
@@ -250,6 +252,28 @@ func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) boo
 						Default: 16,
 						Minimum: &minMB,
 						Maximum: &maxMB,
+						Effect:  "immediate",
+						Scope:   "vm",
+						Group:   "collaboration",
+					},
+					"sync_files": {
+						Type:    "boolean",
+						Title:   plugin.LocalizedText{ZhCN: "同步剪贴板文件", EnUS: "Sync clipboard files"},
+						Default: true,
+						Effect:  "immediate",
+						Scope:   "vm",
+						Group:   "collaboration",
+					},
+					"max_file_mb": {
+						Type:  "integer",
+						Title: plugin.LocalizedText{ZhCN: "文件传输上限 (MB)", EnUS: "File transfer limit (MB)"},
+						Description: plugin.LocalizedText{
+							ZhCN: "限制从 macOS 粘贴到 Windows 或共享挂载不可用时的单次传输总大小。",
+							EnUS: "Limits the total size per paste from macOS to Windows or when the shared mount is unavailable.",
+						},
+						Default: guesttools.DefaultClipboardPolicy().MaxFileBytes >> 20,
+						Minimum: &minFileMB,
+						Maximum: &maxFileMB,
 						Effect:  "immediate",
 						Scope:   "vm",
 						Group:   "collaboration",
@@ -293,11 +317,12 @@ func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) boo
 					PluginID: IDClipboard,
 					Title:    "Clipboard Sync Counters",
 					Data: map[string]any{
-						"active":              stats.Active,
-						"watcher_running":     stats.WatcherRunning,
-						"host_to_guest_count": stats.HostToGuestCount,
-						"guest_to_host_count": stats.GuestToHostCount,
-						"error_count":         stats.ErrorCount,
+						"active":                           stats.Active,
+						"watcher_running":                  stats.WatcherRunning,
+						"host_to_guest_count":              stats.HostToGuestCount,
+						"host_to_guest_files_applied_count": stats.HostToGuestFilesAppliedCount,
+						"guest_to_host_count":              stats.GuestToHostCount,
+						"error_count":                      stats.ErrorCount,
 					},
 				}, nil
 			})
