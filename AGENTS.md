@@ -50,7 +50,7 @@
 1. **上游行为以一手源码为准**：引用 `reims-ctl` / `reims-vgpu` 行为时核对对应上游 commit 与 `文件:行号`；未实测项显式标注「待验证」。
 2. **人工确认红线**：UAC 提权启用 WHPX、重启 Windows、macOS 图形安装向导、向上游提交 PR、将运行时升级为 `stable` 正式发布，均须由人确认触发。自动化例外：Reims vGPU fork 的 Preview 工作流每天构建，通过 `alpha` 准入检查后在运行时仓库发布 GitHub 预发布。
 3. **敏感与专有内容零入库**：严禁提交 SMC OSK、SMBIOS 真实序列号、MAC 地址、任何 Apple IPSW / BaseSystem / 解密固件或闭源二进制。
-4. **构建职责**：本仓库构建并发布客户端。便携运行时的编译、打包、依赖补丁和 Preview 发布由 [Reims vGPU fork 的 CI](https://github.com/lemon-casino/reims-vgpu/blob/master/.github/workflows/runtime-preview.yml) 负责。
+4. **构建职责**：本仓库构建并发布客户端。便携运行时的编译、打包、依赖补丁和 Preview 发布由 [Reims vGPU fork 的 CI](https://github.com/lemon-casino/vgpu/blob/master/.github/workflows/runtime-preview.yml) 负责。
 5. **运行时包如实声明来源**：`manifest.json` 必须写清上游各仓库 commit 与实际应用的全部补丁；带补丁的包不得宣称为纯上游构建。
 6. **默认用户只拿 `stable` 通道**：CI 产物先入 `alpha`，经真实宿主冒烟并人工确认后才升为 `stable`（见 [`docs/portable-runtime-spec.md`](docs/portable-runtime-spec.md)）。
 7. **配置写入只走 `reims-ctl set`**：不直接改写 `vm.toml`，保证上游校验与 OpenCore 重建生效（见 [`docs/design-guidelines.md`](docs/design-guidelines.md)）。
@@ -71,4 +71,4 @@
 - [`docs/design-guidelines.md`](docs/design-guidelines.md) — 产品与界面设计规范（配置原语、状态模型、视觉与文案）
 - [`docs/portable-runtime-spec.md`](docs/portable-runtime-spec.md) — 便携运行时打包、发布通道与合规规范
 - [`docs/plugin-architecture.md`](docs/plugin-architecture.md) — 插件系统架构与扩展接口规范
-- [运行时补丁与上游跟踪](https://github.com/lemon-casino/reims-vgpu/blob/master/packaging/windows-runtime/patches/README.md) — 运行时源码入口与依赖补丁
+- [运行时补丁与上游跟踪](https://github.com/lemon-casino/vgpu/blob/master/packaging/windows-runtime/patches/README.md) — 运行时源码入口与依赖补丁

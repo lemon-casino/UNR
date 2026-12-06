@@ -69,7 +69,7 @@ func (g *fakeGitHub) source() Source {
 
 func TestDefaultSourceUsesRuntimeFork(t *testing.T) {
 	t.Setenv("LEMON_UNR_RELEASES_REPO", "")
-	if got := DefaultSource().Repo; got != "lemon-casino/reims-vgpu" {
+	if got := DefaultSource().Repo; got != "lemon-casino/vgpu" {
 		t.Fatalf("default runtime repository = %q", got)
 	}
 	sources := DefaultSources()

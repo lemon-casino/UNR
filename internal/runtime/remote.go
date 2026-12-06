@@ -35,7 +35,7 @@ import (
 )
 
 const (
-	DefaultReleasesRepo = "lemon-casino/reims-vgpu"
+	DefaultReleasesRepo = "lemon-casino/vgpu"
 	DefaultAPIBase      = "https://api.github.com"
 	DefaultWebBase      = "https://github.com"
 	runtimeTagPrefix    = "runtime-"
@@ -77,7 +77,7 @@ type Source struct {
 	Client  *http.Client
 }
 
-// DefaultSource returns the default GitHub runtime source (lemon-casino/reims-vgpu).
+// DefaultSource returns the default GitHub runtime source (lemon-casino/vgpu).
 func DefaultSource() Source {
 	repo := strings.TrimSpace(os.Getenv("LEMON_UNR_RELEASES_REPO"))
 	if repo == "" {
@@ -92,7 +92,7 @@ func DefaultSource() Source {
 }
 
 // DefaultSources returns the GitHub runtime source list queried by default
-// (exclusively lemon-casino/reims-vgpu, or LEMON_UNR_RELEASES_REPO if set).
+// (exclusively lemon-casino/vgpu, or LEMON_UNR_RELEASES_REPO if set).
 func DefaultSources() []Source {
 	return []Source{DefaultSource()}
 }
