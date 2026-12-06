@@ -107,5 +107,21 @@
   "wizardBasics": "Basics",
   "offlineListFailedDetail": "Couldn’t read Apple’s release list: {err}",
   "setupLangPackOffer": "Also install “{name}”",
-  "setupLangPackFailed": "Could not install the language pack; you can retry from the Plugins page"
+  "setupLangPackFailed": "Could not install the language pack; you can retry from the Plugins page",
+  "provisionGroupTitle": "First-boot provisioning (skip Setup Assistant)",
+  "provisionToggle": "Pre-configure local account and skip Setup Assistant",
+  "provisionDesc": "Creates a local admin using a PBKDF2 hash during offline install, skips Setup Assistant and Keyboard Assistant, and optionally stages Guest Tools (no plaintext password on disk)",
+  "provisionFullName": "Full name (ASCII)",
+  "provisionAccountName": "Account name (lowercase ASCII)",
+  "provisionPassword": "Password (4–256 printable ASCII)",
+  "provisionAppearance": "Appearance",
+  "provisionAppearanceAuto": "Auto",
+  "provisionAppearanceLight": "Light",
+  "provisionAppearanceDark": "Dark",
+  "provisionInstallGuestTools": "Pre-stage Reims Guest Tools (starts on first login once network is enabled)",
+  "provisionSLAConfirm": "I accept the Apple Software License Agreement and authorize offline account provisioning",
+  "provisionErrFullName": "Enter non-empty printable ASCII characters",
+  "provisionErrAccountName": "Start with a lowercase letter; use a–z, 0–9, _ or - (max 32 chars)",
+  "provisionErrPassword": "Enter 4–256 printable ASCII characters",
+  "provisionErrSLA": "Confirm the Apple Software License Agreement to enable provisioning"
 }

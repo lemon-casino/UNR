@@ -47,7 +47,7 @@ import {
   switchWizardGraphics,
   toggleWizardBorderless,
 } from '../lib/displayResolution'
-import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, Release, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
+import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, ProvisionRequest, Release, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
 import { findActiveOfflineTask, taskInstallerPhase } from '../lib/tasks'
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
@@ -57,12 +57,53 @@ import { api } from '../wails'
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 const BUILTIN_MACOS_DRIVER = 'builtin.driver.reims-macos'
 const VM_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const PROVISION_ASCII_RE = /^[\x20-\x7E]+$/
+const PROVISION_ACCOUNT_RE = /^[a-z][a-z0-9_-]{0,31}$/
+
+export interface ProvisionDraft {
+  enabled: boolean
+  fullName: string
+  accountName: string
+  password: string
+  appearance: 'auto' | 'light' | 'dark'
+  installGuestTools: boolean
+  slaAccepted: boolean
+}
+
+const defaultProvisionDraft = (): ProvisionDraft => ({
+  enabled: false,
+  fullName: 'Lemon User',
+  accountName: 'lemon',
+  password: '',
+  appearance: 'auto',
+  installGuestTools: true,
+  slaAccepted: false,
+})
+
+interface ProvisionErrors {
+  fullName?: I18nKey
+  accountName?: I18nKey
+  password?: I18nKey
+  slaAccepted?: I18nKey
+}
+
+function validateProvisionDraft(d: ProvisionDraft): ProvisionErrors {
+  if (!d.enabled) return {}
+  const errs: ProvisionErrors = {}
+  const full = d.fullName.trim()
+  if (!full || !PROVISION_ASCII_RE.test(full)) errs.fullName = 'provisionErrFullName'
+  if (!PROVISION_ACCOUNT_RE.test(d.accountName.trim().toLowerCase())) errs.accountName = 'provisionErrAccountName'
+  if (d.password.length < 4 || d.password.length > 256 || !PROVISION_ASCII_RE.test(d.password)) errs.password = 'provisionErrPassword'
+  if (!d.slaAccepted) errs.slaAccepted = 'provisionErrSLA'
+  return errs
+}
 
 /** Reopen the wizard where the user left it (e.g. after a failed create). */
 export interface WizardDraft {
   opts: CreateOpts
   step: number
   manualResolution?: boolean
+  provision?: ProvisionDraft
 }
 
 interface Props {
@@ -75,7 +116,7 @@ interface Props {
   draft?: WizardDraft | null
   onClose: () => void
   /** Called with the cleaned payload; the caller runs the create in the background. */
-  onSubmit: (payload: CreateOpts, draft: WizardDraft) => void
+  onSubmit: (payload: CreateOpts, draft: WizardDraft, provision?: ProvisionRequest) => void
   /** Called once an existing VM folder has been registered in place. */
   onImported?: (name: string, startAfter: boolean) => void
 }
@@ -120,6 +161,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
   const [importName, setImportName] = useState('')
   const [importStart, setImportStart] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [provision, setProvision] = useState<ProvisionDraft>(() => draft?.provision ?? defaultProvisionDraft())
   const [validationRefresh, setValidationRefresh] = useState(0)
 
   useEffect(() => {
@@ -340,7 +382,32 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
     }
   }
 
-  const handleCreate = () => onSubmit(buildPayload(), { opts: effectiveOpts, step: REVIEW_STEP, manualResolution: manualResolutionPicked })
+  const provisionSupported = !importMode && !isCustomDriver && (opts.source_mode === 'offline' || opts.source_mode === 'installer')
+  const provisionActive = provisionSupported && provision.enabled
+  const provisionErrors = provisionActive ? validateProvisionDraft(provision) : {}
+  const provisionValid = !provisionActive || Object.keys(provisionErrors).length === 0
+
+  const handleCreate = () => {
+    if (!provisionValid) return
+    const payload = buildPayload()
+    const savedDraft: WizardDraft = {
+      opts: effectiveOpts,
+      step: REVIEW_STEP,
+      manualResolution: manualResolutionPicked,
+      provision: provisionActive ? { ...provision, password: '' } : undefined,
+    }
+    const provisionReq: ProvisionRequest | undefined = provisionActive
+      ? {
+          full_name: provision.fullName.trim(),
+          account_name: provision.accountName.trim().toLowerCase(),
+          password: provision.password,
+          appearance: provision.appearance,
+          sla_accepted: provision.slaAccepted,
+          install_guest_tools: provision.installGuestTools,
+        }
+      : undefined
+    onSubmit(payload, savedDraft, provisionReq)
+  }
   const issueSteps = new Set(reviewed ? issues.map(stepOfIssue) : [])
 
   const realGPUs = (host.gpus ?? []).filter((g) => g.kind !== 'virtual')
@@ -1039,6 +1106,10 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
             issues={issues}
             checking={checking}
             command={cmdPreview}
+            provisionSupported={provisionSupported}
+            provision={provision}
+            provisionErrors={provisionErrors}
+            onProvision={setProvision}
             onEdit={setStep}
             onName={(name) => set({ name })}
             onPickDir={pickDir}
@@ -1090,7 +1161,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
         ) : (
           <Button
             variant="primary"
-            disabled={checking || dependencyBusy || networkBlocked || !!err || issues.length > 0 || !cmdPreview}
+            disabled={checking || dependencyBusy || networkBlocked || !!err || issues.length > 0 || !cmdPreview || !provisionValid}
             title={tr('createStartedHint')}
             onClick={handleCreate}
           >
@@ -1111,6 +1182,10 @@ interface ReviewProps {
   issues: ValidationIssue[]
   checking: boolean
   command: string
+  provisionSupported: boolean
+  provision: ProvisionDraft
+  provisionErrors: ProvisionErrors
+  onProvision: (next: ProvisionDraft) => void
   onEdit: (step: number) => void
   onName: (name: string) => void
   onDir: (dir: string) => void
@@ -1123,7 +1198,11 @@ type Row = { label: string; value: string; mono?: boolean }
 const fileName = (p?: string) => (p ?? '').split(/[\\/]/).pop() || (p ?? '')
 
 /** Step ⑤: what will be created, grouped by the step that set it, with the CLI equivalent folded away. */
-const Review: React.FC<ReviewProps> = ({ locale, host, opts, captureSupported, networkUplink, issues, checking, command, onEdit, onName, onDir, onPickDir, onStartAfter }) => {
+const Review: React.FC<ReviewProps> = ({
+  locale, host, opts, captureSupported, networkUplink, issues, checking, command,
+  provisionSupported, provision, provisionErrors, onProvision,
+  onEdit, onName, onDir, onPickDir, onStartAfter,
+}) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [copied, setCopied] = useState(false)
   const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
@@ -1226,6 +1305,102 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, captureSupported, n
           control={<Switch label={tr('startAfterCreate')} checked={!!opts.start} onChange={onStartAfter} />}
         />
       </SetGroup>
+
+      {provisionSupported && (
+        <SetGroup title={tr('provisionGroupTitle')}>
+          <SetRow
+            title={tr('provisionToggle')}
+            desc={tr('provisionDesc')}
+            control={
+              <Switch
+                label={tr('provisionToggle')}
+                checked={provision.enabled}
+                onChange={(enabled) => onProvision({ ...provision, enabled })}
+              />
+            }
+          />
+          {provision.enabled && (
+            <>
+              <SetRow
+                title={tr('provisionFullName')}
+                error={provisionErrors.fullName ? tr(provisionErrors.fullName) : undefined}
+                control={
+                  <input
+                    className="input name-input"
+                    aria-label={tr('provisionFullName')}
+                    value={provision.fullName}
+                    onChange={(e) => onProvision({ ...provision, fullName: e.target.value })}
+                    spellCheck={false}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('provisionAccountName')}
+                error={provisionErrors.accountName ? tr(provisionErrors.accountName) : undefined}
+                control={
+                  <input
+                    className="input name-input"
+                    aria-label={tr('provisionAccountName')}
+                    value={provision.accountName}
+                    onChange={(e) => onProvision({ ...provision, accountName: e.target.value.toLowerCase() })}
+                    spellCheck={false}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('provisionPassword')}
+                error={provisionErrors.password ? tr(provisionErrors.password) : undefined}
+                control={
+                  <input
+                    type="password"
+                    className="input name-input"
+                    aria-label={tr('provisionPassword')}
+                    value={provision.password}
+                    onChange={(e) => onProvision({ ...provision, password: e.target.value })}
+                    autoComplete="new-password"
+                  />
+                }
+              />
+              <SetRow
+                title={tr('provisionAppearance')}
+                control={
+                  <Segmented
+                    label={tr('provisionAppearance')}
+                    value={provision.appearance}
+                    onChange={(appearance) => onProvision({ ...provision, appearance })}
+                    options={[
+                      { value: 'auto' as const, label: tr('provisionAppearanceAuto') },
+                      { value: 'light' as const, label: tr('provisionAppearanceLight') },
+                      { value: 'dark' as const, label: tr('provisionAppearanceDark') },
+                    ]}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('provisionInstallGuestTools')}
+                control={
+                  <Switch
+                    label={tr('provisionInstallGuestTools')}
+                    checked={provision.installGuestTools}
+                    onChange={(installGuestTools) => onProvision({ ...provision, installGuestTools })}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('provisionSLAConfirm')}
+                error={provisionErrors.slaAccepted ? tr(provisionErrors.slaAccepted) : undefined}
+                control={
+                  <Switch
+                    label={tr('provisionSLAConfirm')}
+                    checked={provision.slaAccepted}
+                    onChange={(slaAccepted) => onProvision({ ...provision, slaAccepted })}
+                  />
+                }
+              />
+            </>
+          )}
+        </SetGroup>
+      )}
 
       {checking && issues.length === 0 ? (
         <div className="review-status">{tr('validationChecking')}</div>

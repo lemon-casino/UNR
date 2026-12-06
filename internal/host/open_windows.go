@@ -101,3 +101,40 @@ func OpenFolder(dir string) error {
 	}
 	return shellOpenFolder(dir)
 }
+
+// RevealFile selects a file in File Explorer.
+func RevealFile(path string) error {
+	absPath, err := absoluteFilePath(path)
+	if err != nil {
+		return err
+	}
+	exe := findWindowsExplorer()
+	if exe == "" {
+		exe = "explorer.exe"
+	}
+	cmd := exec.Command(exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: explorerSelectCommandLine(absPath)}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+func explorerSelectCommandLine(absPath string) string {
+	return `explorer.exe /select,"` + absPath + `"`
+}
+
+func absoluteFilePath(path string) (string, error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("not a file: %s", absPath)
+	}
+	return absPath, nil
+}

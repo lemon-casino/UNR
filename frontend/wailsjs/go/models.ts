@@ -1,5 +1,71 @@
 export namespace app {
 	
+	export class ProvisionRequest {
+	    full_name: string;
+	    account_name: string;
+	    password: string;
+	    appearance?: string;
+	    sla_accepted: boolean;
+	    install_guest_tools?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProvisionRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.full_name = source["full_name"];
+	        this.account_name = source["account_name"];
+	        this.password = source["password"];
+	        this.appearance = source["appearance"];
+	        this.sla_accepted = source["sla_accepted"];
+	        this.install_guest_tools = source["install_guest_tools"];
+	    }
+	}
+	export class DiagnosticsExportResult {
+	    path: string;
+	    file_name: string;
+	    size_bytes: number;
+	    target_label: string;
+	    included_files: string[];
+	    summary_text: string;
+	    findings: host.DiagnosticFinding[];
+	    can_copy_file: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiagnosticsExportResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.file_name = source["file_name"];
+	        this.size_bytes = source["size_bytes"];
+	        this.target_label = source["target_label"];
+	        this.included_files = source["included_files"];
+	        this.summary_text = source["summary_text"];
+	        this.findings = this.convertValues(source["findings"], host.DiagnosticFinding);
+	        this.can_copy_file = source["can_copy_file"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class FullscreenHotkeyConfig {
 	    enabled: boolean;
 	    hotkey: string;
@@ -1181,6 +1247,22 @@ export namespace guesttools {
 
 export namespace host {
 	
+	export class DiagnosticFinding {
+	    code: string;
+	    severity: string;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiagnosticFinding(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.severity = source["severity"];
+	        this.detail = source["detail"];
+	    }
+	}
 	export class AudioInfo {
 	    output_count: number;
 	    input_count: number;

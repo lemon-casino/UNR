@@ -113,6 +113,7 @@ interface Props {
   host: HostReport
   pending: PendingChange[]
   busyAction?: VMAction
+  exportingDiagnostics?: boolean
   onAction: (action: VMAction) => void
   onSettings: () => void
   onOpenAffinity: () => void
@@ -181,7 +182,7 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, fullscreenHotkey, dropping, pluginUI,
+  locale, name, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, guideActive, installGuideEnabled, detail, host, pending, busyAction, exportingDiagnostics = false, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, fullscreenHotkey, dropping, pluginUI,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -727,7 +728,7 @@ export const VMPage: React.FC<Props> = ({
           <Menu.Item className="menu-item" onSelect={onViewLogs}>
             <Terminal size={14} /> {tr('viewLogs')}
           </Menu.Item>
-          <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('exportDiagnostics')}>
+          <Menu.Item className="menu-item" disabled={exportingDiagnostics} onSelect={() => onAction('exportDiagnostics')}>
             <Archive size={14} /> {tr('exportDiagnostics')}
           </Menu.Item>
           {(pluginUI?.menus ?? [])

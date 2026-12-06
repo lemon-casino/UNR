@@ -191,7 +191,6 @@
   "toastGuestToolsDetachedNextStart": "已弹出工具盘，下次启动生效",
   "toastNVMeReady": "已升级到 NVMe 磁盘控制器",
   "toastNVMeNextStart": "已切换为 NVMe，下次启动生效",
-  "toastDiagExported": "已导出脱敏排障日志包 (.zip)",
   "toastCloned": "已派生 CoW 副本「{name}」",
   "toastTyped": {
     "message": "{n, plural, other {已键入 # 个字符}}",
@@ -316,5 +315,6 @@
   "creatingProgressTitle": "创建进度",
   "creatingPreparing": "正在准备虚拟机环境与磁盘…",
   "state_driver_unavailable": "驱动不可用",
-  "bridgeCreateCommandHint": "此命令创建基础配置；桥接由管理器随后应用，单独运行命令不会配置宿主出口"
+  "bridgeCreateCommandHint": "此命令创建基础配置；桥接由管理器随后应用，单独运行命令不会配置宿主出口",
+  "failProvision": "写入预配置卷失败"
 }

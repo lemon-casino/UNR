@@ -191,7 +191,6 @@
   "toastGuestToolsDetachedNextStart": "Tools disk ejected; applies on next start",
   "toastNVMeReady": "Upgraded disk controller to NVMe",
   "toastNVMeNextStart": "Switched to NVMe — applies on next start",
-  "toastDiagExported": "Redacted diagnostics archive exported (.zip)",
   "toastCloned": "CoW clone “{name}” created",
   "toastTyped": {
     "message": "{n, plural, one {Typed # character} other {Typed # characters}}",
@@ -316,5 +315,6 @@
   "creatingProgressTitle": "Creation progress",
   "creatingPreparing": "Preparing the virtual machine and disk…",
   "state_driver_unavailable": "Driver unavailable",
-  "bridgeCreateCommandHint": "This command creates the base configuration; the manager applies bridging afterward. Running this command alone does not configure the host uplink."
+  "bridgeCreateCommandHint": "This command creates the base configuration; the manager applies bridging afterward. Running this command alone does not configure the host uplink.",
+  "failProvision": "Failed to prepare provisioning disk"
 }

@@ -107,5 +107,21 @@
   "wizardBasics": "基本信息",
   "offlineListFailedDetail": "无法读取 Apple 的版本列表：{err}",
   "setupLangPackOffer": "同时安装「{name}」",
-  "setupLangPackFailed": "语言包安装失败，可稍后在插件页重试"
+  "setupLangPackFailed": "语言包安装失败，可稍后在插件页重试",
+  "provisionGroupTitle": "首启预配置（跳过设置助理）",
+  "provisionToggle": "预置本地账户并跳过设置助理",
+  "provisionDesc": "离线安装时通过 PBKDF2 哈希创建本地管理员、跳过设置助理与键盘向导，并可预装 Guest Tools（明文密码不落盘）",
+  "provisionFullName": "账户全名（ASCII）",
+  "provisionAccountName": "账户短名（小写 ASCII）",
+  "provisionPassword": "账户密码（4–256 位可见 ASCII）",
+  "provisionAppearance": "系统外观",
+  "provisionAppearanceAuto": "自动",
+  "provisionAppearanceLight": "浅色",
+  "provisionAppearanceDark": "深色",
+  "provisionInstallGuestTools": "预装 Reims Guest Tools（启用网络后首次登录自动启动）",
+  "provisionSLAConfirm": "已阅读并同意 Apple 软件许可协议，允许离线预配置系统账户",
+  "provisionErrFullName": "请输入非空的可见 ASCII 字符",
+  "provisionErrAccountName": "须以小写字母开头，仅含小写字母、数字、_ 或 -（最多 32 位）",
+  "provisionErrPassword": "请输入 4–256 位可见 ASCII 字符",
+  "provisionErrSLA": "开启预配置前须确认同意 Apple 软件许可协议"
 }

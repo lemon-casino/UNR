@@ -78,6 +78,10 @@ var legacySidecarMapping = []struct {
 	{".reims-go-install-guide.json", ".lemon-unr-install-guide.json", 0o644},
 	{".reims-go-cow-disk", ".lemon-unr-cow-disk", 0o644},
 	{".reims-go-computer-use", ".lemon-unr-computer-use", 0o600},
+	{".reims-go-provision.img", ".lemon-unr-provision.img", 0o600},
+	{".reims-go-provision-staged", ".lemon-unr-provision-staged", 0o600},
+	{".reims-go-provision-wipe", ".lemon-unr-provision-wipe", 0o600},
+	{".reims-go-provision-ready", ".lemon-unr-provision-ready", 0o600},
 }
 
 // VMsRegistryPath returns reims-ctl's VM registry path under xdgConfigDir.

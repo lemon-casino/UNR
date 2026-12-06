@@ -26,8 +26,7 @@ func isRecoveryModeActive(d reims.VMDetail) bool {
 	if d.HasInstaller {
 		return true
 	}
-	m := vmstart.ReadRecoveryMarker(d.Directory)
-	return m == "on" || m == "want"
+	return vmstart.IsRecoveryMarkerActive(d.Directory)
 }
 
 func (a *App) pickCachedRecoveryInstaller() (string, error) {
@@ -248,7 +247,7 @@ func (a *App) FinishInstall(name string) error {
 			return err
 		}
 	}
-	stripped := reims.StripOfflineHelperArgs(d.ExtraArgs)
+	stripped := reims.StripProvisionArgs(reims.StripOfflineHelperArgs(d.ExtraArgs))
 	setOpts := reims.SetOpts{Name: name}
 	needSet := false
 	upgradedNVMe := false
@@ -272,6 +271,9 @@ func (a *App) FinishInstall(name string) error {
 		if err := c.Set(ctx, setOpts, w, w); err != nil {
 			return err
 		}
+	}
+	if err := installer.SecureRemoveProvisionImage(d.Directory); err != nil {
+		a.emitLog(name, "Warning: could not remove offline provisioning disk (REIMSPROV) now; scheduled wipe for next start: "+err.Error())
 	}
 
 	running := a.isVMRunning(ctx, c, name, d)

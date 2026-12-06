@@ -58,6 +58,10 @@ export function CompleteSetup(arg1) {
   return window['go']['app']['App']['CompleteSetup'](arg1);
 }
 
+export function CopyDiagnosticsFile(arg1) {
+  return window['go']['app']['App']['CopyDiagnosticsFile'](arg1);
+}
+
 export function CopyVMScreenshot(arg1) {
   return window['go']['app']['App']['CopyVMScreenshot'](arg1);
 }
@@ -410,6 +414,10 @@ export function PluginAssetHandler() {
   return window['go']['app']['App']['PluginAssetHandler']();
 }
 
+export function PrepareVMProvision(arg1, arg2) {
+  return window['go']['app']['App']['PrepareVMProvision'](arg1, arg2);
+}
+
 export function PreviewCreate(arg1) {
   return window['go']['app']['App']['PreviewCreate'](arg1);
 }
@@ -472,6 +480,10 @@ export function RestoreSnapshot(arg1, arg2) {
 
 export function ResumeVM(arg1) {
   return window['go']['app']['App']['ResumeVM'](arg1);
+}
+
+export function RevealDiagnosticsFile(arg1) {
+  return window['go']['app']['App']['RevealDiagnosticsFile'](arg1);
 }
 
 export function SaveCustomThemeScheme(arg1) {

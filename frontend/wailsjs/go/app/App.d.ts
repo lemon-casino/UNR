@@ -41,6 +41,8 @@ export function CompactVMDisk(arg1:string):Promise<reims.DiskCompactResult>;
 
 export function CompleteSetup(arg1:string):Promise<void>;
 
+export function CopyDiagnosticsFile(arg1:string):Promise<void>;
+
 export function CopyVMScreenshot(arg1:string):Promise<void>;
 
 export function CreateSnapshot(arg1:string,arg2:string):Promise<void>;
@@ -88,7 +90,7 @@ export function OpenWindowsCoreIsolation():Promise<void>;
 
 export function EnterRecovery(arg1:string):Promise<void>;
 
-export function ExportDiagnostics(arg1:string):Promise<string>;
+export function ExportDiagnostics(arg1:string):Promise<app.DiagnosticsExportResult>;
 
 export function FinishInstall(arg1:string):Promise<void>;
 
@@ -214,6 +216,8 @@ export function PickFile(arg1:string,arg2:string):Promise<string>;
 
 export function PluginAssetHandler():Promise<http.Handler>;
 
+export function PrepareVMProvision(arg1:string,arg2:app.ProvisionRequest):Promise<void>;
+
 export function PreviewCreate(arg1:reims.CreateOpts):Promise<string>;
 
 export function ProbeVMSSH(arg1:string):Promise<app.SSHProbeResult>;
@@ -245,6 +249,8 @@ export function RestartVM(arg1:string):Promise<void>;
 export function RestoreSnapshot(arg1:string,arg2:string):Promise<void>;
 
 export function ResumeVM(arg1:string):Promise<void>;
+
+export function RevealDiagnosticsFile(arg1:string):Promise<void>;
 
 export function SaveCustomThemeScheme(arg1:plugin.CustomThemeScheme):Promise<void>;
 

@@ -3,6 +3,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import type { WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
 import { CloneDialog } from './components/CloneDialog'
+import { DiagnosticsExportDialog } from './components/DiagnosticsExportDialog'
 import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
 import { SendTextDialog } from './components/SendTextDialog'
 import type { ThemeMode } from './components/AppSettingsPage'
@@ -22,7 +23,7 @@ import { creatingVMTasks, currentTask, finishedTaskTTL, isActiveInstallerTask, p
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { hasVisibleDialog } from './lib/dialogState'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
-import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
+import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, DiagnosticsExportResult, Locale, PluginUIContributions, ProvisionRequest, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { ConfirmDialog, Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
@@ -98,6 +99,11 @@ export const App: React.FC = () => {
   const [cloneSource, setCloneSource] = useState<string | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
+  const [diagResult, setDiagResult] = useState<DiagnosticsExportResult | null>(null)
+  const [diagExporting, setDiagExporting] = useState(false)
+  const diagExportingRef = useRef(false)
+  const [diagCopyingFile, setDiagCopyingFile] = useState(false)
+  const [diagRevealingFile, setDiagRevealingFile] = useState(false)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
   const busyOpsRef = useRef<Map<string, Map<number, VMAction>>>(new Map())
   const nextBusyTokenRef = useRef(0)
@@ -737,6 +743,7 @@ export const App: React.FC = () => {
       activeBusy
       && action !== 'openFolder'
       && action !== 'openSharedFolder'
+      && action !== 'exportDiagnostics'
       && (action !== 'forceStop' || activeBusy === 'forceStop')
     ) {
       return
@@ -788,7 +795,7 @@ export const App: React.FC = () => {
       case 'upgradeNVMe':
         return runVMAction(name, action, () => api.UpgradeDiskToNVMe(name), tr(isRunning ? 'toastNVMeNextStart' : 'toastNVMeReady'))
       case 'exportDiagnostics':
-        return runVMAction(name, action, async () => { await api.ExportDiagnostics(name) }, tr('toastDiagExported'))
+        return void handleExportDiagnostics(name)
       case 'cloneVM':
         return setCloneSource(name)
       case 'type': return typeInto(name, () => api.TypeClipboard(name))
@@ -802,6 +809,47 @@ export const App: React.FC = () => {
   const onVMAction = (action: VMAction) => {
     if (!selectedVM) return
     return onVMActionFor(selectedVM.name, action, selectedVM.state === 'running')
+  }
+
+  const handleExportDiagnostics = async (targetName?: string) => {
+    if (diagExportingRef.current) return
+    const resolved = targetName !== undefined ? targetName : (selectedVM?.name ?? '')
+    diagExportingRef.current = true
+    setDiagExporting(true)
+    try {
+      const result = await api.ExportDiagnostics(resolved)
+      setDiagResult(result)
+    } catch (e) {
+      fail(tr('failExportDiagnostics'), e)
+    } finally {
+      diagExportingRef.current = false
+      setDiagExporting(false)
+    }
+  }
+
+  const handleCopyDiagnosticsFile = async () => {
+    if (!diagResult || diagCopyingFile) return
+    setDiagCopyingFile(true)
+    try {
+      await api.CopyDiagnosticsFile(diagResult.path)
+      toasts.push({ kind: 'ok', title: tr('toastDiagFileCopied') })
+    } catch (e) {
+      fail(tr('failCopyDiagnosticsFile'), e)
+    } finally {
+      setDiagCopyingFile(false)
+    }
+  }
+
+  const handleRevealDiagnosticsFile = async () => {
+    if (!diagResult || diagRevealingFile) return
+    setDiagRevealingFile(true)
+    try {
+      await api.RevealDiagnosticsFile(diagResult.path)
+    } catch (e) {
+      fail(tr('failOpenFolder'), e)
+    } finally {
+      setDiagRevealingFile(false)
+    }
   }
 
   const onSidebarContextAction = (name: string, action: VMAction | 'settings') => {
@@ -914,17 +962,34 @@ export const App: React.FC = () => {
 
   // The wizard closes as soon as the create starts; progress shows in the sidebar,
   // main view, and status bar. On failure or cancel the toast offers returning to the wizard.
-  const submitCreate = (payload: CreateOpts, draft: WizardDraft) => {
+  const submitCreate = (payload: CreateOpts, draft: WizardDraft, provision?: ProvisionRequest) => {
     setShowWizard(false)
     setWizardDraft(null)
     const name = payload.name
     const hasDownload = payload.source_mode === 'offline' || payload.source_mode === 'apple'
+    const startAfterProvision = !!payload.start
+    const createPayload = provision ? { ...payload, start: false } : payload
     setPendingCreates((prev) => (prev.includes(name) ? prev : [...prev, name]))
     setSelected(name)
-    api.CreateVM(payload)
-      .then(() => {
+    api.CreateVM(createPayload)
+      .then(async () => {
         toasts.push({ kind: 'ok', title: tr('toastCreated', { name }) })
         setSelected(name)
+        if (provision) {
+          try {
+            await api.PrepareVMProvision(name, provision)
+          } catch (err) {
+            fail(tr('failProvision'), err)
+            return refresh()
+          }
+          if (startAfterProvision) {
+            try {
+              await api.StartVM(name)
+            } catch (err) {
+              fail(tr('failStart'), err)
+            }
+          }
+        }
         return refresh()
       })
       .catch((e) => {
@@ -1258,6 +1323,7 @@ export const App: React.FC = () => {
                   host={state.host}
                   pending={pending}
                   busyAction={Object.prototype.hasOwnProperty.call(busy, selectedVM.name) ? busy[selectedVM.name] : undefined}
+                  exportingDiagnostics={diagExporting}
                   onAction={onVMAction}
                   onSettings={() => setShowSettings(true)}
                   onOpenAffinity={() => setAffinityTarget(selectedVM.name)}
@@ -1367,6 +1433,8 @@ export const App: React.FC = () => {
             host={state?.host}
             runningVMs={runningVMCount}
             onCopy={copy}
+            onExportDiagnostics={() => { void handleExportDiagnostics() }}
+            exportingDiagnostics={diagExporting}
             hostReady={hostReady}
             onOpenHost={() => setSelected(HOST_ID)}
           />
@@ -1518,6 +1586,19 @@ export const App: React.FC = () => {
               setSendTextTarget(null)
               typeInto(target, () => api.TypeText(target, text))
             }}
+          />
+        )}
+
+        {diagResult && (
+          <DiagnosticsExportDialog
+            locale={locale}
+            result={diagResult}
+            copyingFile={diagCopyingFile}
+            revealingFile={diagRevealingFile}
+            onCopyFile={() => { void handleCopyDiagnosticsFile() }}
+            onRevealFile={() => { void handleRevealDiagnosticsFile() }}
+            onCopySummary={() => { if (diagResult.summary_text) void copy(diagResult.summary_text) }}
+            onClose={() => setDiagResult(null)}
           />
         )}
 

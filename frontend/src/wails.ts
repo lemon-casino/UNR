@@ -15,9 +15,9 @@ import {
   WindowToggleMaximise as RawWindowToggleMaximise,
 } from '../wailsjs/runtime/runtime'
 import type {
-  ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DriverSummary,
+  ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
-  PortForwardRule, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
+  PortForwardRule, ProvisionRequest, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
   ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkPlan, VMNetworkSettings, VMNetworkStatus,
 } from './types'
 
@@ -153,6 +153,10 @@ export const api = {
   GetTasks: boundGo.GetTasks as () => Promise<Task[]>,
   InspectVMFolder: boundGo.InspectVMFolder as (dir: string) => Promise<VMFolderInfo>,
   ImportVMFolder: boundGo.ImportVMFolder as (dir: string, name: string) => Promise<string>,
+  ExportDiagnostics: boundGo.ExportDiagnostics as (name: string) => Promise<DiagnosticsExportResult>,
+  CopyDiagnosticsFile: boundGo.CopyDiagnosticsFile as (path: string) => Promise<void>,
+  RevealDiagnosticsFile: boundGo.RevealDiagnosticsFile as (path: string) => Promise<void>,
+  PrepareVMProvision: boundGo.PrepareVMProvision as (name: string, req: ProvisionRequest) => Promise<void>,
   GetVMAffinity: boundGo.GetVMAffinity as (name: string) => Promise<VMAffinityStatus>,
   SetVMAffinity: boundGo.SetVMAffinity as (name: string, req: VMAffinityUpdate) => Promise<VMAffinityStatus>,
   GetVMNetworkStatus: boundGo.GetVMNetworkStatus as (name: string) => Promise<VMNetworkStatus>,

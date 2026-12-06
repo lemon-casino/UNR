@@ -8,6 +8,8 @@ export interface LogLine extends LogEntry {
 }
 
 export const MAX_LOG_LINES = 2000
+export const LARGE_LOG_LINE_THRESHOLD = 20
+export const LARGE_LOG_CHAR_THRESHOLD = 2000
 
 // Progress no longer reaches the log: the backend turns it into tasks
 // (tasks.go, "reims:task"). Levels are still guessed from the text until the
@@ -26,6 +28,49 @@ export function classify(entry: LogEntry): LogLine {
   const message = line.replace(PRECISION_NOTE_PREFIX, '')
   const level: LogLevel = ERROR_RE.test(message) ? 'error' : WARN_RE.test(message) ? 'warn' : 'info'
   return { ts, source, line, id: nextId++, level }
+}
+
+export const createLogLine = classify
+
+interface FormattableLogRow {
+  ts: string
+  source: string
+  line: string
+}
+
+function flattenLogMessage(line: string): string {
+  return line.replace(/^[\r\n]+|[\r\n]+$/g, '').replace(/[\r\n]+/g, ' ')
+}
+
+export function formatLogLine(line: FormattableLogRow): string {
+  return `${line.ts} [${line.source}] ${flattenLogMessage(line.line)}`
+}
+
+export function formatLogLines(lines: readonly FormattableLogRow[]): string {
+  return lines.map(formatLogLine).join('\n')
+}
+
+export function countLogLines(text: string): number {
+  if (!text) return 0
+  const normalized = text.replace(/\r\n?/g, '\n')
+  const trimmed = normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized
+  if (!trimmed) return 0
+  return trimmed.split('\n').length
+}
+
+export function isLargeLogPayload(text: string): boolean {
+  if (!text) return false
+  return countLogLines(text) >= LARGE_LOG_LINE_THRESHOLD || text.length >= LARGE_LOG_CHAR_THRESHOLD
+}
+
+export function formatSelectedLogRows(rows: ReadonlyArray<{ ts: string; source: string; line: string }>): string {
+  return formatLogLines(
+    rows.map((row) => ({
+      ts: row.ts.trim(),
+      source: row.source.trim(),
+      line: row.line,
+    })),
+  )
 }
 
 export function appendLog(prev: LogLine[], entry: LogEntry): LogLine[] {

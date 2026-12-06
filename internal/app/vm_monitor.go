@@ -13,6 +13,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
 	"github.com/lemon-casino/UNR/internal/vmstart"
 )
 
@@ -170,6 +171,9 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 					a.emitPluginLogLine(name, "serial", line)
 					if key, msg := parseSerialMilestone(loc, line); msg != "" && !seenEvents[key] {
 						seenEvents[key] = true
+						if key == "serial:provision_ready" && detail.Directory != "" {
+							installer.WriteProvisionReadyMarker(detail.Directory)
+						}
 						a.emitLog(name, msg)
 					}
 				}
@@ -335,6 +339,8 @@ func parseSerialMilestone(loc i18n.Locale, line string) (key, msg string) {
 		return "serial:boot", i18n.T(loc, "monitor.serial.boot")
 	case strings.Contains(line, "#[EB|LOG:HANDOFF TO XNU]"), strings.Contains(line, "End of efiboot serial output"):
 		return "serial:xnu", i18n.T(loc, "monitor.serial.xnu")
+	case strings.Contains(line, installer.ProvisionSerialReadyMarker):
+		return "serial:provision_ready", i18n.T(loc, "monitor.serial.provision_ready")
 	default:
 		return "", ""
 	}

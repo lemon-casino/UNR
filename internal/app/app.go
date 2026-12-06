@@ -22,6 +22,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
 	"github.com/lemon-casino/UNR/internal/installguide"
 	"github.com/lemon-casino/UNR/internal/mcp"
 	"github.com/lemon-casino/UNR/internal/netproxy"
@@ -2086,6 +2087,9 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err
+	}
+	if det, serr := c.Show(a.baseCtx(), name); serr == nil && det.Directory != "" {
+		_ = installer.SecureRemoveProvisionImage(det.Directory)
 	}
 	return a.deleteVM(name, keepFiles, c.Delete, c.List)
 }
