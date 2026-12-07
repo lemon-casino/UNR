@@ -5,22 +5,25 @@ package host
 import (
 	"errors"
 	"image"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
 
 var (
-	capUser32            = syscall.NewLazyDLL("user32.dll")
-	capGdi32             = syscall.NewLazyDLL("gdi32.dll")
-	procCapPrintWindow   = capUser32.NewProc("PrintWindow")
-	procCapGetDC         = capUser32.NewProc("GetDC")
-	procCapReleaseDC     = capUser32.NewProc("ReleaseDC")
-	procCapCreateCompDC  = capGdi32.NewProc("CreateCompatibleDC")
-	procCapCreateCompBmp = capGdi32.NewProc("CreateCompatibleBitmap")
-	procCapSelectObject  = capGdi32.NewProc("SelectObject")
-	procCapDeleteObject  = capGdi32.NewProc("DeleteObject")
-	procCapDeleteDC      = capGdi32.NewProc("DeleteDC")
-	procCapGetDIBits     = capGdi32.NewProc("GetDIBits")
+	capUser32               = syscall.NewLazyDLL("user32.dll")
+	capGdi32                = syscall.NewLazyDLL("gdi32.dll")
+	procCapPrintWindow      = capUser32.NewProc("PrintWindow")
+	procCapGetDC            = capUser32.NewProc("GetDC")
+	procCapReleaseDC        = capUser32.NewProc("ReleaseDC")
+	procCapGetWindowDpiCtx  = capUser32.NewProc("GetWindowDpiAwarenessContext")
+	procCapSetThreadDpiCtx  = capUser32.NewProc("SetThreadDpiAwarenessContext")
+	procCapCreateCompDC     = capGdi32.NewProc("CreateCompatibleDC")
+	procCapCreateCompBmp    = capGdi32.NewProc("CreateCompatibleBitmap")
+	procCapSelectObject     = capGdi32.NewProc("SelectObject")
+	procCapDeleteObject     = capGdi32.NewProc("DeleteObject")
+	procCapDeleteDC         = capGdi32.NewProc("DeleteDC")
+	procCapGetDIBits        = capGdi32.NewProc("GetDIBits")
 )
 
 const (
@@ -67,6 +70,27 @@ func CaptureProcessWindow(pid uint32) (image.Image, error) {
 	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
 		return nil, errors.New("window is minimized")
 	}
+	return captureWindowClient(hwnd)
+}
+
+// captureWindowClient renders hwnd's client surface in hwnd's own DPI awareness
+// context so GetClientRect matches the backing surface size PrintWindow draws
+// (preventing black right/bottom borders when a Per-Monitor-V2 host captures a
+// DPI-unaware SDL2/QEMU window on 125%/150%/200% displays).
+func captureWindowClient(hwnd uintptr) (image.Image, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	var prevDpiCtx uintptr
+	if procCapGetWindowDpiCtx.Find() == nil && procCapSetThreadDpiCtx.Find() == nil {
+		if winCtx, _, _ := procCapGetWindowDpiCtx.Call(hwnd); winCtx != 0 {
+			prevDpiCtx, _, _ = procCapSetThreadDpiCtx.Call(winCtx)
+		}
+	}
+	if prevDpiCtx != 0 {
+		defer procCapSetThreadDpiCtx.Call(prevDpiCtx)
+	}
+
 	var client WindowRect
 	if ok, _, _ := procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 {
 		return nil, errors.New("GetClientRect failed")
