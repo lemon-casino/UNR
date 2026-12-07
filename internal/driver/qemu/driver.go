@@ -150,7 +150,10 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 		"iso_path":           vmCfg.ISOPath,
 		"cloud_init_iso":     vmCfg.CloudInitISO,
 		"guest_tools_iso":    vmCfg.GuestToolsISO,
-		"network":            vmCfg.Network,
+		"network":            vmCfg.EffectiveNetworkMode() != "off",
+		"network_mode":       vmCfg.EffectiveNetworkMode(),
+		"uplink_guid":        vmCfg.UplinkGUID,
+		"mac_address":        vmCfg.MACAddress,
 		"ssh_port":           vmCfg.SSHPort,
 		"audio":              vmCfg.Audio,
 		"clipboard":          vmCfg.Clipboard,
@@ -396,6 +399,20 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 	diskMode := strings.ToLower(strings.TrimSpace(optString(opts, "disk_mode", "copy")))
 	sshPort := optInt(opts, "ssh_port", 2222)
 	network := optBool(opts, "network", d.profile.DefaultNetwork)
+	netMode := strings.ToLower(strings.TrimSpace(optString(opts, "network_mode", "")))
+	if netMode == "" {
+		if network {
+			netMode = "nat"
+		} else {
+			netMode = "off"
+		}
+	}
+	network = netMode != "off"
+	uplinkGUID := strings.TrimSpace(optString(opts, "uplink_guid", ""))
+	macAddr, _ := NormalizeMAC(optString(opts, "mac_address", ""))
+	if macAddr == "" {
+		macAddr = GenerateRandomMAC()
+	}
 	audio := optBool(opts, "audio", d.profile.DefaultAudio)
 	clipboard := optBool(opts, "clipboard", d.profile.DefaultClipboard)
 	extraArgs := strings.TrimSpace(optString(opts, "extra_args", ""))
@@ -482,6 +499,9 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 		ISOPath:       isoPath,
 		CloudInitISO:  ciFile,
 		Network:       network,
+		NetworkMode:   netMode,
+		UplinkGUID:    uplinkGUID,
+		MACAddress:    macAddr,
 		SSHPort:       sshPort,
 		Audio:         audio,
 		Clipboard:     clipboard,
@@ -624,6 +644,33 @@ func (d *Driver) Set(ctx context.Context, req driver.SetRequest, stdout, _ io.Wr
 	}
 	if _, ok := ch["network"]; ok {
 		vmCfg.Network = optBool(ch, "network", vmCfg.Network)
+		if _, hasMode := ch["network_mode"]; !hasMode {
+			if vmCfg.Network {
+				if vmCfg.EffectiveNetworkMode() == "off" {
+					vmCfg.NetworkMode = "nat"
+				}
+			} else {
+				vmCfg.NetworkMode = "off"
+			}
+		}
+	}
+	if v, ok := ch["network_mode"]; ok {
+		mode := strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
+		if mode == "off" || mode == "nat" || mode == "bridge" {
+			vmCfg.NetworkMode = mode
+			vmCfg.Network = (mode != "off")
+		}
+	}
+	if v, ok := ch["uplink_guid"]; ok {
+		vmCfg.UplinkGUID = strings.TrimSpace(fmt.Sprint(v))
+	}
+	if v, ok := ch["mac_address"]; ok {
+		if norm, err := NormalizeMAC(fmt.Sprint(v)); err == nil && norm != "" {
+			vmCfg.MACAddress = norm
+		}
+	}
+	if vmCfg.MACAddress == "" && vmCfg.EffectiveNetworkMode() != "off" {
+		vmCfg.MACAddress = GenerateRandomMAC()
 	}
 	if _, ok := ch["ssh_port"]; ok {
 		vmCfg.SSHPort = optInt(ch, "ssh_port", vmCfg.SSHPort)

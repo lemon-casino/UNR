@@ -75,7 +75,7 @@ func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir,
 				cfg.ManagementInPort = 0
 			}
 			cfg.VMDir = vmDir
-			cfg.QEMUPath = a.activeQemuPath()
+			cfg.QEMUPath = a.activeQemuPathForVMDir(vmDir)
 			cfg, err = srv.EnsureManagementNetwork(cfg)
 			if err == nil && (previousOut != cfg.ManagementOutPort || previousIn != cfg.ManagementInPort || previousOutSock != cfg.ManagementOutSock || previousInSock != cfg.ManagementInSock) {
 				err = guesttools.SaveVMConfig(vmDir, cfg)
@@ -503,7 +503,8 @@ func (a *App) syncDriverGuestTools(drv driver.Driver, info driver.VMInfo) {
 	}
 	sharedDir := a.vmSharedDir(info.Name)
 	_ = os.MkdirAll(sharedDir, 0o755)
-	cfg, err := a.loadAndRegisterGuestTools(srv, port, info.Directory, info.Name, epoch)
+	netMode, _ := info.DriverData["network_mode"].(string)
+	cfg, err := a.loadAndRegisterGuestTools(srv, port, info.Directory, info.Name, epoch, netMode)
 	if err != nil {
 		a.emitLog(info.Name, "Warning: could not register Guest Tools config: "+err.Error())
 		return
@@ -537,7 +538,8 @@ func (a *App) attachDriverGuestTools(drv driver.Driver, info driver.VMInfo, epoc
 	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
 		return err
 	}
-	cfg, err := a.loadAndRegisterGuestTools(srv, port, info.Directory, info.Name, epoch)
+	netMode, _ := info.DriverData["network_mode"].(string)
+	cfg, err := a.loadAndRegisterGuestTools(srv, port, info.Directory, info.Name, epoch, netMode)
 	if err != nil {
 		return err
 	}

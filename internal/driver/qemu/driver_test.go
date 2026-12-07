@@ -14,6 +14,7 @@ import (
 
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
@@ -584,6 +585,41 @@ func TestSafe2DAdvertisesSuspendCapabilityAndVenusDoesNot(t *testing.T) {
 		got := slices.Contains(info.Capabilities, driver.CapSuspend)
 		if got != tc.wantSuspend {
 			t.Fatalf("%s CapSuspend = %v, want %v (caps=%v)", tc.name, got, tc.wantSuspend, info.Capabilities)
+		}
+	}
+}
+
+func TestBuildLaunchSpecBridgedNetworkAndManagementNIC(t *testing.T) {
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "ovmf-x64"}, true)
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "fedora-bridge")
+	_ = os.MkdirAll(vmDir, 0o755)
+	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644)
+	_ = guesttools.SaveVMConfig(vmDir, guesttools.VMConfig{
+		VMName:            "fedora-bridge",
+		Token:             "0123456789abcdef0123456789abcdef",
+		Port:              19847,
+		ManagementOutSock: filepath.Join(vmDir, "gt-out.sock"),
+		ManagementInSock:  filepath.Join(vmDir, "gt-in.sock"),
+	})
+
+	spec, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, VMConfig{
+		Name: "fedora-bridge", OSKind: "linux", DriverID: driver.BuiltinQemuLinuxDriverID,
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, Firmware: "uefi", Graphics: "venus", HostMem: "4G",
+		Network: true, NetworkMode: "bridge", UplinkGUID: "{1111-2222}", MACAddress: "52:54:00:12:34:56",
+	}, host.Report{})
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec: %v", err)
+	}
+	joined := strings.Join(spec.Args, " ")
+	for _, want := range []string{
+		"-netdev stream,id=reimsbridge0,server=off,addr.type=unix,addr.path=",
+		"-device virtio-net-pci,netdev=reimsbridge0,id=net0,mac=52:54:00:12:34:56",
+		"-netdev user,id=reimstools-net,ipv6=off",
+		"-object filter-redirector,id=reimstools-filter,netdev=reimstools-net",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args missing %q\nfull args: %s", want, joined)
 		}
 	}
 }

@@ -1,11 +1,13 @@
 package qemu
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,11 +47,52 @@ type VMConfig struct {
 	CloudInitISO  string `json:"cloud_init_iso,omitempty"`
 	GuestToolsISO string `json:"guest_tools_iso,omitempty"`
 	Network       bool   `json:"network"`
+	NetworkMode   string `json:"network_mode,omitempty"` // "" | "off" | "nat" | "bridge"
+	UplinkGUID    string `json:"uplink_guid,omitempty"`
+	MACAddress    string `json:"mac_address,omitempty"`
 	SSHPort       int    `json:"ssh_port,omitempty"`
 	Audio         bool   `json:"audio"`
 	Clipboard     bool   `json:"clipboard"`
 	ExtraArgs     string `json:"extra_args,omitempty"`
 	CreatedAt     string `json:"created_at,omitempty"`
+}
+
+// EffectiveNetworkMode resolves "off", "nat", or "bridge" from NetworkMode and legacy Network.
+func (c VMConfig) EffectiveNetworkMode() string {
+	switch strings.ToLower(strings.TrimSpace(c.NetworkMode)) {
+	case "bridge":
+		return "bridge"
+	case "nat":
+		return "nat"
+	case "off":
+		return "off"
+	default:
+		if c.Network {
+			return "nat"
+		}
+		return "off"
+	}
+}
+
+// GenerateRandomMAC returns a locally-administered unicast MAC address
+// (52:54:00:xx:xx:xx) suitable for a QEMU VirtIO NIC.
+func GenerateRandomMAC() string {
+	var b [3]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("52:54:00:%02x:%02x:%02x", b[0], b[1], b[2])
+}
+
+// NormalizeMAC validates a unicast 6-byte MAC address.
+func NormalizeMAC(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	hw, err := net.ParseMAC(s)
+	if err != nil || len(hw) != 6 || hw[0]&1 != 0 {
+		return "", fmt.Errorf("invalid unicast MAC address %q", raw)
+	}
+	return strings.ToLower(hw.String()), nil
 }
 
 // RuntimeState records the live QEMU subprocess metadata at <vmDir>/state.json.

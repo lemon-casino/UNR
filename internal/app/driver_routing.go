@@ -155,9 +155,20 @@ func vmInfoToDetail(drv driver.Driver, info driver.VMInfo) reims.VMDetail {
 		gfx = eff
 	}
 	netOn := boolVal("network")
+	netMode := strings.ToLower(strVal("network_mode"))
+	if netMode == "" {
+		if netOn {
+			netMode = "nat"
+		} else {
+			netMode = "off"
+		}
+	}
+	netOn = netMode != "off"
 	sshPort := intVal("ssh_port")
 	netSummary := "disabled"
-	if netOn {
+	if netMode == "bridge" {
+		netSummary = "bridge (Npcap)"
+	} else if netOn {
 		if sshPort > 0 {
 			netSummary = fmt.Sprintf("user NAT (SSH 127.0.0.1:%d -> 22)", sshPort)
 		} else {
@@ -195,7 +206,7 @@ func vmInfoToDetail(drv driver.Driver, info driver.VMInfo) reims.VMDetail {
 		Audio:          boolVal("audio"),
 		Network:        netOn,
 		NetworkSummary: netSummary,
-		NetworkMode:    "nat",
+		NetworkMode:    netMode,
 		SSHPort:        sshPort,
 		Logs:           true,
 		ExtraArgs:      strVal("extra_args"),
@@ -255,6 +266,15 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 	}
 
 	a.cancelRebootWatcher(name)
+	releaseNet, err := a.prepareDriverVMNetwork(a.baseCtx(), drv, info)
+	if err != nil {
+		a.emitLog(name, "Start refused: "+err.Error())
+		return err
+	}
+	if releaseNet != nil {
+		defer releaseNet()
+	}
+	a.syncVMProxyRelayOnStart(name, vmInfoToDetail(drv, info))
 
 	a.mu.Lock()
 	a.transitions[name] = "starting"
@@ -268,6 +288,7 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 	a.syncDriverGuestTools(drv, info)
 	a.emitLog(name, fmt.Sprintf("Starting %s (%s)...", name, drv.ID()))
 	if err := drv.Start(a.baseCtx(), name, w, w); err != nil {
+		a.stopPacketBridge(name)
 		a.mu.Lock()
 		delete(a.transitions, name)
 		a.mu.Unlock()
@@ -284,6 +305,12 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 			if osKind := driverOSKind(drv, live); osicons.Has(osKind) {
 				go a.watchVMWindowIcon(a.baseCtx(), osKind, *live.PID)
 			}
+		}
+		liveDet := vmInfoToDetail(drv, live)
+		if liveDet.NetworkMode == "nat" && liveDet.Directory != "" {
+			go vmstart.ApplySavedPortForwards(a.baseCtx(), liveDet.Directory, liveDet.SSHPort, func(line string) {
+				a.emitLog(name, line)
+			})
 		}
 		if live.DriverData != nil {
 			if rs, ok := live.DriverData["reboot_qmp_socket"].(string); ok && strings.TrimSpace(rs) != "" {
@@ -333,6 +360,8 @@ func (a *App) stopDriverVM(drv driver.Driver, name string, force bool) error {
 		a.emitLog(name, "Stop error: "+err.Error())
 		return err
 	}
+	a.stopPacketBridge(name)
+	a.stopVMProxyRelay(name)
 	a.mu.Lock()
 	delete(a.pendingChanges, name)
 	a.mu.Unlock()
@@ -364,6 +393,8 @@ func (a *App) deleteDriverVM(drv driver.Driver, name string, keepFiles bool) err
 	delete(a.procSamples, name)
 	mgr := a.pluginMgr
 	a.mu.Unlock()
+	a.stopPacketBridge(name)
+	a.stopVMProxyRelay(name)
 	releaseVMTyping(name)
 	a.removeVMThumbnail(name)
 	if mgr != nil {

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/qemu"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -100,15 +102,26 @@ func (a *App) tempDir() string {
 }
 
 func (a *App) activeQemuPath() string {
+	return a.activeQemuPathForKind(rt.DefaultKind)
+}
+
+func (a *App) activeQemuPathForKind(kind string) string {
 	cfg := a.runtimeConfig()
 	if cfg.DataRoot == "" {
 		return ""
 	}
-	active, err := rt.ResolveActive(&cfg)
+	active, err := rt.ResolveForKind(&cfg, kind)
 	if err != nil || active == nil {
 		return ""
 	}
 	return active.QemuPath()
+}
+
+func (a *App) activeQemuPathForVMDir(vmDir string) string {
+	if owner := driver.ReadOwnerDriver(vmDir); owner != "" && owner != driver.BuiltinReimsMacOSDriverID {
+		return a.activeQemuPathForKind(rt.KindQemuVirtio)
+	}
+	return a.activeQemuPathForKind(rt.DefaultKind)
 }
 
 func (a *App) npcapPluginEnabled() bool {
@@ -217,6 +230,9 @@ func (a *App) ListNetworkAdapters() (result []NetworkAdapter, err error) {
 
 func (a *App) GetVMNetworkSettings(name string) (result VMNetworkSettings, err error) {
 	defer a.localizeNetworkError(&err)
+	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		return a.getDriverVMNetworkSettings(drv, info)
+	}
 	c, err := a.client()
 	if err != nil {
 		return result, err
@@ -311,14 +327,18 @@ func (a *App) GetVMNetworkPlan(name, mode, uplink string) (result VMNetworkPlan,
 			return result, err
 		}
 	}
-	c, err := a.client()
-	if err != nil {
-		return result, err
-	}
 	result.NpcapInstalled = packetbridge.Available() == nil
 	result.RunningVMs = []string{}
 	if !result.NpcapInstalled {
-		result.RunningVMs, err = a.networkRunningVMs(ctx, c)
+		if c, cerr := a.client(); cerr == nil {
+			result.RunningVMs, err = a.networkRunningVMs(ctx, c)
+		}
+		for _, vm := range a.listNonMacOSVMs(ctx) {
+			if vm.State == "running" && !slices.Contains(result.RunningVMs, vm.Name) {
+				result.RunningVMs = append(result.RunningVMs, vm.Name)
+			}
+		}
+		sort.Strings(result.RunningVMs)
 	}
 	return result, err
 }
@@ -352,6 +372,9 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 	}
 	if mode == "bridge" && !a.npcapPluginEnabled() {
 		return VMNetworkSettings{}, networkmsg.Error("plugin_disabled", nil)
+	}
+	if drv, info, ok := a.resolveNonMacOSDriver(parent, name); ok {
+		return a.applyDriverVMNetwork(parent, drv, info, mode, uplink)
 	}
 	unlock := a.lockVMNetwork(name)
 	defer unlock()
@@ -495,7 +518,11 @@ func selectPacketUplink(adapters []packetbridge.Adapter, guid string) (packetbri
 
 func (a *App) ensurePacketBridge(d reims.VMDetail, adapter packetbridge.Adapter, mac, socketPath string, port int) (*packetbridge.Bridge, error) {
 	cfgCopy := a.runtimeConfig()
-	active, err := rt.ResolveActive(&cfgCopy)
+	rtKind := rt.DefaultKind
+	if d.DriverID != "" && d.DriverID != driver.BuiltinReimsMacOSDriverID {
+		rtKind = rt.KindQemuVirtio
+	}
+	active, err := rt.ResolveForKind(&cfgCopy, rtKind)
 	if err != nil {
 		return nil, err
 	}
@@ -641,33 +668,208 @@ func (a *App) registerExistingPacketBridges(ctx context.Context) {
 	if ctx.Err() != nil || !a.npcapPluginEnabled() {
 		return
 	}
-	c, err := a.client()
-	if err != nil {
-		return
-	}
-	vms, err := c.List(ctx)
-	if err != nil {
-		return
-	}
-	for _, vm := range vms {
-		if ctx.Err() != nil {
-			return
+	if c, err := a.client(); err == nil {
+		if vms, lerr := c.List(ctx); lerr == nil {
+			for _, vm := range vms {
+				if ctx.Err() != nil {
+					return
+				}
+				if vm.State != "running" {
+					continue
+				}
+				d, err := c.Show(ctx, vm.Name)
+				if err != nil || (reims.PacketBridgeSocket(d.ExtraArgs) == "" && reims.PacketBridgePort(d.ExtraArgs) == 0) {
+					continue
+				}
+				record, err := reims.ReadNetworkRecord(d.Directory)
+				if err == nil {
+					err = a.preparePacketNetwork(ctx, c, d, record, true)
+				}
+				if err != nil {
+					a.emitLog(vm.Name, networkmsg.Text(a.locale(), "log.packet_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
+				}
+			}
 		}
-		if vm.State != "running" {
+	}
+	for _, vm := range a.listNonMacOSVMs(ctx) {
+		if ctx.Err() != nil || vm.State != "running" {
 			continue
 		}
-		d, err := c.Show(ctx, vm.Name)
-		if err != nil || (reims.PacketBridgeSocket(d.ExtraArgs) == "" && reims.PacketBridgePort(d.ExtraArgs) == 0) {
-			continue
+		if drv, info, ok := a.resolveNonMacOSDriver(ctx, vm.Name); ok {
+			if _, err := a.prepareDriverVMNetwork(ctx, drv, info); err != nil {
+				a.emitLog(vm.Name, networkmsg.Text(a.locale(), "log.packet_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
+			}
 		}
-		record, err := reims.ReadNetworkRecord(d.Directory)
-		if err == nil {
-			err = a.preparePacketNetwork(ctx, c, d, record, true)
+	}
+}
+
+func (a *App) getDriverVMNetworkSettings(drv driver.Driver, info driver.VMInfo) (VMNetworkSettings, error) {
+	var result VMNetworkSettings
+	d := vmInfoToDetail(drv, info)
+	adapters, err := a.ListNetworkAdapters()
+	if err != nil {
+		return result, err
+	}
+	result.Adapters = adapters
+	result.Mode = d.NetworkMode
+	if info.DriverData != nil {
+		result.UplinkGUID, _ = info.DriverData["uplink_guid"].(string)
+	}
+	result.Ready = true
+	a.mu.Lock()
+	transition := a.transitions[d.Name]
+	a.mu.Unlock()
+	result.Running = d.State == "running" || transition != ""
+	var selected NetworkAdapter
+	var connected []NetworkAdapter
+	for _, adapter := range result.Adapters {
+		if adapterGUIDKey(adapter.GUID) == adapterGUIDKey(result.UplinkGUID) {
+			selected = adapter
 		}
+		if adapter.Status == "Up" {
+			connected = append(connected, adapter)
+		}
+	}
+	result.UplinkName = selected.Name
+	if result.UplinkGUID == "" && d.NetworkMode != "bridge" && len(connected) == 1 {
+		result.UplinkGUID = connected[0].GUID
+	}
+	if d.NetworkMode == "bridge" {
+		result.Ready = selected.GUID != "" && selected.Status == "Up"
+		if !a.npcapPluginEnabled() {
+			result.Ready = false
+			result.Notes = append(result.Notes, networkmsg.Text(a.locale(), "err.plugin_disabled"))
+		}
+		if err := packetbridge.Available(); err != nil {
+			result.Ready = false
+			result.Notes = append(result.Notes, networkmsg.Summary(err, a.locale()))
+		}
+	}
+	return result, nil
+}
+
+func (a *App) applyDriverVMNetwork(parent context.Context, drv driver.Driver, info driver.VMInfo, mode, uplink string) (VMNetworkSettings, error) {
+	name := info.Name
+	unlock := a.lockVMNetwork(name)
+	defer unlock()
+	ctx, cancel := context.WithTimeout(parent, 20*time.Minute)
+	defer cancel()
+
+	d := vmInfoToDetail(drv, info)
+	a.mu.Lock()
+	transition := a.transitions[name]
+	a.mu.Unlock()
+	running := d.State == "running" || transition != ""
+	if running && (d.State != "running" || transition != "" || mode != "bridge" || d.NetworkMode != "bridge") {
+		return VMNetworkSettings{}, networkmsg.Error("stop_first", nil)
+	}
+	var selected packetbridge.Adapter
+	if mode == "bridge" {
+		if err := packetbridge.Available(); err != nil {
+			return VMNetworkSettings{}, err
+		}
+		adapters, err := packetbridge.ListAdapters(ctx)
 		if err != nil {
-			a.emitLog(vm.Name, networkmsg.Text(a.locale(), "log.packet_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
+			return VMNetworkSettings{}, err
+		}
+		selected, err = selectPacketUplink(adapters, uplink)
+		if err != nil {
+			return VMNetworkSettings{}, err
+		}
+		if err := packetbridge.CheckAdapter(selected.GUID, selected.Index); err != nil {
+			return VMNetworkSettings{}, err
 		}
 	}
+
+	changes := map[string]any{
+		"network_mode": mode,
+		"network":      mode != "off",
+	}
+	if mode == "bridge" {
+		changes["uplink_guid"] = selected.GUID
+		curMAC, _ := info.DriverData["mac_address"].(string)
+		if strings.TrimSpace(curMAC) == "" {
+			changes["mac_address"] = qemu.GenerateRandomMAC()
+		}
+	}
+	if err := drv.Set(ctx, driver.SetRequest{Name: name, Changes: changes}, io.Discard, io.Discard); err != nil {
+		return VMNetworkSettings{}, networkmsg.Error("config_save", err)
+	}
+	fresh, err := drv.Show(ctx, name)
+	if err != nil {
+		return VMNetworkSettings{}, err
+	}
+	if mode == "bridge" && running {
+		freshDet := vmInfoToDetail(drv, fresh)
+		freshMAC, _ := fresh.DriverData["mac_address"].(string)
+		sockPath := reims.VMUnixSocketPath(freshDet.Directory, a.tempDir(), name, "bridge.sock")
+		if _, err := a.ensurePacketBridge(freshDet, selected, freshMAC, sockPath, 0); err != nil {
+			return VMNetworkSettings{}, err
+		}
+		a.emitLog(name, networkmsg.Text(a.locale(), "log.uplink_switched"))
+	} else {
+		if mode != "bridge" {
+			a.stopPacketBridge(name)
+			a.mu.Lock()
+			srv := a.guestTools
+			a.mu.Unlock()
+			if srv != nil {
+				srv.StopManagementNetwork(name)
+			}
+		}
+		if mode == "off" {
+			a.stopVMProxyRelay(name)
+			a.setGuestToolsProxyURL(name, "")
+		}
+		a.emitLog(name, networkmsg.Text(a.locale(), "log.mode_applied", "mode", networkmsg.Text(a.locale(), "mode."+strings.ToLower(mode))))
+	}
+	a.wakePoll()
+	a.emitStateChanged()
+	return a.getDriverVMNetworkSettings(drv, fresh)
+}
+
+func (a *App) prepareDriverVMNetwork(ctx context.Context, drv driver.Driver, info driver.VMInfo) (func(), error) {
+	d := vmInfoToDetail(drv, info)
+	if d.NetworkMode != "bridge" {
+		a.stopPacketBridge(d.Name)
+		return nil, nil
+	}
+	if !a.npcapPluginEnabled() {
+		return nil, networkmsg.Error("plugin_disabled", nil)
+	}
+	if err := packetbridge.Available(); err != nil {
+		return nil, err
+	}
+	uplinkGUID := ""
+	if info.DriverData != nil {
+		uplinkGUID, _ = info.DriverData["uplink_guid"].(string)
+	}
+	releaseGuard, err := packetbridge.AcquireBridgeStart()
+	if err != nil {
+		return nil, err
+	}
+	adapters, err := packetbridge.ListAdapters(ctx)
+	if err != nil {
+		releaseGuard()
+		return nil, err
+	}
+	adapter, err := selectPacketUplink(adapters, uplinkGUID)
+	if err != nil {
+		releaseGuard()
+		return nil, err
+	}
+	macRaw, _ := info.DriverData["mac_address"].(string)
+	mac := strings.TrimSpace(macRaw)
+	if mac == "" {
+		mac = qemu.GenerateRandomMAC()
+		_ = drv.Set(ctx, driver.SetRequest{Name: d.Name, Changes: map[string]any{"mac_address": mac}}, io.Discard, io.Discard)
+	}
+	sockPath := reims.VMUnixSocketPath(d.Directory, a.tempDir(), d.Name, "bridge.sock")
+	if _, err := a.ensurePacketBridge(d, adapter, mac, sockPath, 0); err != nil {
+		releaseGuard()
+		return nil, err
+	}
+	return releaseGuard, nil
 }
 
 // 运行中只重开转发通道，QEMU 按 reconnect-ms 重连，设备参数保持不变。

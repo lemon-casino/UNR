@@ -90,30 +90,14 @@ func formatPortConflictMessage(loc i18n.Locale, c *vmstart.PortConflict) string 
 
 func (a *App) collectOtherVMPorts(ctx context.Context, excludeVM string) ([]vmstart.OtherVMPorts, map[int]bool) {
 	usedTCP := map[int]bool{}
-	c, err := a.client()
-	if err != nil {
-		return nil, usedTCP
-	}
-	vms, err := c.List(ctx)
-	if err != nil {
-		return nil, usedTCP
-	}
 	var others []vmstart.OtherVMPorts
-	for _, vm := range vms {
-		if excludeVM != "" && strings.EqualFold(vm.Name, excludeVM) {
-			continue
-		}
-		det, err := c.Show(ctx, vm.Name)
-		if err != nil {
-			continue
-		}
-		dir := det.Directory
-		if dir == "" {
-			dir = vm.Dir
+	addVM := func(name, dir string, sshPort int) {
+		if excludeVM != "" && strings.EqualFold(name, excludeVM) {
+			return
 		}
 		rules, _ := vmstart.ReadPortForwards(dir)
-		if det.SSHPort > 0 {
-			usedTCP[det.SSHPort] = true
+		if sshPort > 0 {
+			usedTCP[sshPort] = true
 		}
 		for _, r := range rules {
 			if r.Enabled && r.Protocol == "tcp" {
@@ -121,12 +105,56 @@ func (a *App) collectOtherVMPorts(ctx context.Context, excludeVM string) ([]vmst
 			}
 		}
 		others = append(others, vmstart.OtherVMPorts{
-			VMName:  vm.Name,
-			SSHPort: det.SSHPort,
+			VMName:  name,
+			SSHPort: sshPort,
 			Rules:   rules,
 		})
 	}
+	if c, err := a.client(); err == nil {
+		if vms, lerr := c.List(ctx); lerr == nil {
+			for _, vm := range vms {
+				if excludeVM != "" && strings.EqualFold(vm.Name, excludeVM) {
+					continue
+				}
+				det, err := c.Show(ctx, vm.Name)
+				if err != nil {
+					continue
+				}
+				dir := det.Directory
+				if dir == "" {
+					dir = vm.Dir
+				}
+				addVM(vm.Name, dir, det.SSHPort)
+			}
+		}
+	}
+	for _, vm := range a.listNonMacOSVMs(ctx) {
+		if excludeVM != "" && strings.EqualFold(vm.Name, excludeVM) {
+			continue
+		}
+		if drv, info, ok := a.resolveNonMacOSDriver(ctx, vm.Name); ok {
+			det := vmInfoToDetail(drv, info)
+			addVM(det.Name, det.Directory, det.SSHPort)
+		}
+	}
 	return others, usedTCP
+}
+
+func (a *App) lockPortForwardVM(ctx context.Context, name string) (reims.VMDetail, bool, func(), error) {
+	if drv, info, ok := a.resolveNonMacOSDriver(ctx, name); ok {
+		unlock := a.lockVMNetwork(name)
+		det := vmInfoToDetail(drv, info)
+		return det, det.State == "running", unlock, nil
+	}
+	c, err := a.client()
+	if err != nil {
+		return reims.VMDetail{}, false, nil, err
+	}
+	d, release, err := vmstart.LockMutableVM(ctx, c, name)
+	if err != nil {
+		return reims.VMDetail{}, false, nil, err
+	}
+	return d, a.isVMRunning(ctx, c, name, d), release, nil
 }
 
 func (a *App) reservedServicePorts() map[int]string {
@@ -351,11 +379,7 @@ func (a *App) AddVMPortForward(name string, rule vmstart.PortForwardRule) (VMNet
 	if err != nil {
 		return VMNetworkStatus{}, err
 	}
-	c, err := a.client()
-	if err != nil {
-		return VMNetworkStatus{}, err
-	}
-	d, release, err := vmstart.LockMutableVM(ctx, c, name)
+	d, running, release, err := a.lockPortForwardVM(ctx, name)
 	if err != nil {
 		return VMNetworkStatus{}, err
 	}
@@ -378,8 +402,7 @@ func (a *App) AddVMPortForward(name string, rule vmstart.PortForwardRule) (VMNet
 		}
 	}
 
-	running := a.isVMRunning(ctx, c, name, d)
-	if running && d.Network && norm.Enabled {
+	if running && d.Network && d.NetworkMode != "bridge" && norm.Enabled {
 		if err := qmp.HostfwdAdd(ctx, d.Directory, norm.Protocol, norm.BindAddr, norm.HostPort, norm.GuestPort); err != nil {
 			return VMNetworkStatus{}, fmt.Errorf("%s (%w)", i18n.M(loc, "err.network_hostfwd_live_failed", i18n.Vars{"port": norm.HostPort}), err)
 		}
@@ -387,7 +410,7 @@ func (a *App) AddVMPortForward(name string, rule vmstart.PortForwardRule) (VMNet
 
 	rules = append(rules, norm)
 	if err := vmstart.SavePortForwards(d.Directory, rules); err != nil {
-		if running && d.Network && norm.Enabled {
+		if running && d.Network && d.NetworkMode != "bridge" && norm.Enabled {
 			_ = qmp.HostfwdRemove(ctx, d.Directory, norm.Protocol, norm.BindAddr, norm.HostPort)
 		}
 		return VMNetworkStatus{}, err
@@ -409,11 +432,7 @@ func (a *App) UpdateVMPortForward(name string, rule vmstart.PortForwardRule) (VM
 	if err != nil {
 		return VMNetworkStatus{}, err
 	}
-	c, err := a.client()
-	if err != nil {
-		return VMNetworkStatus{}, err
-	}
-	d, release, err := vmstart.LockMutableVM(ctx, c, name)
+	d, running, release, err := a.lockPortForwardVM(ctx, name)
 	if err != nil {
 		return VMNetworkStatus{}, err
 	}
@@ -435,7 +454,6 @@ func (a *App) UpdateVMPortForward(name string, rule vmstart.PortForwardRule) (VM
 	}
 	prev := rules[idx]
 
-	running := a.isVMRunning(ctx, c, name, d)
 	sameEndpoint := prev.Protocol == norm.Protocol && prev.BindAddr == norm.BindAddr && prev.HostPort == norm.HostPort && prev.GuestPort == norm.GuestPort
 
 	if norm.Enabled {
@@ -479,11 +497,7 @@ func (a *App) UpdateVMPortForward(name string, rule vmstart.PortForwardRule) (VM
 func (a *App) RemoveVMPortForward(name, ruleID string) (VMNetworkStatus, error) {
 	ctx := a.baseCtx()
 	loc := a.locale()
-	c, err := a.client()
-	if err != nil {
-		return VMNetworkStatus{}, err
-	}
-	d, release, err := vmstart.LockMutableVM(ctx, c, name)
+	d, running, release, err := a.lockPortForwardVM(ctx, name)
 	if err != nil {
 		return VMNetworkStatus{}, err
 	}
@@ -505,7 +519,7 @@ func (a *App) RemoveVMPortForward(name, ruleID string) (VMNetworkStatus, error) 
 	}
 	target := rules[idx]
 
-	if a.isVMRunning(ctx, c, name, d) && d.Network && target.Enabled {
+	if running && d.Network && d.NetworkMode != "bridge" && target.Enabled {
 		_ = qmp.HostfwdRemove(ctx, d.Directory, target.Protocol, target.BindAddr, target.HostPort)
 	}
 
@@ -617,22 +631,30 @@ func (a *App) syncVMProxyRelayOnStart(name string, d reims.VMDetail) {
 }
 
 func (a *App) initSavedProxyRelays(ctx context.Context) {
-	c, err := a.client()
-	if err != nil {
-		return
-	}
-	vms, err := c.List(ctx)
-	if err != nil {
-		return
-	}
-	for _, vm := range vms {
-		det, err := c.Show(ctx, vm.Name)
-		if err != nil || det.Directory == "" {
-			continue
+	if c, err := a.client(); err == nil {
+		if vms, lerr := c.List(ctx); lerr == nil {
+			for _, vm := range vms {
+				det, err := c.Show(ctx, vm.Name)
+				if err != nil || det.Directory == "" {
+					continue
+				}
+				cfg := vmstart.ReadProxyShareConfig(det.Directory)
+				if cfg.Enabled && det.Network {
+					a.syncAndDescribeProxyShare(vm.Name, det.Network, cfg)
+				}
+			}
 		}
-		cfg := vmstart.ReadProxyShareConfig(det.Directory)
-		if cfg.Enabled && det.Network {
-			a.syncAndDescribeProxyShare(vm.Name, det.Network, cfg)
+	}
+	for _, vm := range a.listNonMacOSVMs(ctx) {
+		if drv, info, ok := a.resolveNonMacOSDriver(ctx, vm.Name); ok {
+			det := vmInfoToDetail(drv, info)
+			if det.Directory == "" {
+				continue
+			}
+			cfg := vmstart.ReadProxyShareConfig(det.Directory)
+			if cfg.Enabled && det.Network {
+				a.syncAndDescribeProxyShare(det.Name, det.Network, cfg)
+			}
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package qemu
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
+	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/qmp"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
@@ -193,13 +196,47 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		args = append(args, "-device", "virtio-sound-pci")
 	}
 
-	// Networking + optional SSH host forward.
-	if vmCfg.Network {
+	// Networking: NAT (SLIRP + optional SSH forward), Npcap Bridge (AF_UNIX stream +
+	// isolated Guest Tools management NIC), or Off.
+	tmpDir := ""
+	if cfg != nil {
+		tmpDir = cfg.TempDir()
+	}
+	switch vmCfg.EffectiveNetworkMode() {
+	case "bridge":
+		bridgeSock := reims.VMUnixSocketPath(vmDir, tmpDir, vmCfg.Name, "bridge.sock")
+		mac, merr := NormalizeMAC(vmCfg.MACAddress)
+		if merr != nil || mac == "" {
+			h := sha256.Sum256([]byte("bridge|" + vmDir + "|" + vmCfg.Name))
+			mac = fmt.Sprintf("52:54:00:%02x:%02x:%02x", h[0], h[1], h[2])
+		}
+		args = append(args,
+			"-netdev", fmt.Sprintf("stream,id=%s,server=off,addr.type=unix,addr.path=%s,reconnect-ms=1000", reims.PacketBridgeID, escapeQemuValue(bridgeSock)),
+			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,id=net0,mac=%s", reims.PacketBridgeID, mac),
+		)
+		if gtCfg, ok := guesttools.ReadVMConfig(vmDir); ok && gtCfg.ManagementOutSock != "" && gtCfg.ManagementInSock != "" {
+			mh := sha256.Sum256([]byte(strings.ToLower(strings.ReplaceAll(vmDir, "/", `\`))))
+			mgmtMAC := fmt.Sprintf("02:%02x:%02x:%02x:%02x:%02x", mh[0], mh[1], mh[2], mh[3], mh[4])
+			args = append(args,
+				"-netdev", "user,id=reimstools-net,ipv6=off",
+				"-device", "virtio-net-pci,id=reimstools-nic,netdev=reimstools-net,mac="+mgmtMAC,
+				"-chardev", fmt.Sprintf("socket,id=reimstools-out,path=%s,reconnect-ms=1000", escapeQemuValue(gtCfg.ManagementOutSock)),
+				"-chardev", fmt.Sprintf("socket,id=reimstools-in,path=%s,reconnect-ms=1000", escapeQemuValue(gtCfg.ManagementInSock)),
+				"-object", "filter-redirector,id=reimstools-filter,netdev=reimstools-net,queue=tx,outdev=reimstools-out,indev=reimstools-in",
+			)
+		}
+	case "nat":
 		netdev := "user,id=net0"
 		if vmCfg.SSHPort > 0 {
 			netdev += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:22", vmCfg.SSHPort)
 		}
-		args = append(args, "-netdev", netdev, "-device", "virtio-net-pci,netdev=net0")
+		nic := "virtio-net-pci,netdev=net0"
+		if mac, merr := NormalizeMAC(vmCfg.MACAddress); merr == nil && mac != "" {
+			nic += ",mac=" + mac
+		}
+		args = append(args, "-netdev", netdev, "-device", nic)
+	default:
+		args = append(args, "-nic", "none")
 	}
 
 	// Storage: attach ISO first (bootindex=1) when present, else primary disk boots first.
@@ -264,10 +301,6 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	}
 
 	// QMP AF_UNIX control socket.
-	tmpDir := ""
-	if cfg != nil {
-		tmpDir = cfg.TempDir()
-	}
 	qmpSock := QMPSocketPath(vmDir, tmpDir, vmCfg.Name)
 	spec.QMPSocket = qmpSock
 	args = append(args, "-qmp", fmt.Sprintf("unix:%s,server=on,wait=off", escapeQemuValue(qmpSock)))
