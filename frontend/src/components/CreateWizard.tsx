@@ -42,7 +42,9 @@ import {
   buildResolutionOptions,
   initialWizardManualResolution,
   initialWizardResolution,
+  normalizeResolution,
   resolveEffectiveWizardOpts,
+  resolveQemuAutoResolution,
   selectWizardResolution,
   supportsAutoResolution,
   switchWizardGraphics,
@@ -65,15 +67,15 @@ const PROVISION_ACCOUNT_RE = /^[a-z][a-z0-9_-]{0,31}$/
 
 type LinuxSourceMode = 'iso' | 'cloud' | 'disk' | 'blank'
 
-const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '2560x1440', '2560x1600', '3840x2160'] as const
-const ANDROID_RES_PRESETS: { value: string; label: I18nKey }[] = [
-  { value: '1920x1080', label: 'androidResTablet1920' },
-  { value: '1920x1200', label: 'androidResTablet1920x1200' },
-  { value: '2560x1440', label: 'androidResTablet2560' },
-  { value: '1280x720', label: 'androidResTablet1280' },
-  { value: '1080x1920', label: 'androidResPhone1080' },
-  { value: '720x1280', label: 'androidResPhone720' },
-  { value: '540x960', label: 'androidResPhone540' },
+const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '1920x1200', '2560x1440', '2560x1600', '3840x2160'] as const
+const ANDROID_RES_PRESETS: { value: string; sub: I18nKey }[] = [
+  { value: '1920x1080', sub: 'androidResSubFHD' },
+  { value: '1920x1200', sub: 'androidResSubWUXGA' },
+  { value: '2560x1440', sub: 'androidResSubQHD' },
+  { value: '1280x720', sub: 'androidResSubHD' },
+  { value: '1080x1920', sub: 'androidResSubPhoneFHD' },
+  { value: '720x1280', sub: 'androidResSubPhoneHD' },
+  { value: '540x960', sub: 'androidResSubPhoneCompact' },
 ]
 
 interface LinuxWizardOpts {
@@ -1503,25 +1505,75 @@ export const CreateWizard: React.FC<Props> = ({
                 }
               />
               <SetRow
-                title={tr('resolution')}
-                desc={tr(isAndroidDriver ? 'androidResHint' : 'linuxResHint')}
+                title={tr('linuxHostGpuRow')}
+                desc={realGPUs.length === 0
+                  ? <span className="warn-text">{tr('gpuUnavailableHint')}</span>
+                  : hasNvidiaGPU
+                    ? tr('linuxHostGpuNvidiaHint')
+                    : undefined}
                 control={
-                  <PopupSelect
-                    id="linux-resolution"
-                    label={tr('resolution')}
-                    value={linux.resolution}
-                    onChange={(resolution) => setLin({ resolution })}
-                    options={isAndroidDriver
-                      ? [
-                          { value: '', label: tr('linuxResDefault') },
-                          ...ANDROID_RES_PRESETS.map((p) => ({ value: p.value, label: tr(p.label) })),
-                        ]
-                      : [
-                          { value: '', label: tr('linuxResDefault') },
-                          ...LINUX_RES_PRESETS.map((r) => ({ value: r, label: r.replace('x', ' × ') })),
-                        ]}
-                  />
+                  <span className="muted">
+                    {host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : realGPUs[0] ? shortGPUName(realGPUs[0].name) : '—'}
+                  </span>
                 }
+              />
+            </SetGroup>
+
+            <SetGroup title={tr('displayGroup')}>
+              <SetRow
+                title={tr('fullscreenLaunch')}
+                desc={tr('linuxFullscreenHint')}
+                control={<Switch label={tr('fullscreenLaunch')} checked={linux.borderless} onChange={(borderless) => setLin({ borderless })} />}
+              />
+              <SetRow
+                title={tr('resolution')}
+                desc={[hostDisplayDesc(host, tr), tr(isAndroidDriver ? 'androidResHint' : 'linuxResHint')].filter(Boolean).join(' · ')}
+                block={(() => {
+                  const primaryDisp = host.primary_display ?? (host.displays ?? []).find((d) => d.primary) ?? (host.displays ?? [])[0]
+                  const nativeRes = primaryDisp && primaryDisp.width > 0 && primaryDisp.height > 0 ? `${primaryDisp.width}x${primaryDisp.height}` : ''
+                  const qemuAutoRes = resolveQemuAutoResolution(host, linux.borderless)
+                  const presetCards = isAndroidDriver
+                    ? ANDROID_RES_PRESETS.map((p) => ({
+                        value: p.value,
+                        title: p.value.replace('x', ' × '),
+                        sub: tr(p.sub),
+                        art: resArt(p.value),
+                        badges: nativeRes !== '' && normalizeResolution(p.value) === normalizeResolution(nativeRes)
+                          ? [tr('resNativeBadge')]
+                          : undefined,
+                      }))
+                    : (() => {
+                        const list: string[] = [...LINUX_RES_PRESETS]
+                        if (nativeRes && !list.some((r) => normalizeResolution(r) === normalizeResolution(nativeRes))) {
+                          list.push(nativeRes)
+                        }
+                        return list.map((r) => ({
+                          value: r,
+                          title: r.replace('x', ' × '),
+                          art: resArt(r),
+                          badges: nativeRes !== '' && normalizeResolution(r) === normalizeResolution(nativeRes)
+                            ? [tr('resNativeBadge')]
+                            : undefined,
+                        }))
+                      })()
+                  return (
+                    <OptionCards
+                      label={tr('resolution')}
+                      value={linux.resolution}
+                      onChange={(resolution) => setLin({ resolution })}
+                      options={[
+                        {
+                          value: '',
+                          title: tr('resAuto'),
+                          sub: tr('resAutoSub', { res: qemuAutoRes.replace('x', ' × ') }),
+                          art: resArt(qemuAutoRes),
+                          badges: [tr('recommendedBadge')],
+                        },
+                        ...presetCards,
+                      ]}
+                    />
+                  )
+                })()}
               />
               <SetRow
                 title={tr('displays')}
@@ -1533,19 +1585,6 @@ export const CreateWizard: React.FC<Props> = ({
                     onChange={(displays) => setLin({ displays })}
                     options={[1, 2, 3, 4].map((d) => ({ value: d, label: String(d) }))}
                   />
-                }
-              />
-              <SetRow
-                title={tr('linuxHostGpuRow')}
-                desc={realGPUs.length === 0
-                  ? <span className="warn-text">{tr('gpuUnavailableHint')}</span>
-                  : hasNvidiaGPU
-                    ? tr('linuxHostGpuNvidiaHint')
-                    : undefined}
-                control={
-                  <span className="muted">
-                    {host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : realGPUs[0] ? shortGPUName(realGPUs[0].name) : '—'}
-                  </span>
                 }
               />
             </SetGroup>
@@ -1630,11 +1669,6 @@ export const CreateWizard: React.FC<Props> = ({
                 title={tr('linuxClipboardTitle')}
                 desc={tr('linuxClipboardHint')}
                 control={<Switch label={tr('linuxClipboardTitle')} checked={linux.clipboard} onChange={(clipboard) => setLin({ clipboard })} />}
-              />
-              <SetRow
-                title={tr('fullscreenLaunch')}
-                desc={tr('linuxFullscreenHint')}
-                control={<Switch label={tr('fullscreenLaunch')} checked={linux.borderless} onChange={(borderless) => setLin({ borderless })} />}
               />
             </SetGroup>
           </>

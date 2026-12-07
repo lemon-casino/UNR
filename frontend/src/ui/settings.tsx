@@ -429,8 +429,13 @@ export function PopupSelect<V extends string>({ value, options, onChange, label,
   )
 }
 
-/** A screen outline with the resolution's aspect ratio. */
+/** A screen outline with the resolution's aspect ratio (supports landscape and portrait). */
 export const ScreenArt: React.FC<{ w: number; h: number }> = ({ w, h }) => {
+  if (h > w) {
+    const H = 30
+    const W = Math.max(16, Math.min(28, Math.round((H * w) / Math.max(h, 1))))
+    return <span className="screen-art" style={{ width: W, height: H }} aria-hidden="true" />
+  }
   const W = 44
   const H = Math.max(18, Math.min(34, Math.round((W * h) / Math.max(w, 1))))
   return <span className="screen-art" style={{ width: W, height: H }} aria-hidden="true" />

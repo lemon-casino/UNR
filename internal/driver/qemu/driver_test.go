@@ -120,7 +120,7 @@ func TestBuildLaunchSpecLinuxVenusUEFIAndNVIDIAWorkaround(t *testing.T) {
 		"-m 6G",
 		"if=pflash,format=raw,readonly=on,file=",
 		"efivars.fd",
-		"-device virtio-gpu-gl-pci,blob=on,hostmem=4G,venus=on",
+		"-device virtio-vga-gl,blob=on,hostmem=4G,venus=on",
 		"-display sdl,gl=on",
 		"-chardev qemu-vdagent,id=ch1,name=vdagent,clipboard=on",
 		"-device virtio-sound-pci",
@@ -552,7 +552,7 @@ func TestBuildLaunchSpecDiskCacheDisplayOptionsAndEmptyTray(t *testing.T) {
 	joined := strings.Join(spec.Args, " ")
 	for _, want := range []string{
 		"cache=none,aio=native",
-		"virtio-gpu-gl-pci,blob=on,hostmem=4G,venus=on,xres=2560,yres=1440,max_outputs=2",
+		"virtio-vga-gl,blob=on,hostmem=4G,venus=on,xres=2560,yres=1440,max_outputs=2",
 		"-full-screen",
 		"-device ide-cd,bus=ide.0,id=cd0-dev",
 	} {
@@ -719,7 +719,7 @@ func TestAndroidProfileLaunchSpecPortraitAndADB(t *testing.T) {
 	}
 	joined := strings.Join(spec.Args, " ")
 	for _, want := range []string{
-		"-device virtio-gpu-gl-pci,xres=720,yres=1280",
+		"-device virtio-vga-gl,xres=720,yres=1280",
 		"-display sdl,gl=on",
 		"-device virtio-tablet-pci",
 		"hostfwd=tcp:127.0.0.1:5555-:5555",

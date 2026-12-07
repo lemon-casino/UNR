@@ -6,6 +6,7 @@ import '../i18n/domains/wizard.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
 import {
   adbCommand,
+  hostDisplayDesc,
   LINUX_ENABLE_SSH_CMD,
   MEMORY_MARKS,
   memorySafeLimitGB,
@@ -15,6 +16,13 @@ import {
   shortGPUName,
   sshCommand,
 } from '../lib/format'
+import {
+  canonicalResolution,
+  CUSTOM_RESOLUTION_OPTION,
+  isValidResolution,
+  normalizeResolution,
+  resolveQemuAutoResolution,
+} from '../lib/displayResolution'
 import {
   ADBProbeResult,
   DiskCache,
@@ -40,7 +48,7 @@ import {
 } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
-import { NumberField, PopupSelect, RangeField, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
+import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
 import type { ToastInput } from '../ui/toast'
 import { api } from '../wails'
 import { formatAffinitySummary } from './AffinityDialog'
@@ -74,15 +82,15 @@ const CATS: { id: Cat; label: I18nKey; icon: LucideIcon }[] = [
   { id: 'advanced', label: 'catAdvanced', icon: Wrench },
 ]
 
-const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '2560x1440', '2560x1600', '3840x2160'] as const
-const ANDROID_RES_PRESETS: { value: string; label: I18nKey }[] = [
-  { value: '1920x1080', label: 'androidResTablet1920' },
-  { value: '1920x1200', label: 'androidResTablet1920x1200' },
-  { value: '2560x1440', label: 'androidResTablet2560' },
-  { value: '1280x720', label: 'androidResTablet1280' },
-  { value: '1080x1920', label: 'androidResPhone1080' },
-  { value: '720x1280', label: 'androidResPhone720' },
-  { value: '540x960', label: 'androidResPhone540' },
+const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '1920x1200', '2560x1440', '2560x1600', '3840x2160'] as const
+const ANDROID_RES_PRESETS: { value: string; sub: I18nKey }[] = [
+  { value: '1920x1080', sub: 'androidResSubFHD' },
+  { value: '1920x1200', sub: 'androidResSubWUXGA' },
+  { value: '2560x1440', sub: 'androidResSubQHD' },
+  { value: '1280x720', sub: 'androidResSubHD' },
+  { value: '1080x1920', sub: 'androidResSubPhoneFHD' },
+  { value: '720x1280', sub: 'androidResSubPhoneHD' },
+  { value: '540x960', sub: 'androidResSubPhoneCompact' },
 ]
 
 interface QemuForm {
@@ -187,6 +195,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
   const base = useMemo(() => buildQemuBaseline(detail), [detail])
   const [cat, setCat] = useState<Cat>('compute')
   const [form, setForm] = useState<QemuForm>(base)
+  const [forceCustomRes, setForceCustomRes] = useState(false)
   const [issues, setIssues] = useState<ValidationIssue[]>([])
   const [saving, setSaving] = useState(false)
   const [netBusy, setNetBusy] = useState(false)
@@ -244,6 +253,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
 
   useEffect(() => {
     setForm(base)
+    setForceCustomRes(false)
     setSchemaValues({ ...base })
     setIssues([])
     setErr('')
@@ -468,7 +478,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
     setIssues([])
     const payload: Record<string, unknown> = {}
     for (const k of changed) {
-      payload[k] = form[k]
+      payload[k] = k === 'resolution' ? canonicalResolution(form.resolution) : form[k]
     }
     try {
       const iss = await api.ValidateDriverSettings(detail.name, payload)
@@ -779,21 +789,59 @@ export const DriverSettingsModal: React.FC<Props> = ({
   const diskSummary = String(detail.driver_data?.disk_size || '')
   const sshOn = hasSSH && natEnabled && form.ssh_port > 0
   const adbOn = hasADB && natEnabled && form.adb_port > 0
-  const resOptions = isAndroid
-    ? [
-        { value: '', label: tr('linuxResDefault') },
-        ...ANDROID_RES_PRESETS.map((p) => ({ value: p.value, label: tr(p.label) })),
-        ...(form.resolution && !ANDROID_RES_PRESETS.some((p) => p.value === form.resolution)
-          ? [{ value: form.resolution, label: form.resolution.replace('x', ' × ') }]
-          : []),
-      ]
-    : [
-        { value: '', label: tr('linuxResDefault') },
-        ...LINUX_RES_PRESETS.map((r) => ({ value: r, label: r.replace('x', ' × ') })),
-        ...(form.resolution && !LINUX_RES_PRESETS.includes(form.resolution as typeof LINUX_RES_PRESETS[number])
-          ? [{ value: form.resolution, label: form.resolution.replace('x', ' × ') }]
-          : []),
-      ]
+  const primaryDisplay = host.primary_display ?? (host.displays ?? []).find((d) => d.primary) ?? (host.displays ?? [])[0]
+  const nativeRes = primaryDisplay && primaryDisplay.width > 0 && primaryDisplay.height > 0
+    ? `${primaryDisplay.width}x${primaryDisplay.height}`
+    : ''
+  const qemuAutoRes = resolveQemuAutoResolution(host, form.borderless)
+  const resArt = (r: string) => {
+    const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(r)
+    return m ? <ScreenArt w={Number(m[1])} h={Number(m[2])} /> : <ScreenArt w={16} h={10} />
+  }
+  const qemuPresetItems: { value: string; sub?: string; native?: boolean }[] = isAndroid
+    ? ANDROID_RES_PRESETS.map((p) => ({
+        value: p.value,
+        sub: tr(p.sub),
+        native: nativeRes !== '' && normalizeResolution(p.value) === normalizeResolution(nativeRes),
+      }))
+    : (() => {
+        const list: string[] = [...LINUX_RES_PRESETS]
+        if (nativeRes && !list.some((r) => normalizeResolution(r) === normalizeResolution(nativeRes))) {
+          list.push(nativeRes)
+        }
+        return list.map((r) => ({
+          value: r,
+          native: nativeRes !== '' && normalizeResolution(r) === normalizeResolution(nativeRes),
+        }))
+      })()
+  const matchedResPreset = qemuPresetItems.find((p) => normalizeResolution(p.value) === normalizeResolution(form.resolution))
+  const isAutoRes = !forceCustomRes && form.resolution.trim() === ''
+  const customRes = !isAutoRes && (forceCustomRes || !matchedResPreset)
+  const resCardValue = isAutoRes ? '' : (customRes ? CUSTOM_RESOLUTION_OPTION : matchedResPreset?.value)
+  const resBad = customRes && !isValidResolution(form.resolution)
+  const resCardOptions = [
+    {
+      value: '',
+      title: tr('resAuto'),
+      sub: tr('resAutoSub', { res: qemuAutoRes.replace('x', ' × ') }),
+      art: resArt(qemuAutoRes),
+      badges: [tr('recommendedBadge')],
+    },
+    ...qemuPresetItems.map((p) => ({
+      value: p.value,
+      title: p.value.replace('x', ' × '),
+      sub: p.sub,
+      art: resArt(p.value),
+      badges: p.native ? [tr('resNativeBadge')] : undefined,
+    })),
+    {
+      value: CUSTOM_RESOLUTION_OPTION,
+      title: tr('resCustom'),
+      sub: tr('resCustomSub'),
+      art: <span className="screen-art custom" aria-hidden="true" />,
+    },
+  ]
+  const resDesc = [hostDisplayDesc(host, tr), tr(isAndroid ? 'androidResHint' : 'linuxResHint')].filter(Boolean).join(' · ')
   const cacheDesc = form.disk_cache === 'writeback'
     ? tr('diskCacheDescWriteback')
     : form.disk_cache === 'none'
@@ -917,118 +965,161 @@ export const DriverSettingsModal: React.FC<Props> = ({
     ),
 
     display: (
-      <SetGroup>
-        <SetRow
-          title={tr('graphicsBackend')}
-          desc={tr(
-            isAndroid
-              ? (form.graphics === 'virgl'
-                ? 'androidGfxVirglRecDesc'
-                : form.graphics === 'venus'
-                  ? 'androidGfxVenusExpDesc'
-                  : 'linuxGfxSafe2dDesc')
-              : (form.graphics === 'venus'
-                ? 'linuxGfxVenusDesc'
-                : form.graphics === 'virgl'
-                  ? 'linuxGfxVirglDesc'
-                  : 'linuxGfxSafe2dDesc'),
-          )}
-          dirty={isDirty('graphics')}
-          onReset={() => set('graphics', base.graphics)}
-          error={issueOf('graphics')}
-          control={
-            <Segmented<'venus' | 'virgl' | 'safe2d'>
-              label={tr('graphicsBackend')}
-              value={form.graphics}
-              onChange={(v) => set('graphics', v)}
-              options={isAndroid
-                ? [
-                    { value: 'virgl', label: tr('linuxGfxVirglShort') },
-                    { value: 'venus', label: tr('linuxGfxVenusShort') },
-                    { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
-                  ]
-                : [
-                    { value: 'venus', label: tr('linuxGfxVenusShort') },
-                    { value: 'virgl', label: tr('linuxGfxVirglShort') },
-                    { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
-                  ]}
-            />
-          }
-        />
-        <SetRow
-          title={tr('linuxHostmemTitle')}
-          desc={tr('linuxHostmemHint')}
-          disabled={form.graphics !== 'venus'}
-          reason={tr('linuxHostmemVenusOnly')}
-          dirty={isDirty('hostmem')}
-          onReset={() => set('hostmem', base.hostmem)}
-          error={issueOf('hostmem')}
-          control={
-            <Segmented<'2G' | '4G' | '8G'>
-              label={tr('linuxHostmemTitle')}
-              value={form.hostmem}
-              onChange={(v) => set('hostmem', v)}
-              options={[
-                { value: '2G', label: '2 GB' },
-                { value: '4G', label: '4 GB' },
-                { value: '8G', label: '8 GB' },
-              ]}
-            />
-          }
-        />
-        <SetRow
-          title={tr('resolution')}
-          desc={tr(isAndroid ? 'androidResHint' : 'linuxResHint')}
-          dirty={isDirty('resolution')}
-          onReset={() => set('resolution', base.resolution)}
-          error={issueOf('resolution')}
-          control={
-            <PopupSelect
-              id="set-linux-resolution"
-              label={tr('resolution')}
-              value={form.resolution}
-              onChange={(v) => set('resolution', v)}
-              options={resOptions}
-            />
-          }
-        />
-        <SetRow
-          title={tr('displays')}
-          desc={tr('linuxDisplaysHint')}
-          dirty={isDirty('displays')}
-          onReset={() => set('displays', base.displays)}
-          error={issueOf('displays')}
-          control={
-            <Segmented<number>
-              label={tr('displays')}
-              value={form.displays}
-              onChange={(v) => set('displays', v)}
-              options={[1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))}
-            />
-          }
-        />
-        <SetRow
-          title={tr('fullscreenLaunch')}
-          desc={tr('linuxFullscreenHint')}
-          dirty={isDirty('borderless')}
-          onReset={() => set('borderless', base.borderless)}
-          error={issueOf('borderless')}
-          control={<Switch label={tr('fullscreenLaunch')} checked={form.borderless} onChange={(v) => set('borderless', v)} />}
-        />
-        <SetRow
-          title={tr('linuxHostGpuRow')}
-          desc={realGPUs.length === 0
-            ? <span className="warn-text">{tr('gpuUnavailableHint')}</span>
-            : hasNvidiaGPU
-              ? tr('linuxHostGpuNvidiaHint')
-              : undefined}
-          control={
-            <span className="muted">
-              {host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : realGPUs[0] ? shortGPUName(realGPUs[0].name) : '—'}
-            </span>
-          }
-        />
-      </SetGroup>
+      <>
+        <SetGroup title={tr('groupGraphics')}>
+          <SetRow
+            title={tr('graphicsBackend')}
+            desc={tr(
+              isAndroid
+                ? (form.graphics === 'virgl'
+                  ? 'androidGfxVirglRecDesc'
+                  : form.graphics === 'venus'
+                    ? 'androidGfxVenusExpDesc'
+                    : 'linuxGfxSafe2dDesc')
+                : (form.graphics === 'venus'
+                  ? 'linuxGfxVenusDesc'
+                  : form.graphics === 'virgl'
+                    ? 'linuxGfxVirglDesc'
+                    : 'linuxGfxSafe2dDesc'),
+            )}
+            dirty={isDirty('graphics')}
+            onReset={() => set('graphics', base.graphics)}
+            error={issueOf('graphics')}
+            control={
+              <Segmented<'venus' | 'virgl' | 'safe2d'>
+                label={tr('graphicsBackend')}
+                value={form.graphics}
+                onChange={(v) => set('graphics', v)}
+                options={isAndroid
+                  ? [
+                      { value: 'virgl', label: tr('linuxGfxVirglShort') },
+                      { value: 'venus', label: tr('linuxGfxVenusShort') },
+                      { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
+                    ]
+                  : [
+                      { value: 'venus', label: tr('linuxGfxVenusShort') },
+                      { value: 'virgl', label: tr('linuxGfxVirglShort') },
+                      { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
+                    ]}
+              />
+            }
+          />
+          <SetRow
+            title={tr('linuxHostmemTitle')}
+            desc={tr('linuxHostmemHint')}
+            disabled={form.graphics !== 'venus'}
+            reason={tr('linuxHostmemVenusOnly')}
+            dirty={isDirty('hostmem')}
+            onReset={() => set('hostmem', base.hostmem)}
+            error={issueOf('hostmem')}
+            control={
+              <Segmented<'2G' | '4G' | '8G'>
+                label={tr('linuxHostmemTitle')}
+                value={form.hostmem}
+                onChange={(v) => set('hostmem', v)}
+                options={[
+                  { value: '2G', label: '2 GB' },
+                  { value: '4G', label: '4 GB' },
+                  { value: '8G', label: '8 GB' },
+                ]}
+              />
+            }
+          />
+          <SetRow
+            title={tr('linuxHostGpuRow')}
+            desc={realGPUs.length === 0
+              ? <span className="warn-text">{tr('gpuUnavailableHint')}</span>
+              : hasNvidiaGPU
+                ? tr('linuxHostGpuNvidiaHint')
+                : undefined}
+            control={
+              <span className="muted">
+                {host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : realGPUs[0] ? shortGPUName(realGPUs[0].name) : '—'}
+              </span>
+            }
+          />
+        </SetGroup>
+        <SetGroup title={tr('displayGroup')}>
+          <SetRow
+            title={tr('fullscreenLaunch')}
+            desc={tr('linuxFullscreenHint')}
+            dirty={isDirty('borderless')}
+            onReset={() => set('borderless', base.borderless)}
+            error={issueOf('borderless')}
+            control={<Switch label={tr('fullscreenLaunch')} checked={form.borderless} onChange={(v) => set('borderless', v)} />}
+          />
+          <SetRow
+            title={tr('resolution')}
+            desc={resDesc}
+            dirty={isDirty('resolution')}
+            onReset={() => {
+              setForceCustomRes(false)
+              set('resolution', base.resolution)
+            }}
+            error={issueOf('resolution') ?? (resBad ? tr('resInvalid') : undefined)}
+            block={
+              <>
+                <OptionCards
+                  label={tr('resolution')}
+                  value={resCardValue}
+                  onChange={(v) => {
+                    if (v === '') {
+                      setForceCustomRes(false)
+                      set('resolution', '')
+                    } else if (v === CUSTOM_RESOLUTION_OPTION) {
+                      setForceCustomRes(true)
+                      if (!form.resolution.trim()) {
+                        set('resolution', qemuAutoRes)
+                      }
+                    } else {
+                      setForceCustomRes(false)
+                      set('resolution', v)
+                    }
+                  }}
+                  options={resCardOptions}
+                />
+                {customRes && (
+                  <input
+                    className="input mono res-input"
+                    aria-label={tr('resolution')}
+                    placeholder={isAndroid ? '1080x1920' : '2560x1600'}
+                    autoFocus
+                    value={form.resolution}
+                    onChange={(e) => set('resolution', e.target.value)}
+                    onBlur={() => {
+                      const matched = qemuPresetItems.find((p) => normalizeResolution(p.value) === normalizeResolution(form.resolution))
+                      if (matched) {
+                        set('resolution', matched.value)
+                        setForceCustomRes(false)
+                        return
+                      }
+                      if (isValidResolution(form.resolution)) {
+                        const canon = canonicalResolution(form.resolution)
+                        if (canon !== form.resolution) set('resolution', canon)
+                      }
+                    }}
+                  />
+                )}
+              </>
+            }
+          />
+          <SetRow
+            title={tr('displays')}
+            desc={tr('linuxDisplaysHint')}
+            dirty={isDirty('displays')}
+            onReset={() => set('displays', base.displays)}
+            error={issueOf('displays')}
+            control={
+              <Segmented<number>
+                label={tr('displays')}
+                value={form.displays}
+                onChange={(v) => set('displays', v)}
+                options={[1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))}
+              />
+            }
+          />
+        </SetGroup>
+      </>
     ),
 
     storage: (
@@ -1730,7 +1821,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
           </span>
           <span className="hstack">
             <Button variant="ghost" disabled={saving || netBusy} onClick={onClose}>{tr('cancel')}</Button>
-            <Button variant="primary" busy={saving} disabled={saving || netBusy || changedCount === 0} onClick={() => void handleSaveQemu()} title="Ctrl+S">
+            <Button variant="primary" busy={saving} disabled={saving || netBusy || changedCount === 0 || resBad} onClick={() => void handleSaveQemu()} title="Ctrl+S">
               {tr('save')}
             </Button>
           </span>

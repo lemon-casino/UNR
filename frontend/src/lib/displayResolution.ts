@@ -323,3 +323,44 @@ export function toggleWizardBorderless(params: {
   const fallback = list.find((p) => p.recommended)?.resolution ?? list[0]?.resolution ?? opts.resolution
   return keep ? { borderless } : { borderless, resolution: fallback }
 }
+
+/**
+ * Mirrors internal/driver/qemu/qemu_args.go resolveDefaultResolution so the
+ * "Auto" resolution card on Linux / Android previews the exact pixel size QEMU
+ * will launch with for the current host display and fullscreen setting.
+ */
+export function resolveQemuAutoResolution(host: HostReport, borderless: boolean): string {
+  const d: DisplayInfo | undefined =
+    host.primary_display
+    ?? (host.displays ?? []).find((item) => item.primary)
+    ?? (host.displays ?? [])[0]
+  if (!d || d.width <= 0 || d.height <= 0) {
+    return '1280x800'
+  }
+  const clampEven = (v: number, lo: number, hi: number) => {
+    const clamped = Math.max(lo, Math.min(hi, Math.trunc(v)))
+    return clamped & ~1
+  }
+  if (borderless) {
+    return `${clampEven(d.width, 640, 7680)}x${clampEven(d.height, 480, 4320)}`
+  }
+  const scalePct = d.scale_pct || 100
+  if (scalePct <= 100) {
+    return '1280x800'
+  }
+  const workW = (d.work_width ?? 0) > 0 ? (d.work_width as number) : d.width
+  const workH = (d.work_height ?? 0) > 0 ? (d.work_height as number) : d.height - 72
+  const maxW = workW - 80
+  const maxH = workH - 96
+  if (maxW < 640 || maxH < 480) {
+    return '1280x800'
+  }
+  let w = Math.floor((1280 * scalePct + 50) / 100)
+  let h = Math.floor((800 * scalePct + 50) / 100)
+  if (w > maxW || h > maxH) {
+    const scale = Math.min(maxW / w, maxH / h)
+    w = Math.trunc(w * scale)
+    h = Math.trunc(h * scale)
+  }
+  return `${clampEven(w, 640, 7680)}x${clampEven(h, 480, 4320)}`
+}

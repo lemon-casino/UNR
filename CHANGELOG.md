@@ -15,7 +15,7 @@
 
 ### 优化与修复
 
-- 修复 Android / Linux UEFI 虚拟机分辨率设置失效并导致 Android 画面模糊的问题：UEFI 模式下改用原生 `virtio-gpu-gl-pci` / `virtio-gpu-pci`（仅 Legacy BIOS 保留 `virtio-vga*`），避免 OVMF `QemuVideoDxe` 抢占 8 MiB Bochs VGA BAR 并强制初始化 `1280×800` 进而通过 `sdl2-compat` 覆盖 VirtIO-GPU EDID 首选分辨率；将 Android 默认分辨率改为自动适配宿主高分屏与全屏像素，补充 `1920×1200` / `2560×1440` 预设，并在虚拟机页新增基于 ADB 的实时 Android 界面缩放（DPI：`默认` / `200` / `240` / `320`）快捷切换。
+- 对齐 Linux / Android「图形与显示器」设置及新建向导分辨率选择样式与 macOS 一致：改用带屏幕比例示意图（支持横屏与竖屏手机轮廓）、自动匹配像素预览与原生标识的 `OptionCards` 卡片选择器（设置弹窗支持自定义 `宽 × 高` 输入与校验）；将 Android 默认分辨率改为自动适配宿主高分屏，并在虚拟机页新增基于 ADB 的实时界面缩放（DPI：`默认` / `200` / `240` / `320`）快捷切换。
 - 修复 Windows 150% 等非 100% DPI 缩放下虚拟机预览缩略图画面未铺满（仅覆盖左上角区域）的问题：捕获目标窗口时在锁定 OS 线程中匹配其 DPI 感知上下文，按物理客户区尺寸完整截取。
 - 修复 Linux 虚拟机在无边框全屏启动与高 DPI 窗口模式下初始分辨率偏低、边缘被裁切的问题：向 QEMU 子进程注入 `SDL_WINDOWS_DPI_AWARENESS=permonitorv2`，默认分辨率在全屏下自动匹配主屏原生像素，在高 DPI 窗口模式下自动按宿主缩放倍率适配工作区。
 

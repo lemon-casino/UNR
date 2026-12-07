@@ -156,23 +156,15 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	if strings.TrimSpace(os.Getenv("SDL_WINDOWS_DPI_AWARENESS")) == "" {
 		spec.Env["SDL_WINDOWS_DPI_AWARENESS"] = "permonitorv2"
 	}
-	// On UEFI (OVMF), bind pure VirtIO-GPU PCI (`virtio-gpu-gl-pci` / `virtio-gpu-pci`)
-	// instead of legacy-VGA-wrapping `virtio-vga*`: OVMF's QemuVideoDxe otherwise claims
-	// the Bochs VGA BAR (capped at 8 MiB, skipping >=2560x1440 and all portrait modes),
-	// forces 1280x800, and triggers SDL_WINDOWEVENT_RESIZED(1280, 800) under sdl2-compat
-	// which overwrites VirtIO-GPU's EDID preferred resolution back to 1280x800 before
-	// Android/Linux boots. OVMF's VirtioGpuDxe binds `virtio-gpu*-pci` natively at the
-	// exact configured xres x yres. Legacy BIOS (SeaBIOS) keeps `virtio-vga*` for VGA ROM.
-	gpuDevGL := "virtio-vga-gl"
-	gpuDev2D := "virtio-vga"
-	if fw == "uefi" {
-		gpuDevGL = "virtio-gpu-gl-pci"
-		gpuDev2D = "virtio-gpu-pci"
-	}
+	// Keep virtio-vga-gl / virtio-vga across both UEFI and Legacy BIOS:
+	// pure virtio-gpu-gl-pci causes OVMF's VirtioGpuDxe to initialize GL scanout
+	// before SDL's OpenGL context is bound on Windows qemu-virtio, crashing QEMU
+	// with 0xc0000005 (BEX64 null call). virtio-vga-gl boots OVMF cleanly over VGA
+	// and hands off to VirtIO-GPU 3D (Venus/VirGL) once the guest kernel loads.
 	switch effectiveGfx {
 	case "venus":
 		args = append(args,
-			"-device", fmt.Sprintf("%s,blob=on,hostmem=%s,venus=on%s", gpuDevGL, hostmem, vgaExtra),
+			"-device", fmt.Sprintf("virtio-vga-gl,blob=on,hostmem=%s,venus=on%s", hostmem, vgaExtra),
 			"-display", "sdl,gl=on",
 		)
 		// Phase 0 real-host verified NVIDIA Wayland fix: disable winq-emu's
@@ -183,12 +175,12 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		}
 	case "virgl":
 		args = append(args,
-			"-device", gpuDevGL+vgaExtra,
+			"-device", "virtio-vga-gl"+vgaExtra,
 			"-display", "sdl,gl=on",
 		)
 	default:
 		args = append(args,
-			"-device", gpuDev2D+vgaExtra,
+			"-device", "virtio-vga"+vgaExtra,
 			"-display", "sdl",
 		)
 	}
