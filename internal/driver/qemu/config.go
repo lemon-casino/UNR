@@ -39,6 +39,7 @@ type VMConfig struct {
 	HostMem       string `json:"hostmem,omitempty"`
 	ISOPath       string `json:"iso_path,omitempty"`
 	CloudInitISO  string `json:"cloud_init_iso,omitempty"`
+	GuestToolsISO string `json:"guest_tools_iso,omitempty"`
 	Network       bool   `json:"network"`
 	SSHPort       int    `json:"ssh_port,omitempty"`
 	Audio         bool   `json:"audio"`

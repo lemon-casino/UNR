@@ -139,6 +139,7 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 		"hostmem":            vmCfg.HostMem,
 		"iso_path":           vmCfg.ISOPath,
 		"cloud_init_iso":     vmCfg.CloudInitISO,
+		"guest_tools_iso":    vmCfg.GuestToolsISO,
 		"network":            vmCfg.Network,
 		"ssh_port":           vmCfg.SSHPort,
 		"audio":              vmCfg.Audio,
@@ -712,6 +713,35 @@ func (d *Driver) InvokeAction(ctx context.Context, vmName, action string, params
 		}
 		return map[string]any{"iso_path": iso}, nil
 
+	case "attach_guest_tools":
+		iso := strings.TrimSpace(optString(params, "iso_path", ""))
+		if iso == "" {
+			return nil, errors.New("iso_path is required")
+		}
+		if st, err := os.Stat(iso); err != nil || st.IsDir() {
+			return nil, fmt.Errorf("Guest Tools ISO not found: %s", iso)
+		}
+		vmCfg.GuestToolsISO = iso
+		if err := WriteVMConfig(dir, vmCfg); err != nil {
+			return nil, err
+		}
+		hotplugged := false
+		if st, _, rtState := d.liveState(dir); st == "running" && rtState.QMPSocket != "" {
+			hotplugged = tryHotplugToolsISO(ctx, rtState.QMPSocket, iso)
+		}
+		return map[string]any{"attached": true, "hotplugged": hotplugged, "iso_path": iso}, nil
+
+	case "detach_guest_tools":
+		vmCfg.GuestToolsISO = ""
+		if err := WriteVMConfig(dir, vmCfg); err != nil {
+			return nil, err
+		}
+		hotUnplugged := false
+		if st, _, rtState := d.liveState(dir); st == "running" && rtState.QMPSocket != "" {
+			hotUnplugged = tryHotUnplugToolsISO(ctx, rtState.QMPSocket)
+		}
+		return map[string]any{"attached": false, "hot_unplugged": hotUnplugged}, nil
+
 	case "read_logs":
 		lines := optInt(params, "lines", 200)
 		if lines <= 0 {
@@ -1071,4 +1101,61 @@ func optBool(m map[string]any, key string, def bool) bool {
 		}
 	}
 	return def
+}
+
+// tryHotplugToolsISO attempts to live-attach isoPath as a read-only USB storage
+// device over QMP so a running Linux guest immediately sees LABEL=LEMONTOOLS
+// without needing a reboot. Returns false cleanly if hot-plug is unavailable.
+func tryHotplugToolsISO(ctx context.Context, sock, isoPath string) bool {
+	qctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	conn, err := qmp.Dial(qctx, "unix", sock)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+
+	// Remove any previously hot-plugged device before attaching the fresh ISO.
+	_ = conn.Execute("device_del", map[string]any{"id": "lemontools-usb"})
+	time.Sleep(150 * time.Millisecond)
+	_ = conn.Execute("blockdev-del", map[string]any{"node-name": "lemontools-node"})
+
+	if err := conn.Execute("blockdev-add", map[string]any{
+		"driver":    "raw",
+		"node-name": "lemontools-node",
+		"read-only": true,
+		"file": map[string]any{
+			"driver":    "file",
+			"filename":  isoPath,
+			"read-only": true,
+		},
+	}); err != nil {
+		return false
+	}
+	if err := conn.Execute("device_add", map[string]any{
+		"driver":    "usb-storage",
+		"id":        "lemontools-usb",
+		"drive":     "lemontools-node",
+		"removable": true,
+	}); err != nil {
+		_ = conn.Execute("blockdev-del", map[string]any{"node-name": "lemontools-node"})
+		return false
+	}
+	return true
+}
+
+func tryHotUnplugToolsISO(ctx context.Context, sock string) bool {
+	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn, err := qmp.Dial(qctx, "unix", sock)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	if err := conn.Execute("device_del", map[string]any{"id": "lemontools-usb"}); err != nil {
+		return false
+	}
+	time.Sleep(150 * time.Millisecond)
+	_ = conn.Execute("blockdev-del", map[string]any{"node-name": "lemontools-node"})
+	return true
 }

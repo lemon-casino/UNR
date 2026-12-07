@@ -101,6 +101,10 @@ func (a *App) injectTextIntoVMWithOptions(name, knownDir, text string, fromRemot
 
 	ctx := a.baseCtx()
 	vmDir := knownDir
+	isNonMac := false
+	if vm, ok := a.polledVM(name); ok && isNonMacOSVM(vm) {
+		isNonMac = true
+	}
 	if vmDir == "" {
 		if _, running := a.currentVMPID(ctx, name); !running {
 			return 0, fmt.Errorf("%s is not running", name)
@@ -110,6 +114,9 @@ func (a *App) injectTextIntoVMWithOptions(name, knownDir, text string, fromRemot
 			return 0, err
 		}
 		vmDir = d.Directory
+		if d.DriverID != "" && d.DriverID != "builtin.driver.reims-macos" {
+			isNonMac = true
+		}
 	}
 
 	// Prefer Guest Tools Unicode injection for:
@@ -119,9 +126,10 @@ func (a *App) injectTextIntoVMWithOptions(name, knownDir, text string, fromRemot
 	// When forceQMP is true (e.g. DPAPI login password unlock), skip Guest Tools
 	// clipboard injection completely so secrets never touch the guest clipboard.
 	wantGuestPaste := !forceQMP && !isControlOnlyText(text) && (hasNonASCII(text) || fromRemoteIME)
-	if !forceQMP && !wantGuestPaste && !isControlOnlyText(text) && utf8.RuneCountInString(text) > 16 {
-		// Long ASCII text is also much faster and immune to guest Chinese IME
-		// interception when Guest Tools is connected.
+	if !isNonMac && !forceQMP && !wantGuestPaste && !isControlOnlyText(text) && utf8.RuneCountInString(text) > 16 {
+		// On macOS, long ASCII text is faster via Cmd+V. On Linux, keep pure
+		// US-ASCII on direct QMP keystrokes so terminals (Ctrl+Shift+V) and
+		// GUI apps (Ctrl+V) both work without ambiguity.
 		wantGuestPaste = true
 	}
 
@@ -132,13 +140,20 @@ func (a *App) injectTextIntoVMWithOptions(name, knownDir, text string, fromRemot
 		if srv != nil {
 			pasteCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 			mode, err := srv.InjectText(pasteCtx, name, text, func(c context.Context) error {
+				if isNonMac {
+					return qmp.SendCtrlV(c, vmDir)
+				}
 				return a.sendPasteShortcutVM(c, vmDir)
 			})
 			cancel()
 			if err == nil {
 				n := utf8.RuneCountInString(text)
 				if !fromRemoteIME && !suppressLog {
-					a.emitLog(name, fmt.Sprintf("Injected %d character(s) into %s via Guest Tools (%s) + Cmd+V.", n, name, mode))
+					shortcut := "Cmd+V"
+					if isNonMac {
+						shortcut = "Ctrl+V"
+					}
+					a.emitLog(name, fmt.Sprintf("Injected %d character(s) into %s via Guest Tools (%s) + %s.", n, name, mode, shortcut))
 				}
 				return n, nil
 			}

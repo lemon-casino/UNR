@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
@@ -36,7 +37,10 @@ func (a *App) vmDeleteEpoch(name string) uint64 {
 
 func requireGuestToolsVM(vmDir string) error {
 	// reims-ctl can leave the directory and disks behind when deleting a VM.
-	_, err := os.Stat(filepath.Join(vmDir, "vm.toml"))
+	if _, err := os.Stat(filepath.Join(vmDir, "vm.toml")); err == nil {
+		return nil
+	}
+	_, err := os.Stat(filepath.Join(vmDir, "vm.json"))
 	return err
 }
 
@@ -307,16 +311,22 @@ func (a *App) registerExistingGuestTools(ctx context.Context) {
 // guest agent that is already running reconnects after Lemon-UNR restarts or
 // the Guest Tools plugin is switched back on.
 func (a *App) registerVMsWithBridge(ctx context.Context, srv *guesttools.Server, port int) {
-	c, err := a.client()
+	vms, err := a.listVMsInternal(ctx)
 	if err != nil {
 		return
 	}
-	vms, err := c.List(ctx)
-	if err != nil {
-		return
-	}
+	c, _ := a.client()
 	for _, vm := range vms {
 		epoch := a.vmDeleteEpoch(vm.Name)
+		if isNonMacOSVM(vm) {
+			if vm.Dir != "" {
+				a.registerSavedGuestToolsConfig(srv, port, vm.Name, vm.Dir, epoch)
+			}
+			continue
+		}
+		if c == nil {
+			continue
+		}
 		det, err := c.Show(ctx, vm.Name)
 		if err != nil || det.Directory == "" {
 			continue
@@ -380,7 +390,12 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 	if d == nil || d.Name == "" {
 		return
 	}
-	d.GuestToolsAttached = reims.HasGuestToolsArgs(d.ExtraArgs)
+	if d.DriverID != "" && d.DriverID != driver.BuiltinReimsMacOSDriverID {
+		iso, _ := d.DriverData["guest_tools_iso"].(string)
+		d.GuestToolsAttached = strings.TrimSpace(iso) != ""
+	} else {
+		d.GuestToolsAttached = reims.HasGuestToolsArgs(d.ExtraArgs)
+	}
 	d.GuestToolsDisabled = !a.guestToolsEnabled()
 	sharedDir := a.vmSharedDir(d.Name)
 	d.SharedDir = sharedDir
@@ -462,11 +477,161 @@ func (a *App) syncGuestTools(c *reims.Client, name string, cur *reims.VMDetail, 
 	a.pruneStagedGuestToolsImages(name, imgPath)
 }
 
+func (a *App) linuxGuestToolsISOPath(name string) string {
+	a.mu.Lock()
+	cacheDir := a.cfg.XDGCacheDir()
+	a.mu.Unlock()
+	return filepath.Join(cacheDir, "guest-tools-"+name+".iso")
+}
+
+func (a *App) stagedLinuxGuestToolsISOPath(name string) string {
+	a.mu.Lock()
+	cacheDir := a.cfg.XDGCacheDir()
+	a.mu.Unlock()
+	return filepath.Join(cacheDir, fmt.Sprintf("guest-tools-%s.%d.iso", name, time.Now().UnixNano()))
+}
+
+func (a *App) syncDriverGuestTools(drv driver.Driver, info driver.VMInfo) {
+	if info.Directory == "" || !a.guestToolsEnabled() {
+		return
+	}
+	epoch := a.vmDeleteEpoch(info.Name)
+	srv, port, err := a.ensureGuestToolsBridge()
+	if err != nil {
+		a.emitLog(info.Name, "Warning: could not start Guest Tools bridge: "+err.Error())
+		return
+	}
+	sharedDir := a.vmSharedDir(info.Name)
+	_ = os.MkdirAll(sharedDir, 0o755)
+	cfg, err := a.loadAndRegisterGuestTools(srv, port, info.Directory, info.Name, epoch)
+	if err != nil {
+		a.emitLog(info.Name, "Warning: could not register Guest Tools config: "+err.Error())
+		return
+	}
+	attachedISO, _ := info.DriverData["guest_tools_iso"].(string)
+	if strings.TrimSpace(attachedISO) == "" {
+		return
+	}
+	canonical := a.linuxGuestToolsISOPath(info.Name)
+	if err := guesttools.BuildLinuxToolsISO(canonical, cfg); err != nil {
+		a.emitLog(info.Name, "Warning: could not refresh LEMONTOOLS ISO: "+err.Error())
+		return
+	}
+	if canonical != attachedISO {
+		if ad, ok := drv.(driver.ActionDriver); ok {
+			_, _ = ad.InvokeAction(context.Background(), info.Name, "attach_guest_tools", map[string]any{"iso_path": canonical})
+		}
+	}
+}
+
+func (a *App) attachDriverGuestTools(drv driver.Driver, info driver.VMInfo, epoch uint64) error {
+	ad, ok := drv.(driver.ActionDriver)
+	if !ok {
+		return fmt.Errorf("driver %s does not support Guest Tools attachment", drv.ID())
+	}
+	srv, port, err := a.ensureGuestToolsBridge()
+	if err != nil {
+		return err
+	}
+	sharedDir := a.vmSharedDir(info.Name)
+	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+		return err
+	}
+	cfg, err := a.loadAndRegisterGuestTools(srv, port, info.Directory, info.Name, epoch)
+	if err != nil {
+		return err
+	}
+	running := info.State == "running"
+	existingISO, _ := info.DriverData["guest_tools_iso"].(string)
+	alreadyAttached := strings.TrimSpace(existingISO) != ""
+	canonicalPath := a.linuxGuestToolsISOPath(info.Name)
+	isoPath := canonicalPath
+	if running && alreadyAttached {
+		isoPath = a.stagedLinuxGuestToolsISOPath(info.Name)
+	}
+	if err := guesttools.BuildLinuxToolsISO(isoPath, cfg); err != nil {
+		if isoPath == canonicalPath {
+			staged := a.stagedLinuxGuestToolsISOPath(info.Name)
+			if sErr := guesttools.BuildLinuxToolsISO(staged, cfg); sErr == nil {
+				isoPath = staged
+				err = nil
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("build LEMONTOOLS ISO: %w", err)
+		}
+	}
+	res, err := ad.InvokeAction(a.baseCtx(), info.Name, "attach_guest_tools", map[string]any{"iso_path": isoPath})
+	if err != nil {
+		return err
+	}
+	hotplugged := false
+	if m, ok := res.(map[string]any); ok {
+		hotplugged, _ = m["hotplugged"].(bool)
+	}
+	if running && !hotplugged {
+		a.updateGuestToolsPending(info.Name, true, alreadyAttached, true)
+	} else {
+		a.mu.Lock()
+		if cur := a.pendingChanges[info.Name]; len(cur) > 0 {
+			filtered := cur[:0]
+			for _, p := range cur {
+				if p.Field != "guest_tools" {
+					filtered = append(filtered, p)
+				}
+			}
+			if len(filtered) == 0 {
+				delete(a.pendingChanges, info.Name)
+			} else {
+				a.pendingChanges[info.Name] = filtered
+			}
+		}
+		a.mu.Unlock()
+	}
+	modeNote := "next start"
+	if hotplugged {
+		modeNote = "hot-plugged live via USB"
+	}
+	a.emitLog(info.Name, fmt.Sprintf("Guest Tools ISO (LEMONTOOLS) attached (%s) on 127.0.0.1:%d; shared folder: %s", modeNote, port, sharedDir))
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return nil
+}
+
+func (a *App) detachDriverGuestTools(drv driver.Driver, info driver.VMInfo) error {
+	ad, ok := drv.(driver.ActionDriver)
+	if !ok {
+		return fmt.Errorf("driver %s does not support Guest Tools detachment", drv.ID())
+	}
+	existingISO, _ := info.DriverData["guest_tools_iso"].(string)
+	alreadyAttached := strings.TrimSpace(existingISO) != ""
+	res, err := ad.InvokeAction(a.baseCtx(), info.Name, "detach_guest_tools", nil)
+	if err != nil {
+		return err
+	}
+	hotUnplugged := false
+	if m, ok := res.(map[string]any); ok {
+		hotUnplugged, _ = m["hot_unplugged"].(bool)
+	}
+	if info.State == "running" && alreadyAttached && !hotUnplugged {
+		a.updateGuestToolsPending(info.Name, false, alreadyAttached, false)
+	}
+	a.emitLog(info.Name, "Guest Tools ISO (LEMONTOOLS) ejected; clipboard & shared folder bridge remains active")
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return nil
+}
+
 // AttachGuestTools prepares the per-VM Bearer token, ensures the shared folder
 // and localhost bridge are active, builds the read-only REIMSTOOLS HFS+ disk,
 // and attaches it to the VM via `reims-ctl set --extra-args`.
 func (a *App) AttachGuestTools(name string) error {
 	epoch := a.vmDeleteEpoch(name)
+	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		return a.attachDriverGuestTools(drv, info, epoch)
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -537,6 +702,9 @@ func (a *App) AttachGuestTools(name string) error {
 // DetachGuestTools removes the REIMSTOOLS installer USB disk from QEMU
 // extra-args while keeping the background clipboard/shared-folder bridge active.
 func (a *App) DetachGuestTools(name string) error {
+	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		return a.detachDriverGuestTools(drv, info)
+	}
 	c, err := a.client()
 	if err != nil {
 		return err

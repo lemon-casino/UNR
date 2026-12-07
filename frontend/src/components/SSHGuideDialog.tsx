@@ -1,7 +1,7 @@
 import { Activity, Check, Copy, Keyboard, Play, RotateCw, Terminal } from 'lucide-react'
 import React, { useEffect, useRef } from 'react'
 import { I18nKey, t } from '../i18n'
-import { MACOS_ENABLE_SSH_CMD } from '../lib/format'
+import { LINUX_ENABLE_SSH_CMD, MACOS_ENABLE_SSH_CMD } from '../lib/format'
 import { Locale, PendingChange, SSHProbeResult } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -11,6 +11,7 @@ interface Props {
   locale: Locale
   vmName: string
   displayName: string
+  isMacOS?: boolean
   state: string
   networkOn: boolean
   sshPort: number
@@ -28,10 +29,11 @@ interface Props {
 }
 
 export const SSHGuideDialog: React.FC<Props> = ({
-  locale, vmName, displayName, state, networkOn, sshPort, sshCommandText, sshProbe, sshProbeBusy,
+  locale, vmName, displayName, isMacOS = true, state, networkOn, sshPort, sshCommandText, sshProbe, sshProbeBusy,
   pending, busyAction, onClose, onAction, onCheckSSH, onOpenTerminal, onCopy, onTypeText,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const enableCmd = isMacOS ? MACOS_ENABLE_SSH_CMD : LINUX_ENABLE_SSH_CMD
   const running = state === 'running'
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
   const busy = busyAction !== undefined || transitioning
@@ -72,7 +74,7 @@ export const SSHGuideDialog: React.FC<Props> = ({
     badgeText = tr('sshDialogPortClosedBadge', { port: sshProbe.port || sshPort })
   } else if (sshProbe?.status === 'guest_ssh_disabled') {
     badgeTone = 'err'
-    badgeText = tr('sshDialogGuestOffBadge')
+    badgeText = tr(isMacOS ? 'sshDialogGuestOffBadge' : 'sshDialogLinuxGuestOffBadge')
   } else {
     badgeTone = 'idle'
     badgeText = tr('sshStatusPending')
@@ -84,16 +86,16 @@ export const SSHGuideDialog: React.FC<Props> = ({
   } else if (!networkOn) {
     step1Desc = tr('sshDialogStep1NetOff')
   } else if (!running) {
-    step1Desc = tr('sshDialogStep1Stopped', { port: sshPort })
+    step1Desc = tr(isMacOS ? 'sshDialogStep1Stopped' : 'sshDialogLinuxStep1Stopped', { port: sshPort })
   } else if (portNeedsRestart) {
-    step1Desc = tr('sshDialogStep1Restart', { port: sshPort })
+    step1Desc = tr(isMacOS ? 'sshDialogStep1Restart' : 'sshDialogLinuxStep1Restart', { port: sshPort })
   } else {
-    step1Desc = tr('sshDialogStep1Ready', { port: sshPort })
+    step1Desc = tr(isMacOS ? 'sshDialogStep1Ready' : 'sshDialogLinuxStep1Ready', { port: sshPort })
   }
 
   return (
     <Modal
-      title={tr('sshDialogTitle')}
+      title={tr(isMacOS ? 'sshDialogTitle' : 'sshDialogLinuxTitle')}
       subtitle={displayName || vmName}
       closeLabel={tr('close')}
       className="gt-dialog"
@@ -143,15 +145,15 @@ export const SSHGuideDialog: React.FC<Props> = ({
             <li className={`gt-step${!step1Done ? ' is-muted' : ''}`}>
               <span className="gt-step-num" aria-hidden="true">2</span>
               <div className="gt-step-body">
-                <div className="gt-step-title">{tr('sshDialogStep2Title')}</div>
-                <p className="gt-step-desc">{tr('sshDialogStep2Desc')}</p>
+                <div className="gt-step-title">{tr(isMacOS ? 'sshDialogStep2Title' : 'sshDialogLinuxStep2Title')}</div>
+                <p className="gt-step-desc">{tr(isMacOS ? 'sshDialogStep2Desc' : 'sshDialogLinuxStep2Desc')}</p>
                 <div className="cmd-line cmd-line-spaced">
-                  <code title={MACOS_ENABLE_SSH_CMD}>{MACOS_ENABLE_SSH_CMD}</code>
+                  <code title={enableCmd}>{enableCmd}</code>
                   <IconButton
                     small
                     label={tr('copy')}
                     icon={<Copy size={13} />}
-                    onClick={() => onCopy(MACOS_ENABLE_SSH_CMD)}
+                    onClick={() => onCopy(enableCmd)}
                   />
                   {step1Done && (
                     <IconButton
@@ -160,11 +162,11 @@ export const SSHGuideDialog: React.FC<Props> = ({
                       icon={<Keyboard size={13} />}
                       busy={busyAction === 'type'}
                       disabled={busy}
-                      onClick={() => onTypeText(MACOS_ENABLE_SSH_CMD)}
+                      onClick={() => onTypeText(enableCmd)}
                     />
                   )}
                 </div>
-                <p className="gt-step-hint">{tr('sshDialogStep2GuiHint')}</p>
+                <p className="gt-step-hint">{tr(isMacOS ? 'sshDialogStep2GuiHint' : 'sshDialogLinuxStep2GuiHint')}</p>
                 {step1Done && (
                   <p className="gt-step-hint">{tr('sshDialogStep2Waiting')}</p>
                 )}

@@ -287,6 +287,16 @@ func SendPasteShortcut(ctx context.Context, vmDir string) error {
 	return PressCombo(ctx, q, 25*time.Millisecond, "v", "meta_l")
 }
 
+// SendCtrlV sends Ctrl+V over QMP for non-macOS guests (Linux / Windows).
+func SendCtrlV(ctx context.Context, vmDir string) error {
+	q, err := Dial(ctx, "unix", SocketPath(vmDir))
+	if err != nil {
+		return err
+	}
+	defer q.Close()
+	return PressCombo(ctx, q, 25*time.Millisecond, "v", "ctrl")
+}
+
 // PressComboWithRelease releases any source modifiers already held in QEMU's
 // virtual keyboard (e.g. ctrl from a translated Windows Ctrl+C), then presses
 // targetMods + targetKey and releases them in reverse order. Any error or

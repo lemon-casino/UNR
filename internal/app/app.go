@@ -382,15 +382,21 @@ func (a *App) pollVMs(ctx context.Context) {
 		runningCount := 0
 		var b strings.Builder
 		var imeTargets []host.IMETarget
+		var macShortcutTargets []host.IMETarget
 		for _, vm := range vms {
 			if vm.State == "running" {
 				runningCount++
 				if vm.PID != nil && *vm.PID > 0 {
-					imeTargets = append(imeTargets, host.IMETarget{
+					target := host.IMETarget{
 						VMName: vm.Name,
 						VMDir:  vm.Dir,
 						PID:    uint32(*vm.PID),
-					})
+					}
+					imeTargets = append(imeTargets, target)
+					// macOS Ctrl->Cmd remapping must never hijack Linux/Windows Ctrl+C/Ctrl+V.
+					if !isNonMacOSVM(vm) {
+						macShortcutTargets = append(macShortcutTargets, target)
+					}
 				}
 			}
 			if tr, ok := a.transitions[vm.Name]; ok {
@@ -500,7 +506,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			ib.SetTargets(imeTargets)
 		}
 		a.syncInputTargets(imeTargets)
-		a.syncShortcutTargets(imeTargets)
+		a.syncShortcutTargets(macShortcutTargets)
 		a.syncDragDropTargets(imeTargets)
 		a.syncFullscreenHotkeyTargets()
 		if tm != nil {
@@ -845,7 +851,9 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 
 func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
-		return vmInfoToDetail(drv, info), nil
+		d := vmInfoToDetail(drv, info)
+		a.populateGuestToolsDetail(&d, epoch)
+		return d, nil
 	}
 	c, err := a.client()
 	if err != nil {

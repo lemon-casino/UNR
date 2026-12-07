@@ -45,6 +45,7 @@ import {
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { I18nKey, localeDir, locText, parseAppError, t } from '../i18n'
 import {
+  LINUX_ENABLE_SSH_CMD,
   MACOS_ENABLE_SSH_CMD,
   controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatResolutionLabel, formatUptime, graphicsLabel,
   parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
@@ -55,7 +56,7 @@ import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions,
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
-import { GUEST_TOOLS_INSTALL_CMD, GUEST_TOOLS_TARGET_VERSION, GuestToolsDialog } from './GuestToolsDialog'
+import { GUEST_TOOLS_INSTALL_CMD, GUEST_TOOLS_TARGET_VERSION, GuestToolsDialog, LINUX_GUEST_TOOLS_INSTALL_CMD } from './GuestToolsDialog'
 import { SSHGuideDialog } from './SSHGuideDialog'
 import { VersionArt } from './VersionArt'
 
@@ -1230,7 +1231,7 @@ export const VMPage: React.FC<Props> = ({
         } else if (needsUpgrade) {
           gtTone = 'warn'
           gtStatus = tr('gtStatusUpgrade')
-          gtTip = `${tr('gtDialogVersionBadge', { cur: gtAgentVersion, target: GUEST_TOOLS_TARGET_VERSION })} · ${tr('guestToolsUpgradeHint')}`
+          gtTip = `${tr('gtDialogVersionBadge', { cur: gtAgentVersion, target: GUEST_TOOLS_TARGET_VERSION })} · ${tr(isMacOS ? 'guestToolsUpgradeHint' : 'gtLinuxUpgradeHint')}`
         } else if (gtConnected) {
           gtTone = 'ok'
           gtStatus = gtAgentVersion > 0
@@ -1270,6 +1271,9 @@ export const VMPage: React.FC<Props> = ({
           sshPortPending || sshProbe?.status === 'guest_ssh_disabled' || sshProbe?.status === 'port_closed'
         )
         const showSSHEnableCmd = running && !sshPortPending && sshProbe?.status === 'guest_ssh_disabled'
+        const enableSSHCmd = isMacOS ? MACOS_ENABLE_SSH_CMD : LINUX_ENABLE_SSH_CMD
+        const gtInstallCmd = isMacOS ? GUEST_TOOLS_INSTALL_CMD : LINUX_GUEST_TOOLS_INSTALL_CMD
+        const guestShareLabel = isMacOS ? '~/Desktop/ReimsShare' : '~/Lemon-Shared'
 
         return (
           <section className="section" aria-labelledby="conn-title">
@@ -1397,19 +1401,19 @@ export const VMPage: React.FC<Props> = ({
                   {showSSHEnableCmd && (
                     <div className="conn-row conn-sub">
                       <div className="conn-main">
-                        <span className="conn-meta">{tr('sshEnableSub')}</span>
+                        <span className="conn-meta">{tr(isMacOS ? 'sshEnableSub' : 'sshEnableLinuxSub')}</span>
                       </div>
                       <div className="conn-ctrl conn-ctrl-grow">
                         <div className="ssh-pill">
-                          <code title={MACOS_ENABLE_SSH_CMD}>{MACOS_ENABLE_SSH_CMD}</code>
-                          <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(MACOS_ENABLE_SSH_CMD)} />
+                          <code title={enableSSHCmd}>{enableSSHCmd}</code>
+                          <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(enableSSHCmd)} />
                           <IconButton
                             small
                             label={tr('typeIntoVM')}
                             icon={<Keyboard size={13} />}
                             busy={busyAction === 'type'}
                             disabled={busy}
-                            onClick={() => onTypeText(MACOS_ENABLE_SSH_CMD)}
+                            onClick={() => onTypeText(enableSSHCmd)}
                           />
                         </div>
                       </div>
@@ -1461,7 +1465,7 @@ export const VMPage: React.FC<Props> = ({
               {tools && showPendingSub && (
                 <div className="conn-row conn-sub">
                   <div className="conn-main">
-                    <span className="conn-meta">{tr('gtInstallPendingSub')}</span>
+                    <span className="conn-meta">{tr(isMacOS ? 'gtInstallPendingSub' : 'gtLinuxInstallPendingSub')}</span>
                   </div>
                   <div className="conn-ctrl">
                     <Button
@@ -1478,14 +1482,14 @@ export const VMPage: React.FC<Props> = ({
               {tools && showInstallCmd && (
                 <div className="conn-row conn-sub">
                   <div className="conn-main">
-                    <span className="conn-meta">{tr(running ? 'gtInstallSub' : 'gtInstallStoppedSub')}</span>
+                    <span className="conn-meta">{tr(running ? (isMacOS ? 'gtInstallSub' : 'gtLinuxInstallSub') : (isMacOS ? 'gtInstallStoppedSub' : 'gtLinuxInstallStoppedSub'))}</span>
                   </div>
                   <div className="conn-ctrl conn-ctrl-grow">
                     <div className="ssh-pill">
-                      <code title={GUEST_TOOLS_INSTALL_CMD}>{GUEST_TOOLS_INSTALL_CMD}</code>
-                      <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(GUEST_TOOLS_INSTALL_CMD)} />
+                      <code title={gtInstallCmd}>{gtInstallCmd}</code>
+                      <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(gtInstallCmd)} />
                       {running && (
-                        <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(GUEST_TOOLS_INSTALL_CMD)} />
+                        <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(gtInstallCmd)} />
                       )}
                     </div>
                   </div>
@@ -1495,7 +1499,7 @@ export const VMPage: React.FC<Props> = ({
                 <div className="conn-row">
                   <div className="conn-main">
                     <span className="conn-title">{tr('sharedFolder')}</span>
-                    <span className="conn-meta mono" title="~/Desktop/ReimsShare">~/Desktop/ReimsShare</span>
+                    <span className="conn-meta mono" title={guestShareLabel}>{guestShareLabel}</span>
                   </div>
                   <div className="conn-ctrl">
                     <Button icon={<Upload size={13} aria-hidden="true" />} disabled={busy} onClick={onDeliverFile}>{tr('deliverFileShort')}</Button>
@@ -1503,7 +1507,7 @@ export const VMPage: React.FC<Props> = ({
                   </div>
                 </div>
               )}
-              {tools && !gtOff && (
+              {isMacOS && tools && !gtOff && (
                 <div className="conn-row">
                   <div className="conn-main">
                     <span className="conn-title">{tr('guestToolsPreventSleep')}</span>
@@ -1731,7 +1735,7 @@ export const VMPage: React.FC<Props> = ({
       )}
 
       {/* These keys only work inside the VM window, so they show while it runs. */}
-      {detail && running && (detail.graphics === 'vmware-svga' ? (
+      {detail && running && (!isMacOS || detail.graphics === 'vmware-svga' ? (
         <p className="vm-footnote">
           <kbd>Ctrl+Alt+F</kbd> {tr('shortcutBarFullscreen')}
           <span className="sep">·</span>
@@ -1780,6 +1784,7 @@ export const VMPage: React.FC<Props> = ({
           locale={locale}
           vmName={name}
           displayName={shownName}
+          isMacOS={isMacOS}
           state={state}
           networkOn={!!detail.network}
           sshPort={detail.ssh_port}

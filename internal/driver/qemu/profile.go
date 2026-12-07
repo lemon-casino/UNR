@@ -53,6 +53,7 @@ func LinuxProfile() OSProfile {
 			driver.CapUEFIISO,
 			driver.CapVirtioGPU,
 			driver.CapClipboard,
+			driver.CapGuestTools,
 		},
 		DefaultCPUs:       4,
 		DefaultMemory:     "4G",

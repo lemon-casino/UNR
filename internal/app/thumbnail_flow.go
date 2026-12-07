@@ -11,12 +11,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
@@ -225,24 +227,33 @@ func (a *App) CopyVMScreenshot(name string) error {
 	mu.Lock()
 	defer mu.Unlock()
 
-	a.mu.Lock()
-	tmp := a.cfg.TempDir()
-	a.mu.Unlock()
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		return err
+	var img image.Image
+	if isNonMacOSVM(vm) && vm.PID != nil && *vm.PID > 0 {
+		if captured, capErr := host.CaptureProcessWindow(uint32(*vm.PID)); capErr == nil && captured != nil {
+			img = captured
+		}
 	}
-	raw := filepath.Join(tmp, "screenshot-"+name)
-	defer os.Remove(raw)
+	if img == nil {
+		a.mu.Lock()
+		tmp := a.cfg.TempDir()
+		a.mu.Unlock()
+		if err := os.MkdirAll(tmp, 0o755); err != nil {
+			return err
+		}
+		raw := filepath.Join(tmp, "screenshot-"+name)
+		defer os.Remove(raw)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	format, err := a.screendumpVM(ctx, vm.Dir, raw)
-	if err != nil {
-		return fmt.Errorf("capture screen: %w", err)
-	}
-	img, err := thumb.Load(raw, format)
-	if err != nil {
-		return fmt.Errorf("decode screen: %w", err)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		format, err := a.screendumpVM(ctx, vm.Dir, raw)
+		if err != nil {
+			return fmt.Errorf("capture screen: %w", err)
+		}
+		decoded, err := thumb.Load(raw, format)
+		if err != nil {
+			return fmt.Errorf("decode screen: %w", err)
+		}
+		img = decoded
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
@@ -272,24 +283,36 @@ func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 	if vm.PID != nil && *vm.PID > 0 && host.ForegroundPID() == uint32(*vm.PID) {
 		return VMThumbnail{}, false
 	}
-	a.mu.Lock()
-	tmp := a.cfg.TempDir()
-	a.mu.Unlock()
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		return VMThumbnail{}, false
+	var img image.Image
+	// Non-macOS VirtIO-GPU 3D (VirGL/Venus) renders into an OpenGL scanout on
+	// the SDL2 window; QMP screendump only reads the stale 2D VGA surface
+	// (frozen on UEFI TianoCore). Prefer live DWM window capture when available.
+	if isNonMacOSVM(vm) && vm.PID != nil && *vm.PID > 0 {
+		if captured, capErr := host.CaptureProcessWindow(uint32(*vm.PID)); capErr == nil && captured != nil {
+			img = thumb.Scale(captured, thumbWidth)
+		}
 	}
-	raw := filepath.Join(tmp, "screendump-"+name)
-	defer os.Remove(raw)
+	if img == nil {
+		a.mu.Lock()
+		tmp := a.cfg.TempDir()
+		a.mu.Unlock()
+		if err := os.MkdirAll(tmp, 0o755); err != nil {
+			return VMThumbnail{}, false
+		}
+		raw := filepath.Join(tmp, "screendump-"+name)
+		defer os.Remove(raw)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	format, err := a.screendumpVM(ctx, vm.Dir, raw)
-	if err != nil {
-		return VMThumbnail{}, false
-	}
-	img, err := thumb.LoadPreview(raw, format, thumbWidth)
-	if err != nil || img == nil {
-		return VMThumbnail{}, false
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		format, err := a.screendumpVM(ctx, vm.Dir, raw)
+		if err != nil {
+			return VMThumbnail{}, false
+		}
+		loaded, err := thumb.LoadPreview(raw, format, thumbWidth)
+		if err != nil || loaded == nil {
+			return VMThumbnail{}, false
+		}
+		img = loaded
 	}
 	jpg, err := thumb.JPEG(img, 80)
 	if err != nil {
@@ -306,6 +329,10 @@ func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 		CapturedAt: time.Now().UnixMilli(),
 		Live:       true,
 	}, true
+}
+
+func isNonMacOSVM(vm reims.VMListItem) bool {
+	return vm.DriverID != "" && vm.DriverID != driver.BuiltinReimsMacOSDriverID
 }
 
 func readThumb(path string, live bool) VMThumbnail {

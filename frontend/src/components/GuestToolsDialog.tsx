@@ -8,6 +8,8 @@ import type { VMAction } from './VMPage'
 
 export const GUEST_TOOLS_TARGET_VERSION = 23
 export const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
+export const LINUX_GUEST_TOOLS_INSTALL_CMD =
+  `sh -c 'd=$(findmnt -rn -o TARGET LABEL=LEMONTOOLS 2>/dev/null | head -n1); [ -n "$d" ] || { d=/tmp/lemontools; mkdir -p "$d" && sudo mount -o ro LABEL=LEMONTOOLS "$d"; }; sh "$d/install.sh"'`
 
 interface Props {
   locale: Locale
@@ -28,6 +30,8 @@ export const GuestToolsDialog: React.FC<Props> = ({
   locale, vmName, displayName, state, detail, stats, pending, busyAction, onClose, onAction, onCopy, onTypeText,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const isMacOS = !detail.driver_id || detail.driver_id === 'builtin.driver.reims-macos'
+  const installCmd = isMacOS ? GUEST_TOOLS_INSTALL_CMD : LINUX_GUEST_TOOLS_INSTALL_CMD
   const running = state === 'running'
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
   const busy = busyAction !== undefined || transitioning
@@ -57,15 +61,15 @@ export const GuestToolsDialog: React.FC<Props> = ({
   if (restarting) {
     step1Desc = tr('gtDialogRestarting')
   } else if (gtAttachPending) {
-    step1Desc = tr('gtDialogStep1PendingRestart')
+    step1Desc = tr(isMacOS ? 'gtDialogStep1PendingRestart' : 'gtDialogLinuxStep1PendingRestart')
   } else if (diskLiveInRunningVM) {
-    step1Desc = tr('gtDialogStep1AttachedLive')
+    step1Desc = tr(isMacOS ? 'gtDialogStep1AttachedLive' : 'gtDialogLinuxStep1AttachedLive')
   } else if (gtAttached && !running) {
-    step1Desc = tr('gtDialogStep1AttachedStopped')
+    step1Desc = tr(isMacOS ? 'gtDialogStep1AttachedStopped' : 'gtDialogLinuxStep1AttachedStopped')
   } else if (running) {
-    step1Desc = tr('gtDialogStep1NotAttachedRunning')
+    step1Desc = tr(isMacOS ? 'gtDialogStep1NotAttachedRunning' : 'gtDialogLinuxStep1NotAttachedRunning')
   } else {
-    step1Desc = tr('gtDialogStep1NotAttachedStopped')
+    step1Desc = tr(isMacOS ? 'gtDialogStep1NotAttachedStopped' : 'gtDialogLinuxStep1NotAttachedStopped')
   }
 
   return (
@@ -90,7 +94,7 @@ export const GuestToolsDialog: React.FC<Props> = ({
               <Check size={15} className="notice-icon" aria-hidden="true" />
               <span className="notice-text">
                 <span className="notice-title">{tr('gtDialogUpToDateTitle', { ver: gtAgentVersion || GUEST_TOOLS_TARGET_VERSION })}</span>
-                <span className="notice-sub">{tr('gtDialogUpToDateDesc')}</span>
+                <span className="notice-sub">{tr(isMacOS ? 'gtDialogUpToDateDesc' : 'gtDialogLinuxUpToDateDesc')}</span>
               </span>
             </span>
           </div>
@@ -101,7 +105,7 @@ export const GuestToolsDialog: React.FC<Props> = ({
                 {step1Done ? <Check size={12} /> : '1'}
               </span>
               <div className="gt-step-body">
-                <div className="gt-step-title">{tr('gtDialogStep1Title')}</div>
+                <div className="gt-step-title">{tr(isMacOS ? 'gtDialogStep1Title' : 'gtDialogLinuxStep1Title')}</div>
                 <p className="gt-step-desc">{step1Desc}</p>
                 {diskLiveInRunningVM && needsUpgrade && (
                   <div className="gt-step-inline">
@@ -122,15 +126,15 @@ export const GuestToolsDialog: React.FC<Props> = ({
             <li className={`gt-step${!diskLiveInRunningVM ? ' is-muted' : ''}`}>
               <span className="gt-step-num" aria-hidden="true">2</span>
               <div className="gt-step-body">
-                <div className="gt-step-title">{tr('gtDialogStep2Title')}</div>
-                <p className="gt-step-desc">{tr('gtDialogStep2Desc')}</p>
+                <div className="gt-step-title">{tr(isMacOS ? 'gtDialogStep2Title' : 'gtDialogLinuxStep2Title')}</div>
+                <p className="gt-step-desc">{tr(isMacOS ? 'gtDialogStep2Desc' : 'gtDialogLinuxStep2Desc')}</p>
                 <div className="cmd-line cmd-line-spaced">
-                  <code title={GUEST_TOOLS_INSTALL_CMD}>{GUEST_TOOLS_INSTALL_CMD}</code>
+                  <code title={installCmd}>{installCmd}</code>
                   <IconButton
                     small
                     label={tr('copy')}
                     icon={<Copy size={13} />}
-                    onClick={() => onCopy(GUEST_TOOLS_INSTALL_CMD)}
+                    onClick={() => onCopy(installCmd)}
                   />
                   {diskLiveInRunningVM && (
                     <IconButton
@@ -139,7 +143,7 @@ export const GuestToolsDialog: React.FC<Props> = ({
                       icon={<Keyboard size={13} />}
                       busy={busyAction === 'type'}
                       disabled={busy}
-                      onClick={() => onTypeText(GUEST_TOOLS_INSTALL_CMD)}
+                      onClick={() => onTypeText(installCmd)}
                     />
                   )}
                 </div>
@@ -168,15 +172,16 @@ export const GuestToolsDialog: React.FC<Props> = ({
           {!upToDate && !gtAttached && running && (
             <>
               <Button
+                variant={isMacOS ? 'secondary' : 'primary'}
                 icon={<Disc size={13} aria-hidden="true" />}
                 busy={busyAction === 'attachGuestTools'}
                 disabled={busy}
                 onClick={() => onAction('attachGuestTools')}
               >
-                {tr('gtDialogAttachOnly')}
+                {tr(isMacOS ? 'gtDialogAttachOnly' : 'gtDialogAttachLive')}
               </Button>
               <Button
-                variant="primary"
+                variant={isMacOS ? 'primary' : 'secondary'}
                 icon={<RotateCw size={13} aria-hidden="true" />}
                 busy={busyAction === 'attachAndRestartGuestTools'}
                 disabled={busy}

@@ -187,6 +187,10 @@ export function sshCommand(port: number, user?: string): string {
 export const MACOS_ENABLE_SSH_CMD =
   "sudo sh -c 'launchctl enable system/com.openssh.sshd && (launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || launchctl kickstart -k system/com.openssh.sshd)'"
 
+/** Single-line Linux terminal command to enable and start OpenSSH on TCP port 22. */
+export const LINUX_ENABLE_SSH_CMD =
+  "sudo sh -c 'systemctl enable --now sshd 2>/dev/null || systemctl enable --now ssh 2>/dev/null || (command -v dnf >/dev/null && dnf install -y openssh-server && systemctl enable --now sshd) || (command -v apt-get >/dev/null && apt-get update && apt-get install -y openssh-server && systemctl enable --now ssh)'"
+
 export function formatBytes(bytes: number, locale?: Locale): string {
   if (!bytes || bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']

@@ -155,8 +155,9 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		)
 	}
 
-	// Input devices.
-	args = append(args, "-usb", "-device", "usb-kbd")
+	// Input devices on a multi-port USB 3.0 xHCI controller (leaves free ports
+	// for boot-time and live QMP hot-plug of the LEMONTOOLS Guest Tools image).
+	args = append(args, "-device", "qemu-xhci,id=xhci", "-device", "usb-kbd")
 	if profile.UseVirtioTablet {
 		args = append(args, "-device", "virtio-tablet-pci")
 	} else {
@@ -218,6 +219,15 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 			args = append(args,
 				"-drive", fmt.Sprintf("if=none,id=cidata,media=cdrom,readonly=on,file=%s", escapeQemuValue(ciPath)),
 				"-device", "ide-cd,drive=cidata",
+			)
+		}
+	}
+
+	if toolsISO := strings.TrimSpace(vmCfg.GuestToolsISO); toolsISO != "" {
+		if _, err := os.Stat(toolsISO); err == nil {
+			args = append(args,
+				"-drive", fmt.Sprintf("if=none,id=lemontools,media=cdrom,readonly=on,file=%s", escapeQemuValue(toolsISO)),
+				"-device", "usb-storage,drive=lemontools,id=lemontools-usb,removable=on",
 			)
 		}
 	}

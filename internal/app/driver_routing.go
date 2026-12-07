@@ -243,6 +243,7 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 	}
 
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
+	a.syncDriverGuestTools(drv, info)
 	a.emitLog(name, fmt.Sprintf("Starting %s (%s)...", name, drv.ID()))
 	if err := drv.Start(a.baseCtx(), name, w, w); err != nil {
 		a.mu.Lock()

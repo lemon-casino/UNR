@@ -66,8 +66,18 @@ func (a *App) initDragDropBridge() {
 			a.mu.Lock()
 			loc := i18n.EffectiveLocale(a.cfg.Locale)
 			a.mu.Unlock()
+			nonMac := false
+			if vm, ok := a.polledVM(vmName); ok && isNonMacOSVM(vm) {
+				nonMac = true
+			}
 			if strings.HasPrefix(strings.ToLower(string(loc)), "zh") {
+				if nonMac {
+					return "松开以复制到虚拟机桌面 · " + vmName
+				}
 				return "松开以复制到 macOS 桌面 · " + vmName
+			}
+			if nonMac {
+				return "Drop to copy to VM Desktop · " + vmName
 			}
 			return "Drop to copy to macOS Desktop · " + vmName
 		},
