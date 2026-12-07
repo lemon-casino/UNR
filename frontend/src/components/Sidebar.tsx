@@ -247,7 +247,7 @@ export const Sidebar: React.FC<Props> = ({
             )}
             {navBtn(
               PLUGINS_ID,
-              tr('sidebarPlugins'),
+              tr('navPlugins'),
               <Puzzle size={14} />,
               'nav-icon-plugins',
               safeMode ? tr('pluginSafeModeShort') : '',
@@ -255,7 +255,7 @@ export const Sidebar: React.FC<Props> = ({
             )}
             {navBtn(
               SETTINGS_ID,
-              tr('sidebarSettings'),
+              tr('navSettings'),
               <Settings size={14} />,
               'nav-icon-settings',
               '',

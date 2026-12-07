@@ -266,9 +266,9 @@ export const TitleMenus: React.FC<Props> = ({
             {item(tr('navOverview'), () => onNavigate(OVERVIEW_ID))}
             {item(tr('navFleet'), () => onNavigate(FLEET_ID))}
             {item(tr('navInstallers'), () => onNavigate(INSTALLERS_ID))}
-            {item(tr('sidebarPlugins'), () => onNavigate(PLUGINS_ID))}
             {item(tr('navRuntimes'), () => onNavigate(HOST_ID))}
-            {item(tr('sidebarSettings'), () => onNavigate(SETTINGS_ID))}
+            {item(tr('navPlugins'), () => onNavigate(PLUGINS_ID))}
+            {item(tr('navSettings'), () => onNavigate(SETTINGS_ID))}
           </>
         ), true)}
         {menu('help', tr('menuHelp'), (

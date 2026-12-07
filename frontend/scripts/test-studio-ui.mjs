@@ -84,3 +84,14 @@ test('Sidebar preserves UI Contract v1 required empty-state and footer hooks', (
   assert.ok(sidebarTsx.includes('data-rg-slot="empty.state"'), 'Sidebar must preserve empty.state slot')
   assert.ok(sidebarTsx.includes('data-rg-slot="sidebar.footer"'), 'Sidebar must preserve sidebar.footer slot')
 })
+
+test('Workspace sidebar navigation labels have uniform 4-character length in zh-CN', () => {
+  const zhCore = JSON.parse(
+    readFileSync(path.resolve(here, '..', '..', 'locales', 'zh-CN', 'core.json'), 'utf8')
+  )
+  const navKeys = ['navOverview', 'navFleet', 'navInstallers', 'navRuntimes', 'navPlugins', 'navSettings']
+  for (const key of navKeys) {
+    const val = typeof zhCore[key] === 'string' ? zhCore[key] : zhCore[key]?.message
+    assert.equal([...(val ?? '')].length, 4, `${key} ("${val}") should be exactly 4 Chinese characters`)
+  }
+})

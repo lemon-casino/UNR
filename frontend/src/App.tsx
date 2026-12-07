@@ -1350,9 +1350,9 @@ export const App: React.FC = () => {
                           : selected === INSTALLERS_ID
                             ? tr('navInstallers')
                             : selected === PLUGINS_ID
-                              ? tr('sidebarPlugins')
+                              ? tr('navPlugins')
                               : selected === SETTINGS_ID
-                                ? tr('sidebarSettings')
+                                ? tr('navSettings')
                                 : selected === ABOUT_ID
                                   ? tr('settingsAbout')
                                   : tr('navRuntimes')

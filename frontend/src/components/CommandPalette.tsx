@@ -108,8 +108,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       { id: FLEET_ID, label: tr('navFleet'), kw: 'vms fleet virtual machines cards table 虚拟机 管理', icon: <Monitor size={15} /> },
       { id: INSTALLERS_ID, label: tr('navInstallers'), kw: 'installers images iso macos 镜像 安装包', icon: <Download size={15} /> },
       { id: HOST_ID, label: tr('navRuntimes'), kw: 'runtime kernel whpx gpu hardware 硬件 内核 运行时', icon: <Cpu size={15} /> },
-      { id: PLUGINS_ID, label: tr('sidebarPlugins'), kw: 'plugins market themes 插件 主题', icon: <Puzzle size={15} /> },
-      { id: SETTINGS_ID, label: tr('sidebarSettings'), kw: 'settings preferences mcp about 设置 关于', icon: <Settings size={15} /> },
+      { id: PLUGINS_ID, label: tr('navPlugins'), kw: 'plugins market themes 插件 扩展 主题', icon: <Puzzle size={15} /> },
+      { id: SETTINGS_ID, label: tr('navSettings'), kw: 'settings preferences mcp about 偏好 设置 关于', icon: <Settings size={15} /> },
     ]
     for (const p of pages) {
       items.push({
