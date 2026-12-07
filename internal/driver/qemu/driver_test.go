@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/driver"
@@ -347,4 +349,109 @@ func TestInferDiskFormatAndExistingDiskValidation(t *testing.T) {
 	if !hasDisk || !hasMode {
 		t.Fatalf("expected disk_path and disk_mode validation issues, got %+v", issues)
 	}
+}
+
+func TestBuildLaunchSpecISOAndCloudInitUseDistinctIDEBuses(t *testing.T) {
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "ovmf-x64"}, true)
+
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "fedora-ci")
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	isoPath := filepath.Join(root, "fedora.iso")
+	if err := os.WriteFile(isoPath, []byte("iso"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ciPath := filepath.Join(vmDir, cloudInitFile)
+	if err := os.WriteFile(ciPath, []byte("cidata"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	vmCfg := VMConfig{
+		Name:         "fedora-ci",
+		OSKind:       "linux",
+		DriverID:     driver.BuiltinQemuLinuxDriverID,
+		CPUs:         4,
+		Memory:       "8G",
+		DiskFile:     defaultDisk,
+		DiskSize:     "40G",
+		Firmware:     "uefi",
+		Graphics:     "venus",
+		HostMem:      "4G",
+		ISOPath:      isoPath,
+		CloudInitISO: cloudInitFile,
+		Network:      true,
+	}
+	spec, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, vmCfg, host.Report{})
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec: %v", err)
+	}
+	joined := strings.Join(spec.Args, " ")
+	for _, want := range []string{
+		"-device ide-cd,bus=ide.0,drive=cd0,bootindex=1",
+		"-device ide-cd,bus=ide.1,drive=cidata",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args missing %q\nfull args: %s", want, joined)
+		}
+	}
+}
+
+func TestWaitForQemuReady(t *testing.T) {
+	t.Run("surfaces log tail when QEMU exits after 450ms", func(t *testing.T) {
+		dir := t.TempDir()
+		logPath := filepath.Join(dir, "qemu.log")
+		if err := os.WriteFile(logPath, []byte("qemu-system-x86_64.exe: Can't create IDE unit 1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var alive atomic.Bool
+		alive.Store(true)
+		go func() {
+			time.Sleep(120 * time.Millisecond)
+			alive.Store(false)
+		}()
+		err := waitForQemuReadyWith(
+			context.Background(),
+			1234,
+			filepath.Join(dir, "qmp.sock"),
+			logPath,
+			time.Second,
+			func(int) bool { return alive.Load() },
+			func(ctx context.Context, _ string) error {
+				<-ctx.Done()
+				return ctx.Err()
+			},
+		)
+		if err == nil || !strings.Contains(err.Error(), "Can't create IDE unit 1") {
+			t.Fatalf("err = %v, want QEMU log tail error", err)
+		}
+	})
+
+	t.Run("returns immediately once QMP responds", func(t *testing.T) {
+		dir := t.TempDir()
+		sock := filepath.Join(dir, "qmp.sock")
+		if err := os.WriteFile(sock, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		err := waitForQemuReadyWith(
+			context.Background(),
+			1234,
+			sock,
+			filepath.Join(dir, "qemu.log"),
+			2*time.Second,
+			func(int) bool { return true },
+			func(context.Context, string) error { return nil },
+		)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+			t.Fatalf("took %v, expected immediate return on QMP ready", elapsed)
+		}
+	})
 }

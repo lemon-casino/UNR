@@ -3,9 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -27,6 +30,31 @@ func TestReleaseVMThumbnailRemovesLock(t *testing.T) {
 	}
 	if got := vmThumbLock(name); got == first {
 		t.Fatal("released lock was reused")
+	}
+}
+
+func TestRemoveVMThumbnailDeletesCachedFileAndLock(t *testing.T) {
+	const name = "thumbnail-remove-test"
+	t.Cleanup(func() { releaseVMThumbnail(name) })
+	root := t.TempDir()
+	a := &App{cfg: &config.Config{DataRoot: root}}
+	thumb := a.thumbPath(name)
+	if err := os.MkdirAll(filepath.Dir(thumb), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(thumb, []byte("fake-jpeg"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = vmThumbLock(name)
+	a.removeVMThumbnail(name)
+	if _, err := os.Stat(thumb); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected cached thumbnail %s removed, stat err = %v", thumb, err)
+	}
+	thumbLocks.mu.Lock()
+	_, stillLocked := thumbLocks.locks[name]
+	thumbLocks.mu.Unlock()
+	if stillLocked {
+		t.Fatal("expected thumbnail lock removed")
 	}
 }
 

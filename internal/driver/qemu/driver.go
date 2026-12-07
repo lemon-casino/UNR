@@ -572,20 +572,10 @@ func (d *Driver) Start(ctx context.Context, name string, stdout, stderr io.Write
 	if err != nil {
 		return fmt.Errorf("launch QEMU: %w", err)
 	}
-	// Briefly verify QEMU did not crash immediately on bad args / WHPX / DLL init.
-	deadline := time.Now().Add(450 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if ctx.Err() != nil {
-			break
-		}
-		if !isProcessAlive(proc.Pid, "") {
-			tail := readTailLines(logPath, 20)
-			if tail != "" {
-				return fmt.Errorf("QEMU exited immediately after launch:\n%s", tail)
-			}
-			return errors.New("QEMU exited immediately after launch")
-		}
-		time.Sleep(50 * time.Millisecond)
+	// Verify QEMU finishes device/machine init (QMP answers) instead of
+	// exiting early on bad args, WHPX init, or DLL errors.
+	if err := waitForQemuReady(ctx, proc.Pid, spec.QMPSocket, logPath, 3*time.Second); err != nil {
+		return err
 	}
 
 	st := RuntimeState{
@@ -1166,4 +1156,82 @@ func tryHotUnplugToolsISO(ctx context.Context, sock string) bool {
 	time.Sleep(150 * time.Millisecond)
 	_ = conn.Execute("blockdev-del", map[string]any{"node-name": "lemontools-node"})
 	return true
+}
+
+func waitForQemuReady(ctx context.Context, pid int, qmpSock, logPath string, maxWait time.Duration) error {
+	return waitForQemuReadyWith(
+		ctx,
+		pid,
+		qmpSock,
+		logPath,
+		maxWait,
+		func(p int) bool { return isProcessAlive(p, "") },
+		func(dctx context.Context, sock string) error {
+			conn, err := qmp.Dial(dctx, "unix", sock)
+			if err != nil {
+				return err
+			}
+			_ = conn.Close()
+			return nil
+		},
+	)
+}
+
+func waitForQemuReadyWith(
+	ctx context.Context,
+	pid int,
+	qmpSock, logPath string,
+	maxWait time.Duration,
+	alive func(int) bool,
+	dialQMP func(context.Context, string) error,
+) error {
+	waitCtx, cancelWait := context.WithTimeout(ctx, maxWait)
+	defer cancelWait()
+
+	monDone := make(chan struct{})
+	go func() {
+		defer close(monDone)
+		ticker := time.NewTicker(50 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			if !alive(pid) {
+				cancelWait()
+				return
+			}
+			select {
+			case <-waitCtx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
+	if qmpSock != "" && dialQMP != nil {
+		for waitCtx.Err() == nil {
+			if _, err := os.Stat(qmpSock); err == nil {
+				if err := dialQMP(waitCtx, qmpSock); err == nil {
+					break
+				}
+			}
+			select {
+			case <-waitCtx.Done():
+			case <-time.After(60 * time.Millisecond):
+			}
+		}
+	} else {
+		<-waitCtx.Done()
+	}
+
+	cancelWait()
+	<-monDone
+
+	if !alive(pid) {
+		time.Sleep(30 * time.Millisecond)
+		tail := readTailLines(logPath, 20)
+		if tail != "" {
+			return fmt.Errorf("QEMU exited immediately after launch:\n%s", tail)
+		}
+		return errors.New("QEMU exited immediately after launch")
+	}
+	return nil
 }

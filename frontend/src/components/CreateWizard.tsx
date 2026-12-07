@@ -791,7 +791,7 @@ export const CreateWizard: React.FC<Props> = ({
                             setErr('')
                             setLin({
                               source_mode: s.mode,
-                              ...(s.mode === 'cloud' ? { cloud_init_enabled: true } : {}),
+                              cloud_init_enabled: s.mode === 'cloud',
                             })
                           }}
                         />

@@ -210,7 +210,7 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	if hasISO {
 		args = append(args,
 			"-drive", fmt.Sprintf("if=none,id=cd0,media=cdrom,readonly=on,file=%s", escapeQemuValue(isoPath)),
-			"-device", "ide-cd,drive=cd0,bootindex=1",
+			"-device", "ide-cd,bus=ide.0,drive=cd0,bootindex=1",
 		)
 	}
 
@@ -218,7 +218,7 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		if _, err := os.Stat(ciPath); err == nil {
 			args = append(args,
 				"-drive", fmt.Sprintf("if=none,id=cidata,media=cdrom,readonly=on,file=%s", escapeQemuValue(ciPath)),
-				"-device", "ide-cd,drive=cidata",
+				"-device", "ide-cd,bus=ide.1,drive=cidata",
 			)
 		}
 	}

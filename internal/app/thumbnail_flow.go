@@ -74,6 +74,22 @@ func releaseVMThumbnail(name string) {
 	mu.Unlock()
 }
 
+// removeVMThumbnail deletes the cached thumbnail JPEG for name while holding
+// its capture lock so a recreated VM with the same name never shows a stale
+// screenshot from the deleted instance.
+func (a *App) removeVMThumbnail(name string) {
+	path := a.thumbPath(name)
+	mu := vmThumbLock(name)
+	mu.Lock()
+	_ = os.Remove(path)
+	thumbLocks.mu.Lock()
+	if thumbLocks.locks[name] == mu {
+		delete(thumbLocks.locks, name)
+	}
+	thumbLocks.mu.Unlock()
+	mu.Unlock()
+}
+
 // GetVMThumbnail returns the VM's screen: a fresh frame while it runs, else
 // the last one saved. An empty DataURL means there is no frame to show.
 func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {

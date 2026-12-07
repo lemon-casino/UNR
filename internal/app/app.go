@@ -2215,7 +2215,7 @@ func (a *App) deleteVM(name string, keepFiles bool, deleteVM func(context.Contex
 	a.mu.Unlock()
 	a.forgetComputerUseOwnedVM(name)
 	releaseVMTyping(name)
-	releaseVMThumbnail(name)
+	a.removeVMThumbnail(name)
 	a.stopVMProxyRelay(name)
 	a.mu.Lock()
 	delMgr := a.pluginMgr

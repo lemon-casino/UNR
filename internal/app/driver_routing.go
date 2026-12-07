@@ -329,7 +329,7 @@ func (a *App) deleteDriverVM(drv driver.Driver, name string, keepFiles bool) err
 	mgr := a.pluginMgr
 	a.mu.Unlock()
 	releaseVMTyping(name)
-	releaseVMThumbnail(name)
+	a.removeVMThumbnail(name)
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMDeleted, plugin.VMEventPayload{
 			VMName:   name,
