@@ -26,6 +26,9 @@ var linuxInstallSh []byte
 //go:embed linux_uninstall.sh
 var linuxUninstallSh []byte
 
+//go:embed linux_gnome_ext.js
+var linuxGnomeExtJS []byte
+
 type linuxISOFile struct {
 	isoName    string
 	jolietName string
@@ -70,6 +73,11 @@ func BuildLinuxToolsISO(dstPath string, cfg VMConfig) error {
 			isoName:    "UNINST.SH;1",
 			jolietName: "uninstall.sh",
 			data:       bytes.ReplaceAll(linuxUninstallSh, []byte("\r\n"), []byte("\n")),
+		},
+		{
+			isoName:    "GNOMEEXT.JS;1",
+			jolietName: "gnome-clipboard-ext.js",
+			data:       bytes.ReplaceAll(linuxGnomeExtJS, []byte("\r\n"), []byte("\n")),
 		},
 	}
 

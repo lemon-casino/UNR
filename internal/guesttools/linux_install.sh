@@ -29,6 +29,49 @@ if [ -d "$HOME/Desktop" ] && [ ! -e "$HOME/Desktop/Lemon-Shared" ]; then
     ln -s "$SHARE_DIR" "$HOME/Desktop/Lemon-Shared" 2>/dev/null || true
 fi
 
+GNOME_EXT_UUID="lemon-clipboard@lemon-unr.local"
+GNOME_EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$GNOME_EXT_UUID"
+GNOME_EXT_INSTALLED=0
+
+# Install native GNOME Shell clipboard extension on GNOME desktops so Wayland
+# clipboard sync runs silently via Mutter's St.Clipboard (zero wl-clipboard Dock popups).
+if [ -f "$SRC_DIR/gnome-clipboard-ext.js" ] && { command -v gnome-shell >/dev/null 2>&1 || printf '%s' "${XDG_CURRENT_DESKTOP:-}" | grep -qi gnome; }; then
+    mkdir -p "$GNOME_EXT_DIR"
+    cp "$SRC_DIR/gnome-clipboard-ext.js" "$GNOME_EXT_DIR/extension.js"
+    cat > "$GNOME_EXT_DIR/metadata.json" <<'EOF'
+{
+  "uuid": "lemon-clipboard@lemon-unr.local",
+  "name": "Lemon-UNR Guest Clipboard",
+  "description": "Zero-popup bidirectional clipboard bridge for Lemon-UNR Linux Guest Tools on GNOME Wayland",
+  "version": 1,
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}
+EOF
+    if command -v gnome-extensions >/dev/null 2>&1; then
+        gnome-extensions enable "$GNOME_EXT_UUID" 2>/dev/null || true
+    fi
+    if command -v gsettings >/dev/null 2>&1; then
+        python3 - "$GNOME_EXT_UUID" <<'PYEOF' 2>/dev/null || true
+import ast, subprocess, sys
+uuid = sys.argv[1]
+def read_list(key):
+    raw = subprocess.check_output(["gsettings", "get", "org.gnome.shell", key], text=True).strip()
+    return [] if raw.startswith("@as") else list(ast.literal_eval(raw))
+def write_list(key, items):
+    val = "@as []" if not items else "[" + ", ".join(repr(x) for x in items) + "]"
+    subprocess.run(["gsettings", "set", "org.gnome.shell", key, val], check=False)
+disabled = read_list("disabled-extensions")
+if uuid in disabled:
+    write_list("disabled-extensions", [x for x in disabled if x != uuid])
+enabled = read_list("enabled-extensions")
+if uuid not in enabled:
+    enabled.append(uuid)
+    write_list("enabled-extensions", enabled)
+PYEOF
+    fi
+    GNOME_EXT_INSTALLED=1
+fi
+
 # Best-effort clipboard utility check (non-fatal if offline or sudo unavailable).
 ensure_clip_pkg() {
     pkg="$1"
@@ -75,7 +118,7 @@ RestartSec=2
 [Install]
 WantedBy=default.target
 EOF
-    systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS 2>/dev/null || true
+    systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XDG_CURRENT_DESKTOP 2>/dev/null || true
     systemctl --user daemon-reload
     systemctl --user enable --now lemon-guest-agent.service
     systemctl --user restart lemon-guest-agent.service
@@ -101,4 +144,12 @@ fi
 
 echo "Shared folder: $SHARE_DIR (and ~/Desktop/Lemon-Shared)"
 echo "WebDAV URL:    dav://10.0.2.2:${REIMS_HOST_PORT:-19847}/dav/${REIMS_VM:-linux}/"
-echo "Done! Clipboard sync, drag-and-drop to Desktop, and file sharing are now active."
+if [ "$GNOME_EXT_INSTALLED" -eq 1 ]; then
+    if command -v gdbus >/dev/null 2>&1 && gdbus call --session --dest org.lemonunr.GuestClipboard --object-path /org/lemonunr/GuestClipboard --method org.lemonunr.GuestClipboard.Ping >/dev/null 2>&1; then
+        echo "GNOME Wayland clipboard extension is active (zero Dock popups, full two-way sync)."
+    else
+        echo "Note (GNOME Wayland): Installed native clipboard extension ($GNOME_EXT_UUID)."
+        echo "  Log out and back in (or reboot the VM) once to enable zero-popup two-way clipboard sync."
+    fi
+fi
+echo "Done! Drag-and-drop to Desktop, file sharing, and clipboard sync are configured."

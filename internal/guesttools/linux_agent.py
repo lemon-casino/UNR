@@ -13,14 +13,18 @@ Provides:
   - Bidirectional shared folder sync between Windows <DataRoot>/shared/<vm> and ~/Lemon-Shared
 """
 
+import base64
 import hashlib
 import io
 import json
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tarfile
@@ -36,6 +40,9 @@ APP_DIR = pathlib.Path.home() / ".local" / "share" / "lemon-guest-tools"
 CONFIG_PATH = APP_DIR / "config"
 SHARE_DIR = pathlib.Path.home() / "Lemon-Shared"
 CLIP_STAGING_DIR = APP_DIR / "clipboard-files"
+CLIP_WRITE_TMP = APP_DIR / ".clip-write.tmp"
+GNOME_CLIP_BUS = "org.lemonunr.GuestClipboard"
+GNOME_CLIP_PATH = "/org/lemonunr/GuestClipboard"
 
 
 def log(msg: str) -> None:
@@ -71,41 +78,353 @@ def png_hash(data: bytes) -> str:
     return hashlib.sha256(b"png:" + data).hexdigest()
 
 
+DATA_CONTROL_INTERFACES = ("zwlr_data_control_manager_v1", "ext_data_control_manager_v1")
+
+
+def parse_wayland_globals_has_data_control(buf: bytes) -> tuple:
+    """Parse buffered Wayland wire messages; return (done, has_data_control, consumed)."""
+    off = 0
+    total = len(buf)
+    found = False
+    while off + 8 <= total:
+        obj_id, size_op = struct.unpack_from("<II", buf, off)
+        msg_size = size_op >> 16
+        opcode = size_op & 0xFFFF
+        if msg_size < 8:
+            return True, found, off
+        if off + msg_size > total:
+            break
+        # wl_registry (id=2) :: global (opcode=0)
+        if obj_id == 2 and opcode == 0 and msg_size >= 16:
+            _name, str_len = struct.unpack_from("<II", buf, off + 8)
+            if str_len > 0 and 16 + str_len <= msg_size:
+                raw_iface = buf[off + 16 : off + 16 + str_len].rstrip(b"\x00")
+                iface = raw_iface.decode("utf-8", "ignore")
+                if iface in DATA_CONTROL_INTERFACES:
+                    found = True
+        # wl_callback (id=3) :: done (opcode=0)
+        elif obj_id == 3 and opcode == 0:
+            return True, found, off + msg_size
+        off += msg_size
+    return False, found, off
+
+
+def wayland_has_data_control(sock_path: str) -> bool:
+    """Query the Wayland compositor's registry without creating any window.
+
+    Returns True only when the compositor advertises zwlr_data_control_manager_v1
+    or ext_data_control_manager_v1 (KDE Plasma, Sway, Hyprland, wlroots, COSMIC).
+    GNOME Mutter does not advertise either protocol, so calling wl-paste there
+    spawns an xdg_toplevel popup (io.github.bugaevc.wl-clipboard) on every call.
+    """
+    if not sock_path or not hasattr(socket, "AF_UNIX"):
+        return False
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(1.0)
+        s.connect(sock_path)
+        # wl_display(1).get_registry(opcode=1, new_id=2) + wl_display(1).sync(opcode=0, callback=3)
+        req = struct.pack("<III", 1, (12 << 16) | 1, 2) + struct.pack("<III", 1, (12 << 16) | 0, 3)
+        s.sendall(req)
+        buf = bytearray()
+        found = False
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            done, chunk_found, consumed = parse_wayland_globals_has_data_control(bytes(buf))
+            if chunk_found:
+                found = True
+            if consumed:
+                del buf[:consumed]
+            if done or found:
+                break
+        return found
+    except Exception:
+        return False
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+class GnomeClipboardClient:
+    """Talks to the Lemon-UNR GNOME Shell extension over Session D-Bus.
+
+    Prefers in-process PyGObject (gi.repository.Gio, preinstalled on Fedora and
+    Ubuntu) for zero-overhead calls without argv limits, and falls back to gdbus.
+    """
+
+    def __init__(self) -> None:
+        self._gio = None
+        self._glib = None
+        self._bus = None
+        self._gio_checked = False
+
+    def _ensure_gio(self):
+        if self._gio_checked:
+            return self._bus
+        self._gio_checked = True
+        try:
+            import gi  # type: ignore
+
+            gi.require_version("Gio", "2.0")
+            gi.require_version("GLib", "2.0")
+            from gi.repository import GLib, Gio  # type: ignore
+
+            self._gio = Gio
+            self._glib = GLib
+            self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except Exception:
+            self._bus = None
+        return self._bus
+
+    def ping(self):
+        """Return uint32 clipboard serial if the GNOME extension is active, else None."""
+        bus = self._ensure_gio()
+        if bus is not None:
+            try:
+                res = bus.call_sync(
+                    GNOME_CLIP_BUS,
+                    GNOME_CLIP_PATH,
+                    GNOME_CLIP_BUS,
+                    "Ping",
+                    None,
+                    self._glib.VariantType.new("(u)"),
+                    self._gio.DBusCallFlags.NO_AUTO_START,
+                    1500,
+                    None,
+                )
+                return int(res.unpack()[0])
+            except Exception:
+                return None
+        if not shutil.which("gdbus"):
+            return None
+        try:
+            r = subprocess.run(
+                [
+                    "gdbus", "call", "--session",
+                    "--dest", GNOME_CLIP_BUS,
+                    "--object-path", GNOME_CLIP_PATH,
+                    "--method", f"{GNOME_CLIP_BUS}.Ping",
+                ],
+                capture_output=True,
+                timeout=2,
+            )
+            if r.returncode != 0:
+                return None
+            m = re.search(r"(\d+)", r.stdout.decode("utf-8", "ignore"))
+            return int(m.group(1)) if m else None
+        except Exception:
+            return None
+
+    def get_clipboard(self):
+        """Return (mime, raw_bytes, serial) or ('', b'', None)."""
+        bus = self._ensure_gio()
+        if bus is not None:
+            try:
+                res = bus.call_sync(
+                    GNOME_CLIP_BUS,
+                    GNOME_CLIP_PATH,
+                    GNOME_CLIP_BUS,
+                    "GetClipboard",
+                    None,
+                    self._glib.VariantType.new("(ssu)"),
+                    self._gio.DBusCallFlags.NO_AUTO_START,
+                    3000,
+                    None,
+                )
+                mime, b64, serial = res.unpack()
+                if not mime or not b64:
+                    return "", b"", int(serial)
+                return str(mime), base64.b64decode(b64), int(serial)
+            except Exception:
+                return "", b"", None
+        if not shutil.which("gdbus"):
+            return "", b"", None
+        try:
+            r = subprocess.run(
+                [
+                    "gdbus", "call", "--session",
+                    "--dest", GNOME_CLIP_BUS,
+                    "--object-path", GNOME_CLIP_PATH,
+                    "--method", f"{GNOME_CLIP_BUS}.GetClipboard",
+                ],
+                capture_output=True,
+                timeout=3,
+            )
+            if r.returncode != 0:
+                return "", b"", None
+            txt = r.stdout.decode("utf-8", "ignore").strip()
+            m = re.match(r"^\('([^']*)',\s*'([^']*)',\s*(?:uint32\s+)?(\d+)\)$", txt)
+            if not m:
+                return "", b"", None
+            mime, b64, serial = m.group(1), m.group(2), int(m.group(3))
+            if not mime or not b64:
+                return "", b"", serial
+            return mime, base64.b64decode(b64), serial
+        except Exception:
+            return "", b"", None
+
+    def set_clipboard(self, mime: str, data: bytes):
+        """Write clipboard via GNOME Shell extension. Return (ok, serial)."""
+        bus = self._ensure_gio()
+        if bus is not None:
+            try:
+                b64 = base64.b64encode(data).decode("ascii")
+                res = bus.call_sync(
+                    GNOME_CLIP_BUS,
+                    GNOME_CLIP_PATH,
+                    GNOME_CLIP_BUS,
+                    "SetClipboard",
+                    self._glib.Variant("(ss)", (mime, b64)),
+                    self._glib.VariantType.new("(bu)"),
+                    self._gio.DBusCallFlags.NO_AUTO_START,
+                    3000,
+                    None,
+                )
+                ok, serial = res.unpack()
+                return bool(ok), int(serial)
+            except Exception:
+                return False, None
+        if not shutil.which("gdbus"):
+            return False, None
+        try:
+            APP_DIR.mkdir(parents=True, exist_ok=True)
+            CLIP_WRITE_TMP.write_bytes(data)
+            try:
+                os.chmod(CLIP_WRITE_TMP, 0o600)
+            except OSError:
+                pass
+            r = subprocess.run(
+                [
+                    "gdbus", "call", "--session",
+                    "--dest", GNOME_CLIP_BUS,
+                    "--object-path", GNOME_CLIP_PATH,
+                    "--method", f"{GNOME_CLIP_BUS}.SetClipboardFile",
+                    mime,
+                    str(CLIP_WRITE_TMP),
+                ],
+                capture_output=True,
+                timeout=3,
+            )
+            if r.returncode != 0:
+                return False, None
+            txt = r.stdout.decode("utf-8", "ignore").strip()
+            m = re.search(r"\((true|false),\s*(?:uint32\s+)?(\d+)\)", txt)
+            if not m:
+                return False, None
+            return m.group(1) == "true", int(m.group(2))
+        except Exception:
+            return False, None
+
+
 class ClipboardBackend:
-    """Thin wrapper over wl-copy/wl-paste (Wayland) or xclip/xsel (X11)."""
+    """Zero-popup clipboard backend across GNOME Wayland, wlroots/KDE Wayland, and X11.
+
+    Modes:
+      - gnome-dbus:          GNOME Shell extension via Session D-Bus (zero popups, full 2-way)
+      - wayland-datacontrol: wl-copy/wl-paste on compositors with wlr/ext-data-control (zero popups)
+      - xclip / xsel:        Pure X11 sessions (zero popups)
+      - wayland-nopoll:      GNOME Wayland before extension loads: never polls wl-paste (zero Dock
+                             flicker); still supports on-demand host->guest wl-copy until re-login.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._copy_proc = None
+        self._gnome = GnomeClipboardClient()
+        self._gnome_active = False
+        self._gnome_checked_at = 0.0
+        self._gnome_last_serial = None
+        self._wl_dc_cache = {}
+        self._logged_nopoll = False
+        self._logged_mode = ""
+
+    def _wayland_socket(self) -> str:
+        xdg = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        disp = os.environ.get("WAYLAND_DISPLAY")
+        if disp:
+            p = pathlib.Path(disp) if os.path.isabs(disp) else pathlib.Path(xdg) / disp
+            if p.exists():
+                return str(p)
+        for name in ("wayland-0", "wayland-1"):
+            p = pathlib.Path(xdg) / name
+            if p.exists():
+                os.environ.setdefault("WAYLAND_DISPLAY", name)
+                os.environ.setdefault("XDG_RUNTIME_DIR", xdg)
+                return str(p)
+        return ""
+
+    def _has_wayland_data_control(self, sock_path: str) -> bool:
+        if sock_path not in self._wl_dc_cache:
+            self._wl_dc_cache[sock_path] = wayland_has_data_control(sock_path)
+        return self._wl_dc_cache[sock_path]
+
+    def _probe_gnome_dbus(self, force: bool = False) -> bool:
+        now = time.monotonic()
+        interval = 0.0 if force else (0.0 if self._gnome_active else 5.0)
+        if not force and not self._gnome_active and (now - self._gnome_checked_at) < interval:
+            return False
+        self._gnome_checked_at = now
+        serial = self._gnome.ping()
+        if serial is not None:
+            if not self._gnome_active:
+                log("clipboard: using native GNOME Shell D-Bus bridge (zero popups)")
+            self._gnome_active = True
+            return True
+        if self._gnome_active:
+            self._gnome_active = False
+            self._gnome_last_serial = None
+        return False
 
     def _mode(self) -> str:
-        if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy") and shutil.which("wl-paste"):
-            return "wayland"
-        if os.environ.get("DISPLAY"):
-            if shutil.which("xclip"):
-                return "xclip"
-            if shutil.which("xsel"):
-                return "xsel"
-        # Fallback: try wl-copy if XDG_RUNTIME_DIR has a wayland socket
-        xdg = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-        if shutil.which("wl-copy") and shutil.which("wl-paste"):
-            for name in ("wayland-0", "wayland-1"):
-                if (pathlib.Path(xdg) / name).exists():
-                    os.environ.setdefault("WAYLAND_DISPLAY", name)
-                    os.environ.setdefault("XDG_RUNTIME_DIR", xdg)
-                    return "wayland"
-        if shutil.which("xclip"):
-            os.environ.setdefault("DISPLAY", ":0")
-            return "xclip"
-        return "none"
+        if self._probe_gnome_dbus():
+            mode = "gnome-dbus"
+        else:
+            wl_sock = self._wayland_socket()
+            if wl_sock and shutil.which("wl-copy") and shutil.which("wl-paste"):
+                if self._has_wayland_data_control(wl_sock):
+                    mode = "wayland-datacontrol"
+                else:
+                    mode = "wayland-nopoll"
+                    if not self._logged_nopoll:
+                        self._logged_nopoll = True
+                        log(
+                            "clipboard: Wayland compositor lacks data-control protocol (GNOME Mutter); "
+                            "disabling wl-paste polling to prevent Dock popups. "
+                            "Log out and back in once to activate lemon-clipboard GNOME extension."
+                        )
+            elif not wl_sock and os.environ.get("DISPLAY"):
+                if shutil.which("xclip"):
+                    mode = "xclip"
+                elif shutil.which("xsel"):
+                    mode = "xsel"
+                else:
+                    mode = "none"
+            elif not wl_sock and shutil.which("xclip"):
+                os.environ.setdefault("DISPLAY", ":0")
+                mode = "xclip"
+            else:
+                mode = "none"
+
+        if mode != self._logged_mode and mode not in ("none", "wayland-nopoll"):
+            self._logged_mode = mode
+            if mode != "gnome-dbus":
+                log(f"clipboard: active backend = {mode}")
+        return mode
 
     def available(self) -> bool:
         return self._mode() != "none"
 
-    def list_types(self) -> list:
-        mode = self._mode()
+    def can_poll_read(self) -> bool:
+        return self._mode() in ("gnome-dbus", "wayland-datacontrol", "xclip", "xsel")
+
+    def list_types(self, mode: str) -> list:
         try:
-            if mode == "wayland":
+            if mode == "wayland-datacontrol":
                 r = subprocess.run(["wl-paste", "--list-types"], capture_output=True, timeout=2)
                 if r.returncode == 0:
                     return [x.strip() for x in r.stdout.decode("utf-8", "ignore").splitlines() if x.strip()]
@@ -118,14 +437,36 @@ class ClipboardBackend:
         return []
 
     def read(self):
-        """Return (kind, bytes) where kind is 'text', 'png', or ''."""
+        """Return (kind, bytes) where kind is 'text', 'png', or ''.
+
+        Never invokes wl-paste when on GNOME Wayland without data-control.
+        """
         mode = self._mode()
-        if mode == "none":
+        if mode in ("none", "wayland-nopoll"):
             return "", b""
-        types = set(self.list_types())
+        if mode == "gnome-dbus":
+            serial = self._gnome.ping()
+            if serial is None:
+                self._gnome_active = False
+                self._gnome_last_serial = None
+                return "", b""
+            if self._gnome_last_serial is not None and serial == self._gnome_last_serial:
+                return "", b""
+            mime, raw, read_serial = self._gnome.get_clipboard()
+            if read_serial is not None:
+                self._gnome_last_serial = read_serial
+            if not mime or not raw:
+                return "", b""
+            if mime == "image/png" and raw.startswith(b"\x89PNG"):
+                return "png", raw
+            if mime.startswith("text/"):
+                return "text", raw
+            return "", b""
+
+        types = set(self.list_types(mode))
         try:
             if "image/png" in types and not any(t.startswith("text/plain") or t == "UTF8_STRING" for t in types):
-                if mode == "wayland":
+                if mode == "wayland-datacontrol":
                     r = subprocess.run(["wl-paste", "--no-newline", "--type", "image/png"], capture_output=True, timeout=3)
                     if r.returncode == 0 and r.stdout.startswith(b"\x89PNG"):
                         return "png", r.stdout
@@ -133,7 +474,7 @@ class ClipboardBackend:
                     r = subprocess.run(["xclip", "-selection", "clipboard", "-t", "image/png", "-o"], capture_output=True, timeout=3)
                     if r.returncode == 0 and r.stdout.startswith(b"\x89PNG"):
                         return "png", r.stdout
-            if mode == "wayland":
+            if mode == "wayland-datacontrol":
                 r = subprocess.run(["wl-paste", "--no-newline", "--type", "text/plain;charset=utf-8"], capture_output=True, timeout=2)
                 if r.returncode != 0:
                     r = subprocess.run(["wl-paste", "--no-newline"], capture_output=True, timeout=2)
@@ -156,21 +497,25 @@ class ClipboardBackend:
         if mode == "none":
             return False
         with self._lock:
-            # Clean up any previous background wl-copy holder before replacing.
-            if self._copy_proc is not None and self._copy_proc.poll() is None:
-                try:
-                    self._copy_proc.terminate()
-                except Exception:
-                    pass
-                self._copy_proc = None
             try:
-                if mode == "wayland":
+                if mode == "gnome-dbus":
+                    ok, serial = self._gnome.set_clipboard(mime_type, data)
+                    if serial is not None:
+                        self._gnome_last_serial = serial
+                    if ok:
+                        return True
+                    self._gnome_active = False
+                    return False
+                if mode in ("wayland-datacontrol", "wayland-nopoll"):
                     cmd = ["wl-copy", "--type", mime_type]
                     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     assert p.stdin is not None
                     p.stdin.write(data)
                     p.stdin.close()
-                    self._copy_proc = p
+                    try:
+                        p.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
                     return True
                 if mode == "xclip":
                     t = mime_type.split(";")[0].strip()
@@ -342,7 +687,8 @@ class GuestAgent:
     def clipboard_g2h_loop(self) -> None:
         while not self.stop_event.is_set():
             self.stop_event.wait(0.5)
-            if not self.clip.available():
+            if not self.clip.can_poll_read():
+                self.stop_event.wait(2.0)
                 continue
             with self.clip_lock:
                 if time.monotonic() - self.last_clip_applied_at < 0.7:

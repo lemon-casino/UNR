@@ -3,6 +3,7 @@ package guesttools
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -44,7 +45,109 @@ func TestBuildLinuxToolsISO(t *testing.T) {
 	if !bytes.Contains(raw, []byte("Lemon-UNR Linux Guest Tools Agent")) {
 		t.Fatalf("expected embedded python guest agent inside ISO")
 	}
+	if !bytes.Contains(raw, []byte("org.lemonunr.GuestClipboard")) {
+		t.Fatalf("expected embedded GNOME Wayland clipboard extension inside ISO")
+	}
+	if !bytes.Contains(raw, []byte("zwlr_data_control_manager_v1")) {
+		t.Fatalf("expected Wayland data-control registry probe inside linux_agent.py")
+	}
 	if bytes.Contains(raw[25*isoSector:], []byte("\r\n")) {
 		t.Fatalf("ISO scripts must use LF line endings, found CRLF")
+	}
+}
+
+func findPython3() string {
+	for _, cand := range []string{"python3", "python"} {
+		p, err := exec.LookPath(cand)
+		if err != nil {
+			continue
+		}
+		if exec.Command(p, "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)").Run() == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func TestLinuxAgentClipboardModeAndWaylandWireParser(t *testing.T) {
+	py := findPython3()
+	if py == "" {
+		t.Skip("python3 not installed on test host")
+	}
+	script := `
+import importlib.util, pathlib, struct, sys
+
+spec = importlib.util.spec_from_file_location("linux_agent", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+def wl_global(name_id, iface, version=1):
+    raw = iface.encode("utf-8") + b"\x00"
+    pad = (-len(raw)) % 4
+    body = struct.pack("<II", name_id, len(raw)) + raw + (b"\x00" * pad) + struct.pack("<I", version)
+    size = 8 + len(body)
+    return struct.pack("<II", 2, (size << 16) | 0) + body
+
+def wl_done(cb_id=3):
+    return struct.pack("<III", cb_id, (12 << 16) | 0, 0)
+
+gnome_stream = wl_global(1, "wl_compositor") + wl_global(2, "wl_data_device_manager") + wl_global(3, "xdg_wm_base") + wl_done()
+done, has_dc, consumed = mod.parse_wayland_globals_has_data_control(gnome_stream)
+assert done and not has_dc and consumed == len(gnome_stream), (done, has_dc, consumed)
+
+wlr_stream = wl_global(1, "wl_compositor") + wl_global(2, "zwlr_data_control_manager_v1") + wl_done()
+done, has_dc, consumed = mod.parse_wayland_globals_has_data_control(wlr_stream)
+assert done and has_dc, (done, has_dc)
+
+ext_stream = wl_global(1, "ext_data_control_manager_v1") + wl_done()
+done, has_dc, consumed = mod.parse_wayland_globals_has_data_control(ext_stream)
+assert done and has_dc, (done, has_dc)
+
+# Fragmented packet must wait cleanly without crashing.
+done, has_dc, consumed = mod.parse_wayland_globals_has_data_control(ext_stream[:10])
+assert not done and not has_dc and consumed == 0, (done, has_dc, consumed)
+
+# GNOME Wayland without extension & without data-control must select wayland-nopoll and never invoke wl-paste.
+cb = mod.ClipboardBackend()
+cb._gnome.ping = lambda: None
+cb._wayland_socket = lambda: "/run/user/1000/wayland-0"
+cb._has_wayland_data_control = lambda _p: False
+orig_which = mod.shutil.which
+orig_run = mod.subprocess.run
+mod.shutil.which = lambda name: "/usr/bin/" + name if name in ("wl-copy", "wl-paste") else None
+called = []
+mod.subprocess.run = lambda *a, **kw: called.append(a)
+try:
+    assert cb._mode() == "wayland-nopoll", cb._mode()
+    assert not cb.can_poll_read()
+    assert cb.read() == ("", b"")
+    assert not called, f"wl-paste must not be called in wayland-nopoll mode: {called}"
+
+    # When GNOME D-Bus extension becomes available, upgrade to gnome-dbus and gate reads on serial.
+    serial = [10]
+    reads = [0]
+    cb._gnome.ping = lambda: serial[0]
+    def fake_get():
+        reads[0] += 1
+        return ("text/plain;charset=utf-8", b"hello-gnome", serial[0])
+    cb._gnome.get_clipboard = fake_get
+    cb._gnome_checked_at = 0.0
+    assert cb._mode() == "gnome-dbus", cb._mode()
+    assert cb.can_poll_read()
+    assert cb.read() == ("text", b"hello-gnome")
+    assert cb.read() == ("", b"")
+    assert reads[0] == 1, f"unchanged serial should skip GetClipboard, got {reads[0]}"
+    serial[0] = 11
+    assert cb.read() == ("text", b"hello-gnome")
+    assert reads[0] == 2
+finally:
+    mod.shutil.which = orig_which
+    mod.subprocess.run = orig_run
+`
+	cmd := exec.Command(py, "-c", script, "linux_agent.py")
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("python clipboard policy test failed: %v\n%s", err, string(out))
 	}
 }
