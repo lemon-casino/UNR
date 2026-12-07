@@ -7,7 +7,7 @@ import { useVMStats } from '../lib/vmStats'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
 import type { ThemeMode } from './AppSettingsPage'
-import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID } from './Sidebar'
+import { ABOUT_ID, FLEET_ID, HOST_ID, INSTALLERS_ID, OVERVIEW_ID, PLUGINS_ID, SETTINGS_ID } from './Sidebar'
 import { VMAction } from './VMPage'
 
 export const REPO_URL = 'https://github.com/lemon-casino/UNR'
@@ -263,9 +263,11 @@ export const TitleMenus: React.FC<Props> = ({
               ))}
             </Menu.RadioGroup>
             <Menu.Separator className="menu-sep" />
-            {item(tr('sidebarInstallers'), () => onNavigate(INSTALLERS_ID))}
+            {item(tr('navOverview'), () => onNavigate(OVERVIEW_ID))}
+            {item(tr('navFleet'), () => onNavigate(FLEET_ID))}
+            {item(tr('navInstallers'), () => onNavigate(INSTALLERS_ID))}
             {item(tr('sidebarPlugins'), () => onNavigate(PLUGINS_ID))}
-            {item(tr('sidebarHost'), () => onNavigate(HOST_ID))}
+            {item(tr('navRuntimes'), () => onNavigate(HOST_ID))}
             {item(tr('sidebarSettings'), () => onNavigate(SETTINGS_ID))}
           </>
         ), true)}

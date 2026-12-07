@@ -15,10 +15,10 @@ import {
   WindowToggleMaximise as RawWindowToggleMaximise,
 } from '../wailsjs/runtime/runtime'
 import type {
-  ActiveThemePayload, ADBProbeResult, AppState, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
-  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
+  ActiveThemePayload, ActivityItem, ADBProbeResult, AppState, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
+  HostLiveMetrics, LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
   PortForwardRule, ProvisionRequest, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
-  ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkPlan, VMNetworkSettings, VMNetworkStatus,
+  ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkPlan, VMNetworkSettings, VMNetworkStatus, VMSummary,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -198,6 +198,9 @@ export const api = {
   GetActiveTheme: boundGo.GetActiveTheme as () => Promise<ActiveThemePayload>,
   ListDrivers: boundGo.ListDrivers as () => Promise<DriverSummary[] | null>,
   ListRuntimeKinds: boundGo.ListRuntimeKinds as () => Promise<RuntimeKindSpec[] | null>,
+  GetVMSummaries: boundGo.GetVMSummaries as () => Promise<VMSummary[] | null>,
+  GetHostLiveMetrics: boundGo.GetHostLiveMetrics as () => Promise<HostLiveMetrics>,
+  GetRecentActivities: boundGo.GetRecentActivities as () => Promise<ActivityItem[] | null>,
 }
 
 export interface MarketInstallProgress {
@@ -218,6 +221,7 @@ export interface DnDNotice {
 
 export const events = {
   onTask: (cb: (task: Task) => void) => eventsOn('reims:task', cb),
+  onActivity: (cb: (item: ActivityItem) => void) => eventsOn('reims:activity', cb),
   onStateChanged: (cb: () => void) => eventsOn('reims:state-changed', cb),
   onLog: (cb: (entry: LogEntry) => void) => eventsOn('reims:log', cb),
   onRuntimeWarning: (cb: (message: string) => void) => eventsOn('reims:runtime-warning', cb),

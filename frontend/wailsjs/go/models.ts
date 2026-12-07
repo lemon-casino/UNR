@@ -40,6 +40,30 @@ export namespace app {
 	        this.error = source["error"];
 	    }
 	}
+	export class ActivityItem {
+	    id: number;
+	    ts: number;
+	    kind: string;
+	    level: string;
+	    target?: string;
+	    action: string;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ActivityItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.ts = source["ts"];
+	        this.kind = source["kind"];
+	        this.level = source["level"];
+	        this.target = source["target"];
+	        this.action = source["action"];
+	        this.detail = source["detail"];
+	    }
+	}
 	export class AppState {
 	    quit_mode?: string;
 	    config?: config.Config;
@@ -302,6 +326,102 @@ export namespace app {
 	        this.host_dns_config_stale = source["host_dns_config_stale"];
 	    }
 	}
+	export class RunningVMLiveStat {
+	    name: string;
+	    display_name?: string;
+	    os_kind: string;
+	    pid?: number;
+	    cpus: number;
+	    memory: string;
+	    cpu_percent: number;
+	    memory_rss_bytes: number;
+	    uptime_seconds: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RunningVMLiveStat(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.display_name = source["display_name"];
+	        this.os_kind = source["os_kind"];
+	        this.pid = source["pid"];
+	        this.cpus = source["cpus"];
+	        this.memory = source["memory"];
+	        this.cpu_percent = source["cpu_percent"];
+	        this.memory_rss_bytes = source["memory_rss_bytes"];
+	        this.uptime_seconds = source["uptime_seconds"];
+	    }
+	}
+	export class HostLiveMetrics {
+	    sampled_at: number;
+	    cpu_percent: number;
+	    cpu_model?: string;
+	    logical_cpus: number;
+	    total_ram_gb: number;
+	    avail_ram_gb: number;
+	    memory_load_pct: number;
+	    commit_avail_gb: number;
+	    commit_limit_gb: number;
+	    disk_total_gb: number;
+	    disk_free_gb: number;
+	    disk_used_pct: number;
+	    total_vms: number;
+	    running_vms: number;
+	    suspended_vms: number;
+	    allocated_vcpus: number;
+	    running_ram_bytes: number;
+	    mcp_running: boolean;
+	    mcp_port?: number;
+	    vm_stats: RunningVMLiveStat[];
+	
+	    static createFrom(source: any = {}) {
+	        return new HostLiveMetrics(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sampled_at = source["sampled_at"];
+	        this.cpu_percent = source["cpu_percent"];
+	        this.cpu_model = source["cpu_model"];
+	        this.logical_cpus = source["logical_cpus"];
+	        this.total_ram_gb = source["total_ram_gb"];
+	        this.avail_ram_gb = source["avail_ram_gb"];
+	        this.memory_load_pct = source["memory_load_pct"];
+	        this.commit_avail_gb = source["commit_avail_gb"];
+	        this.commit_limit_gb = source["commit_limit_gb"];
+	        this.disk_total_gb = source["disk_total_gb"];
+	        this.disk_free_gb = source["disk_free_gb"];
+	        this.disk_used_pct = source["disk_used_pct"];
+	        this.total_vms = source["total_vms"];
+	        this.running_vms = source["running_vms"];
+	        this.suspended_vms = source["suspended_vms"];
+	        this.allocated_vcpus = source["allocated_vcpus"];
+	        this.running_ram_bytes = source["running_ram_bytes"];
+	        this.mcp_running = source["mcp_running"];
+	        this.mcp_port = source["mcp_port"];
+	        this.vm_stats = this.convertValues(source["vm_stats"], RunningVMLiveStat);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class LicenseTexts {
 	    license: string;
 	    notice: string;
@@ -524,6 +644,7 @@ export namespace app {
 	        this.install_guest_tools = source["install_guest_tools"];
 	    }
 	}
+	
 	export class SSHProbeResult {
 	    status: string;
 	    port: number;
@@ -1010,6 +1131,74 @@ export namespace app {
 	    }
 	}
 	
+	export class VMSummary {
+	    name: string;
+	    display_name?: string;
+	    os_kind: string;
+	    driver_id: string;
+	    driver_name?: string;
+	    state: string;
+	    pid?: number;
+	    capabilities?: string[];
+	    macos_release?: string;
+	    cpus: number;
+	    memory: string;
+	    disk_size?: string;
+	    disk_actual_bytes?: number;
+	    disk_virtual_bytes?: number;
+	    disk_controller?: string;
+	    graphics?: string;
+	    firmware?: string;
+	    resolution?: string;
+	    auto_resolution?: boolean;
+	    displays?: number;
+	    borderless?: boolean;
+	    ssh_port?: number;
+	    adb_port?: number;
+	    has_installer?: boolean;
+	    recovery_mode?: boolean;
+	    pending_count?: number;
+	    cpu_percent?: number;
+	    memory_rss_bytes?: number;
+	    uptime_seconds?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.display_name = source["display_name"];
+	        this.os_kind = source["os_kind"];
+	        this.driver_id = source["driver_id"];
+	        this.driver_name = source["driver_name"];
+	        this.state = source["state"];
+	        this.pid = source["pid"];
+	        this.capabilities = source["capabilities"];
+	        this.macos_release = source["macos_release"];
+	        this.cpus = source["cpus"];
+	        this.memory = source["memory"];
+	        this.disk_size = source["disk_size"];
+	        this.disk_actual_bytes = source["disk_actual_bytes"];
+	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
+	        this.disk_controller = source["disk_controller"];
+	        this.graphics = source["graphics"];
+	        this.firmware = source["firmware"];
+	        this.resolution = source["resolution"];
+	        this.auto_resolution = source["auto_resolution"];
+	        this.displays = source["displays"];
+	        this.borderless = source["borderless"];
+	        this.ssh_port = source["ssh_port"];
+	        this.adb_port = source["adb_port"];
+	        this.has_installer = source["has_installer"];
+	        this.recovery_mode = source["recovery_mode"];
+	        this.pending_count = source["pending_count"];
+	        this.cpu_percent = source["cpu_percent"];
+	        this.memory_rss_bytes = source["memory_rss_bytes"];
+	        this.uptime_seconds = source["uptime_seconds"];
+	    }
+	}
 	export class VMThumbnail {
 	    data_url: string;
 	    captured_at: number;

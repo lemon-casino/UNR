@@ -91,6 +91,18 @@ export type SuspendInfo = reims.SuspendInfo
 export type VMDetail = reims.VMDetail
 export type SMBIOSIdentity = opencore.SMBIOSIdentity
 export type VMStats = app.VMStats
+export type VMSummary = Omit<Model<app.VMSummary>, 'state'> & {
+  state: 'running' | 'stopped' | 'suspended' | 'broken' | 'starting' | 'stopping' | 'suspending' | 'resuming' | string
+}
+export type RunningVMLiveStat = Model<app.RunningVMLiveStat>
+export type HostLiveMetrics = Omit<Model<app.HostLiveMetrics>, 'vm_stats'> & {
+  vm_stats: RunningVMLiveStat[] | null
+}
+export type ActivityItem = Omit<Model<app.ActivityItem>, 'kind' | 'level'> & {
+  kind: 'vm' | 'runtime' | 'mcp' | 'system' | string
+  level: 'ok' | 'info' | 'warn' | 'error' | string
+}
+export type ColorPaletteId = 'cobalt' | 'lemon' | 'aurora' | 'emerald' | 'sunset' | 'graphite'
 export type DriveShareSettings = Model<app.DriveShareSettings>
 export type VMNetworkSettings = Model<app.VMNetworkSettings>
 export type VMNetworkPlan = Model<app.VMNetworkPlan>

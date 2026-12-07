@@ -122,6 +122,10 @@ type App struct {
 	pollWake              chan struct{} // wakePoll: run pollVMs now instead of at its next tick
 	diskPaths             map[string]cachedDiskPath
 	procSamples           map[string]host.ProcessSample
+	lastHostCPU           host.HostCPUSample
+	activityMu            sync.Mutex
+	activities            []ActivityItem
+	nextActivityID        uint64
 	recentLogs            []string
 	needsSetup            bool
 	launch                cli.WindowArgs           // flags this window was started with (window_launch.go)
@@ -755,6 +759,13 @@ func (a *App) emitLog(source, line string) {
 		c.add(redacted)
 	}
 	a.mu.Unlock()
+	if source == "mcp" && strings.TrimSpace(redacted) != "" {
+		level := "info"
+		if strings.Contains(strings.ToLower(redacted), "error") || strings.Contains(strings.ToLower(redacted), "failed") {
+			level = "error"
+		}
+		a.recordActivity("mcp", level, "mcp", "mcp.event", redacted)
+	}
 	if a.ctx == nil {
 		return
 	}
@@ -1484,7 +1495,13 @@ func runtimeAllowsCapture(active rt.Installed) bool {
 }
 
 func (a *App) CreateVM(opts reims.CreateOpts) error {
-	return a.createVMFlow(opts, host.ConnectedDisplays)
+	err := a.createVMFlow(opts, host.ConnectedDisplays)
+	if err != nil {
+		a.recordActivity("vm", "error", opts.Name, "vm.create", err.Error())
+	} else {
+		a.recordActivity("vm", "ok", opts.Name, "vm.create", "")
+	}
+	return err
 }
 
 func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
@@ -1856,7 +1873,14 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 	return strings.TrimSpace(s)
 }
 
-func (a *App) StartVM(name string) error {
+func (a *App) StartVM(name string) (retErr error) {
+	defer func() {
+		if retErr != nil {
+			a.recordActivity("vm", "error", name, "vm.start", retErr.Error())
+		} else {
+			a.recordActivity("vm", "ok", name, "vm.start", "")
+		}
+	}()
 	if err := a.beginVMStart(); err != nil {
 		return err
 	}
@@ -2065,7 +2089,18 @@ func (a *App) StartVM(name string) error {
 	return nil
 }
 
-func (a *App) StopVM(name string, force bool) error {
+func (a *App) StopVM(name string, force bool) (retErr error) {
+	defer func() {
+		act := "vm.stop"
+		if force {
+			act = "vm.force_stop"
+		}
+		if retErr != nil {
+			a.recordActivity("vm", "error", name, act, retErr.Error())
+		} else {
+			a.recordActivity("vm", "ok", name, act, "")
+		}
+	}()
 	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
 		return a.stopDriverVM(drv, name, force)
 	}
@@ -2191,7 +2226,14 @@ func (a *App) EjectInstaller(name string) error {
 	return nil
 }
 
-func (a *App) DeleteVM(name string, keepFiles bool) error {
+func (a *App) DeleteVM(name string, keepFiles bool) (retErr error) {
+	defer func() {
+		if retErr != nil {
+			a.recordActivity("vm", "error", name, "vm.delete", retErr.Error())
+		} else {
+			a.recordActivity("vm", "warn", name, "vm.delete", "")
+		}
+	}()
 	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
 		return a.deleteDriverVM(drv, name, keepFiles)
 	}

@@ -39,7 +39,14 @@ func (a *App) isVMSuspended(d reims.VMDetail) bool {
 }
 
 // SuspendVM saves a VM's running state and closes its QEMU process.
-func (a *App) SuspendVM(name string) error {
+func (a *App) SuspendVM(name string) (retErr error) {
+	defer func() {
+		if retErr != nil {
+			a.recordActivity("vm", "error", name, "vm.suspend", retErr.Error())
+		} else {
+			a.recordActivity("vm", "ok", name, "vm.suspend", "")
+		}
+	}()
 	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
 		qdrv, ok := drv.(*qemu.Driver)
 		if !ok {
@@ -97,7 +104,14 @@ func (a *App) SuspendVM(name string) error {
 }
 
 // ResumeVM restores a suspended VM with its original media and devices.
-func (a *App) ResumeVM(name string) error {
+func (a *App) ResumeVM(name string) (retErr error) {
+	defer func() {
+		if retErr != nil {
+			a.recordActivity("vm", "error", name, "vm.resume", retErr.Error())
+		} else {
+			a.recordActivity("vm", "ok", name, "vm.resume", "")
+		}
+	}()
 	if err := a.beginVMStart(); err != nil {
 		return err
 	}

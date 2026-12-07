@@ -198,6 +198,10 @@ export function GetHostDNSConfig() {
   return window['go']['app']['App']['GetHostDNSConfig']();
 }
 
+export function GetHostLiveMetrics() {
+  return window['go']['app']['App']['GetHostLiveMetrics']();
+}
+
 export function GetLicenseTexts() {
   return window['go']['app']['App']['GetLicenseTexts']();
 }
@@ -212,6 +216,10 @@ export function GetPluginSettings(arg1, arg2) {
 
 export function GetPluginUIContributions() {
   return window['go']['app']['App']['GetPluginUIContributions']();
+}
+
+export function GetRecentActivities() {
+  return window['go']['app']['App']['GetRecentActivities']();
 }
 
 export function GetShortcutRemap() {
@@ -288,6 +296,10 @@ export function GetVMSharedFolderSettings(arg1) {
 
 export function GetVMStats(arg1) {
   return window['go']['app']['App']['GetVMStats'](arg1);
+}
+
+export function GetVMSummaries() {
+  return window['go']['app']['App']['GetVMSummaries']();
 }
 
 export function GetVMThumbnail(arg1) {

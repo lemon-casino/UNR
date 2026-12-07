@@ -820,7 +820,14 @@ func (a *App) ListRuntimeKinds() []rt.KindSpec {
 	return kr.List()
 }
 
-func (a *App) CreateVMWithDriver(req driver.CreateRequest) error {
+func (a *App) CreateVMWithDriver(req driver.CreateRequest) (retErr error) {
+	defer func() {
+		if retErr != nil {
+			a.recordActivity("vm", "error", req.Name, "vm.create", retErr.Error())
+		} else {
+			a.recordActivity("vm", "ok", req.Name, "vm.create", req.DriverID)
+		}
+	}()
 	a.mu.Lock()
 	dr := a.driverRouter
 	mgr := a.pluginMgr

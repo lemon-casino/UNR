@@ -11,7 +11,8 @@ import {
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { buildHypervisorSettingsView, hasHypervisorBlockingWork } from '../lib/hypervisor'
 import { macKeycaps, shortcutDisplayLabel, winKeycaps } from '../lib/shortcuts'
-import { AppState, Locale, ResolvedLocalePack, ShortcutBinding, ShortcutRemapConfig, Task } from '../types'
+import { AppState, ColorPaletteId, Locale, ResolvedLocalePack, ShortcutBinding, ShortcutRemapConfig, Task } from '../types'
+import { PaletteGrid } from './PalettePicker'
 import { Button, IconButton, Tip } from '../ui/controls'
 import { ConfirmDialog, Modal } from '../ui/dialog'
 import { PopupSelect, Segmented, Switch } from '../ui/settings'
@@ -64,9 +65,13 @@ interface Props {
   locales?: ResolvedLocalePack[]
   tasks?: Task[]
   themeMode: ThemeMode
+  palette?: ColorPaletteId
+  pluginThemeActive?: boolean
   canLight?: boolean
   canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
+  onSelectPalette?: (id: ColorPaletteId) => void
+  onOpenAbout?: () => void
   onSetLocale: (l: Locale) => void
   onRefresh: () => void
   onToast?: (title: string) => void
@@ -74,7 +79,7 @@ interface Props {
 }
 
 export const AppSettingsPage: React.FC<Props> = ({
-  state, locale, locales, tasks, themeMode, canLight = true, canDark = true, onThemeMode, onSetLocale, onRefresh, onToast, onError,
+  state, locale, locales, tasks, themeMode, palette = 'cobalt', pluginThemeActive = false, canLight = true, canDark = true, onThemeMode, onSelectPalette, onOpenAbout, onSetLocale, onRefresh, onToast, onError,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { host, config, optimizations } = state
@@ -911,6 +916,20 @@ export const AppSettingsPage: React.FC<Props> = ({
               />
             </div>
           </div>
+          {onSelectPalette && (
+            <div className="row row-col">
+              <div className="row-main">
+                <div className="row-title">{tr('paletteTitle')}</div>
+                <div className="row-sub">{tr('paletteDesc')}</div>
+              </div>
+              <PaletteGrid
+                locale={locale}
+                palette={palette}
+                pluginThemeActive={pluginThemeActive}
+                onSelect={onSelectPalette}
+              />
+            </div>
+          )}
           <div className="row">
             <div className="row-main">
               <div className="row-title">{tr('language')}</div>
@@ -1063,6 +1082,23 @@ export const AppSettingsPage: React.FC<Props> = ({
           )}
         </div>
       </section>
+
+      {onOpenAbout && (
+        <section className="section">
+          <div className="section-title">{tr('settingsAbout')}</div>
+          <div className="list">
+            <div className="row">
+              <div className="row-main">
+                <div className="row-title">Lemon-UNR {state.app_version}</div>
+                <div className="row-sub">{tr('helpCheckUpdate')}</div>
+              </div>
+              <div className="row-right">
+                <Button variant="secondary" onClick={onOpenAbout}>{tr('helpAbout')}</Button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {editorState && (
         <ShortcutEditorDialog

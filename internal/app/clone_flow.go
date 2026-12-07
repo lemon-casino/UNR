@@ -43,7 +43,14 @@ func cloneSSHPort(sourcePort int, inUse func(int) bool) int {
 // qcow2 copy-on-write overlay (`qemu-img create -f qcow2 -b <src> -F qcow2`)
 // so the source golden disk is never mutated while the clone gets its own fresh
 // OpenCore identity (SMBIOS/serial/MAC) via `reims-ctl create --disk --disk-mode in-place`.
-func (a *App) CloneVMCoW(sourceName, cloneName string) error {
+func (a *App) CloneVMCoW(sourceName, cloneName string) (retErr error) {
+	defer func() {
+		if retErr != nil {
+			a.recordActivity("vm", "error", cloneName, "vm.clone", retErr.Error())
+		} else {
+			a.recordActivity("vm", "ok", cloneName, "vm.clone", sourceName)
+		}
+	}()
 	loc := a.locale()
 	cloneName = strings.TrimSpace(cloneName)
 	if cloneName == "" {

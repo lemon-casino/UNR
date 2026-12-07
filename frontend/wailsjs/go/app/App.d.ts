@@ -111,6 +111,8 @@ export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSS
 
 export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
 
+export function GetHostLiveMetrics():Promise<app.HostLiveMetrics>;
+
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
 export function GetMCPClientInfo():Promise<app.MCPClientInfo>;
@@ -118,6 +120,8 @@ export function GetMCPClientInfo():Promise<app.MCPClientInfo>;
 export function GetPluginSettings(arg1:string,arg2:string):Promise<Record<string, any>>;
 
 export function GetPluginUIContributions():Promise<app.PluginUIContributions>;
+
+export function GetRecentActivities():Promise<Array<app.ActivityItem>>;
 
 export function GetShortcutRemap():Promise<config.ShortcutRemapConfig>;
 
@@ -156,6 +160,8 @@ export function GetVMSSHUser(arg1:string):Promise<string>;
 export function GetVMSharedFolderSettings(arg1:string):Promise<app.SharedFolderSettings>;
 
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
+
+export function GetVMSummaries():Promise<Array<app.VMSummary>>;
 
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
 

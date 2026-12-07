@@ -10,7 +10,9 @@ import type { ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { TitleMenus } from './components/TitleMenus'
 import { UpdateCapsule, UpdatePhase } from './components/UpdateCapsule'
-import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
+import { ABOUT_ID, FLEET_ID, HOST_ID, INSTALLERS_ID, OVERVIEW_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
+import { CommandPalette } from './components/CommandPalette'
+import { StudioTopBar } from './components/StudioTopBar'
 import { CreatingVMView } from './components/CreatingVMView'
 import { VMAction, VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
@@ -19,11 +21,12 @@ import { initialWizardResolution } from './lib/displayResolution'
 import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
+import { loadSavedPalette, savePalette } from './lib/palettes'
 import { creatingVMTasks, currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { hasVisibleDialog } from './lib/dialogState'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
-import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, DiagnosticsExportResult, Locale, PluginUIContributions, ProvisionRequest, Task, VMDetail } from './types'
+import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, ColorPaletteId, CreateOpts, DiagnosticsExportResult, DriverSummary, Locale, PluginUIContributions, ProvisionRequest, Task, VMDetail, VMSummary } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { ConfirmDialog, Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
@@ -37,6 +40,8 @@ const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) =
 const DriverSettingsModal = lazy(() => import('./components/DriverSettingsModal').then((m) => ({ default: m.DriverSettingsModal })))
 const AffinityDialog = lazy(() => import('./components/AffinityDialog').then((m) => ({ default: m.AffinityDialog })))
 const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
+const OverviewPage = lazy(() => import('./components/OverviewPage').then((m) => ({ default: m.OverviewPage })))
+const VMFleetPage = lazy(() => import('./components/VMFleetPage').then((m) => ({ default: m.VMFleetPage })))
 const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
 const InstallersPage = lazy(() => import('./components/InstallersPage').then((m) => ({ default: m.InstallersPage })))
 const PluginsPage = lazy(() => import('./components/PluginsPage').then((m) => ({ default: m.PluginsPage })))
@@ -75,7 +80,35 @@ const failKey: Record<VMAction, I18nKey> = {
 
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null)
-  const [selected, setSelected] = useState<string>(HOST_ID)
+  const [selected, setSelected] = useState<string>(FLEET_ID)
+  const landingResolvedRef = useRef(false)
+  const [vmSummaries, setVMSummaries] = useState<VMSummary[]>([])
+  const [drivers, setDrivers] = useState<DriverSummary[]>([])
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [palette, setPaletteState] = useState<ColorPaletteId>(() => loadSavedPalette())
+  const [pinnedVMs, setPinnedVMs] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('lemon-unr-pinned-vms')
+      const parsed = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  const togglePinVM = (name: string) => {
+    setPinnedVMs((prev) => {
+      const next = prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
+      try { localStorage.setItem('lemon-unr-pinned-vms', JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
+  const selectPalette = (id: ColorPaletteId) => {
+    setPaletteState(id)
+    savePalette(id)
+  }
+  useEffect(() => {
+    document.documentElement.dataset.palette = palette
+  }, [palette])
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
   // Check for a new release once the app is up, then every 6 hours, so the
   // sidebar's update button shows up without opening the About page.
@@ -205,13 +238,23 @@ export const App: React.FC = () => {
 
   const refresh = useCallback(async (reloadDetail = false) => {
     try {
-      const s = await api.GetState()
+      const [s, sums, drvList] = await Promise.all([
+        api.GetState(),
+        api.GetVMSummaries().catch(() => null),
+        api.ListDrivers().catch(() => null),
+      ])
       setState(s)
+      if (sums) setVMSummaries(sums)
+      if (drvList) setDrivers(drvList)
       setLoadError('')
       setSelected((cur) => {
+        if (!landingResolvedRef.current) {
+          landingResolvedRef.current = true
+          if (cur === FLEET_ID && (!s.vms || s.vms.length === 0)) return OVERVIEW_ID
+        }
         if (PAGE_IDS.includes(cur)) return cur
         if ((s.vms ?? []).some((v) => v.name === cur)) return cur
-        return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
+        return s.vms && s.vms.length > 0 ? FLEET_ID : OVERVIEW_ID
       })
       if (reloadDetail) setDetailRevision((revision) => revision + 1)
     } catch (e) {
@@ -533,7 +576,7 @@ export const App: React.FC = () => {
   const showSetup = !!state && (state.needs_setup || setupStage === 'runtime')
 
   // UI Contract v1 read-only document state attributes (§5.1).
-  const currentView = showSetup ? 'setup' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === PLUGINS_ID ? 'plugins' : selected === SETTINGS_ID ? 'settings' : selected === ABOUT_ID ? 'about' : 'vm'
+  const currentView = showSetup ? 'setup' : selected === OVERVIEW_ID ? 'overview' : selected === FLEET_ID ? 'fleet' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === PLUGINS_ID ? 'plugins' : selected === SETTINGS_ID ? 'settings' : selected === ABOUT_ID ? 'about' : 'vm'
   const isBusyAny = Object.keys(busy).length > 0 || runningTasks > 0
   const hasAnyError = unseenErrors > 0 || !!loadError
   const uiStateRef = useRef<UIStateSnapshot>({
@@ -1055,7 +1098,8 @@ export const App: React.FC = () => {
     if (showSetup || showWizard || showSettings || affinityTarget || deleteTarget || discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate) return
     if (hasVisibleDialog() || document.querySelector('[data-shortcut-capturing="true"]')) return
     const k = e.key.toLowerCase()
-    if (k === 'n') { e.preventDefault(); openWizard() }
+    if (k === 'k' && !showSetup) { e.preventDefault(); setCmdOpen((o) => !o) }
+    else if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail && effectiveState !== 'suspended' && effectiveState !== 'suspending' && effectiveState !== 'resuming') { e.preventDefault(); setShowSettings(true) }
     else if (k === 'l') { e.preventDefault(); toggleLogs() }
     else if (k === 'b' && !showSetup) { e.preventDefault(); toggleSidebar() }
@@ -1256,6 +1300,7 @@ export const App: React.FC = () => {
             busyActions={busy}
             selected={selected}
             hostReady={hostReady}
+            memoryLoadPct={state?.host.memory_load_pct ?? 0}
             canSuspend={canSuspend}
             onSelect={(id) => {
               setSelected(id)
@@ -1265,6 +1310,8 @@ export const App: React.FC = () => {
             }}
             displayNames={displayNames}
             macosMajors={macosMajors}
+            pinnedVMs={pinnedVMs}
+            onTogglePinVM={togglePinVM}
             onActivate={primaryAction}
             onNew={openWizard}
             onVMContextAction={onSidebarContextAction}
@@ -1288,12 +1335,77 @@ export const App: React.FC = () => {
           />
 
           <main className="main rg-p-main">
+            {state && (
+              <StudioTopBar
+                locale={locale}
+                pageTitle={
+                  selectedVM
+                    ? (displayNames[selectedVM.name] || selectedVM.name)
+                    : selectedCreating
+                      ? selectedCreating.name
+                      : selected === OVERVIEW_ID
+                        ? tr('navOverview')
+                        : selected === FLEET_ID
+                          ? tr('navFleet')
+                          : selected === INSTALLERS_ID
+                            ? tr('navInstallers')
+                            : selected === PLUGINS_ID
+                              ? tr('sidebarPlugins')
+                              : selected === SETTINGS_ID
+                                ? tr('sidebarSettings')
+                                : selected === ABOUT_ID
+                                  ? tr('settingsAbout')
+                                  : tr('navRuntimes')
+                }
+                backToFleet={selectedVM || selectedCreating ? () => setSelected(FLEET_ID) : undefined}
+                vmOsKind={selectedVM ? (selectedVM.os_kind || 'macos') : undefined}
+                hostReady={hostReady}
+                runningCount={runningVMCount}
+                palette={palette}
+                pluginThemeActive={!!activeThemePayload?.theme_id && activeThemePayload.theme_id !== 'builtin.theme.default'}
+                onSelectPalette={selectPalette}
+                onOpenCommand={() => setCmdOpen(true)}
+                onToggleLocale={() => void setLang(locale.toLowerCase().startsWith('zh') ? 'en-US' : 'zh-CN')}
+                onRefresh={() => refresh(true)}
+                onOpenHost={() => setSelected(HOST_ID)}
+              />
+            )}
             <div className="scroll">
               <Suspense fallback={null}>
               {!state ? (
                 <div className="page">
                   {loadError ? <div className="notice notice-error">{loadError}</div> : <span className="muted">…</span>}
                 </div>
+              ) : selected === OVERVIEW_ID ? (
+                <OverviewPage
+                  locale={locale}
+                  state={state}
+                  summaries={vmSummaries}
+                  transitions={state.transitions ?? {}}
+                  tasks={Object.values(taskMap)}
+                  onNavigate={setSelected}
+                  onSelectVM={(name) => setSelected(name)}
+                  onNewVM={openWizard}
+                  onImportVM={openWizard}
+                  onVMAction={onSidebarContextAction}
+                  onOpenLogs={() => openLogs('app')}
+                />
+              ) : selected === FLEET_ID ? (
+                <VMFleetPage
+                  locale={locale}
+                  summaries={vmSummaries}
+                  drivers={drivers}
+                  creatingVMs={creatingItems.map((item) => ({ name: item.name, percent: item.task?.percent ?? -1 }))}
+                  transitions={state.transitions ?? {}}
+                  busyActions={busy}
+                  canSuspend={canSuspend}
+                  pinnedVMs={pinnedVMs}
+                  onTogglePinVM={togglePinVM}
+                  onSelectVM={(name) => setSelected(name)}
+                  onNewVM={openWizard}
+                  onImportVM={openWizard}
+                  onAction={onSidebarContextAction}
+                />
               ) : selected === INSTALLERS_ID ? (
                 <InstallersPage
                   locale={locale}
@@ -1380,9 +1492,13 @@ export const App: React.FC = () => {
                   locales={pluginUI?.locales}
                   tasks={Object.values(taskMap)}
                   themeMode={effectiveThemeMode}
+                  palette={palette}
+                  pluginThemeActive={!!activeThemePayload?.theme_id && activeThemePayload.theme_id !== 'builtin.theme.default'}
                   canLight={canLight}
                   canDark={canDark}
                   onThemeMode={setThemeMode}
+                  onSelectPalette={selectPalette}
+                  onOpenAbout={() => setSelected(ABOUT_ID)}
                   onSetLocale={setLang}
                   onRefresh={refresh}
                   onToast={(title) => toasts.push({ kind: 'ok', title })}
@@ -1424,6 +1540,26 @@ export const App: React.FC = () => {
             </div>
           </main>
         </div>
+        )}
+
+        {!showSetup && state && (
+          <CommandPalette
+            open={cmdOpen}
+            onOpenChange={setCmdOpen}
+            locale={locale}
+            vms={vms}
+            transitions={state.transitions ?? {}}
+            displayNames={displayNames}
+            macosMajors={macosMajors}
+            theme={theme}
+            canToggleTheme={canLight && canDark}
+            palette={palette}
+            onNavigate={setSelected}
+            onNewVM={openWizard}
+            onToggleTheme={toggleTheme}
+            onToggleLogs={toggleLogs}
+            onSelectPalette={selectPalette}
+          />
         )}
 
         {!showSetup && (
