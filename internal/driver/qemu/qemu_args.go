@@ -136,8 +136,12 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 
 	args = append(args, "-vga", "none")
 	vgaExtra := ""
-	if w, h, _, rerr := ParseResolution(vmCfg.Resolution); rerr == nil && w > 0 && h > 0 {
-		vgaExtra += fmt.Sprintf(",xres=%d,yres=%d", w, h)
+	resW, resH, _, rerr := ParseResolution(vmCfg.Resolution)
+	if rerr != nil || resW <= 0 || resH <= 0 {
+		resW, resH = resolveDefaultResolution(hostRep, vmCfg.Borderless)
+	}
+	if resW > 0 && resH > 0 {
+		vgaExtra += fmt.Sprintf(",xres=%d,yres=%d", resW, resH)
 	}
 	if vmCfg.Displays > 1 {
 		n := vmCfg.Displays
@@ -145,6 +149,12 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 			n = 4
 		}
 		vgaExtra += fmt.Sprintf(",max_outputs=%d", n)
+	}
+	// Run SDL2/sdl2-compat in Per-Monitor V2 DPI mode on Windows so 125%/150%/200%
+	// host scaling does not virtualize fullscreen windows to odd/blurry logical
+	// resolutions (e.g. 2560x1440 @ 150% -> 1707x960) or clip right/bottom edges.
+	if strings.TrimSpace(os.Getenv("SDL_WINDOWS_DPI_AWARENESS")) == "" {
+		spec.Env["SDL_WINDOWS_DPI_AWARENESS"] = "permonitorv2"
 	}
 	switch effectiveGfx {
 	case "venus":
@@ -342,6 +352,61 @@ func inferDiskFormat(path string) string {
 // doubling them, per QEMU's QemuOpts grammar.
 func escapeQemuValue(v string) string {
 	return strings.ReplaceAll(v, ",", ",,")
+}
+
+// resolveDefaultResolution computes an automatic VirtIO-GPU xres/yres when the
+// user left Resolution empty ("Default"):
+//   - Borderless fullscreen: match the primary host monitor's native physical
+//     pixels, because QEMU's `-full-screen` creates SDL_WINDOW_FULLSCREEN_DESKTOP
+//     before the guest DRM driver loads and never sends an initial resize event.
+//   - Windowed HiDPI (>100% scale): scale the 1280x800 baseline by ScalePct
+//     (clamped inside the work area) so Per-Monitor V2 windows stay comfortable
+//     and sharp at 1:1 native pixels instead of shrinking on 2.5K/4K screens.
+func resolveDefaultResolution(hostRep host.Report, borderless bool) (int, int) {
+	d := hostRep.PrimaryDisplay
+	if d == nil {
+		d = host.PrimaryDisplayOf(hostRep.Displays)
+	}
+	if d == nil || d.Width <= 0 || d.Height <= 0 {
+		return 0, 0
+	}
+	clampEven := func(v, lo, hi int) int {
+		if v < lo {
+			v = lo
+		}
+		if v > hi {
+			v = hi
+		}
+		return v &^ 1
+	}
+	if borderless {
+		return clampEven(d.Width, 640, 7680), clampEven(d.Height, 480, 4320)
+	}
+	if d.ScalePct <= 100 {
+		return 0, 0
+	}
+	workW, workH := d.WorkWidth, d.WorkHeight
+	if workW <= 0 || workH <= 0 {
+		workW, workH = d.Width, d.Height-72
+	}
+	maxW := workW - 80
+	maxH := workH - 96
+	if maxW < 640 || maxH < 480 {
+		return 0, 0
+	}
+	w := (1280*d.ScalePct + 50) / 100
+	h := (800*d.ScalePct + 50) / 100
+	if w > maxW || h > maxH {
+		scaleW := float64(maxW) / float64(w)
+		scaleH := float64(maxH) / float64(h)
+		scale := scaleW
+		if scaleH < scale {
+			scale = scaleH
+		}
+		w = int(float64(w) * scale)
+		h = int(float64(h) * scale)
+	}
+	return clampEven(w, 640, 7680), clampEven(h, 480, 4320)
 }
 
 func copyFile(src, dst string) error {

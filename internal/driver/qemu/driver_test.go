@@ -623,3 +623,61 @@ func TestBuildLaunchSpecBridgedNetworkAndManagementNIC(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildLaunchSpecBorderlessAndHiDPIDefaultResolution(t *testing.T) {
+	t.Setenv("SDL_WINDOWS_DPI_AWARENESS", "")
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "ovmf-x64"}, true)
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "ubuntu-fs")
+	_ = os.MkdirAll(vmDir, 0o755)
+	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644)
+
+	hiDPIRep := host.Report{
+		PrimaryDisplay: &host.DisplayInfo{
+			Name: `\\.\DISPLAY1`, Width: 2560, Height: 1440,
+			WorkWidth: 2560, WorkHeight: 1368, ScalePct: 150, Primary: true,
+		},
+	}
+
+	// Borderless fullscreen with Default resolution: match host monitor native pixels + PMv2 DPI.
+	specFS, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, VMConfig{
+		Name: "ubuntu-fs", OSKind: "linux", DriverID: driver.BuiltinQemuLinuxDriverID,
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, Firmware: "uefi", Graphics: "venus", HostMem: "4G",
+		Borderless: true,
+	}, hiDPIRep)
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec borderless: %v", err)
+	}
+	if specFS.Env["SDL_WINDOWS_DPI_AWARENESS"] != "permonitorv2" {
+		t.Fatalf("SDL_WINDOWS_DPI_AWARENESS = %q, want permonitorv2", specFS.Env["SDL_WINDOWS_DPI_AWARENESS"])
+	}
+	joinedFS := strings.Join(specFS.Args, " ")
+	if !strings.Contains(joinedFS, "xres=2560,yres=1440") || !strings.Contains(joinedFS, "-full-screen") {
+		t.Fatalf("borderless fullscreen missing native xres/yres or -full-screen:\n%s", joinedFS)
+	}
+
+	// Windowed HiDPI with Default resolution: scales 1280x800 by 150% -> 1920x1200 inside work area.
+	specWin, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, VMConfig{
+		Name: "ubuntu-fs", OSKind: "linux", DriverID: driver.BuiltinQemuLinuxDriverID,
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, Firmware: "uefi", Graphics: "venus", HostMem: "4G",
+	}, hiDPIRep)
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec windowed HiDPI: %v", err)
+	}
+	if joinedWin := strings.Join(specWin.Args, " "); !strings.Contains(joinedWin, "xres=1920,yres=1200") {
+		t.Fatalf("windowed HiDPI expected xres=1920,yres=1200:\n%s", joinedWin)
+	}
+
+	// Explicit user resolution overrides auto resolution even in borderless mode.
+	specExplicit, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, VMConfig{
+		Name: "ubuntu-fs", OSKind: "linux", DriverID: driver.BuiltinQemuLinuxDriverID,
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, Firmware: "uefi", Graphics: "venus", HostMem: "4G",
+		Borderless: true, Resolution: "1920x1080",
+	}, hiDPIRep)
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec explicit: %v", err)
+	}
+	if joinedExp := strings.Join(specExplicit.Args, " "); !strings.Contains(joinedExp, "xres=1920,yres=1080") {
+		t.Fatalf("explicit resolution should stay 1920x1080:\n%s", joinedExp)
+	}
+}
