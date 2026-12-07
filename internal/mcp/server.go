@@ -27,7 +27,7 @@ const (
 	metaKeyServerInfo            = "io.modelcontextprotocol/serverInfo"
 	// serverInstructions stays well under LCode's 512-char instruction budget so
 	// models receive full operational guidance without truncation.
-	serverInstructions = "Lemon-UNR controls local macOS, Linux, and Android VMs on Windows. Call vm_list first; each VM requires 'Allow AI to access this VM' in VM Settings -> Collaboration. Use guest_exec/guest_put/guest_get (SSH) or guest_deliver_files (Guest Tools) for macOS/Linux, and adb_status/adb_shell/adb_push/adb_pull/adb_install for Android. Use computer/computer_batch/wait_for_screen for GUI (default JPEG <=200 KiB), and session_create for CoW runs."
+	serverInstructions = "Lemon-UNR controls local macOS, Linux, and Android VMs on Windows. Call vm_list first; each VM requires 'Allow AI to access this VM' in VM Settings -> Collaboration. Use guest_exec/guest_put/guest_get (SSH) or guest_deliver_files (Guest Tools) for macOS/Linux, and adb_status/adb_shell/adb_push/adb_pull/adb_install for Android. Use computer/computer_batch/wait_for_screen for GUI (JPEG <=200 KiB), vm_attach_iso/vm_eject_iso for Linux/Android install ISOs, and session_create for CoW runs."
 )
 
 var supportedLegacyProtocolVersions = []string{
@@ -548,6 +548,24 @@ func (s *Server) invoke(ctx context.Context, name string, raw json.RawMessage) (
 		return s.forwardVMOK(ctx, "host/vm.focus", raw)
 	case "vm_toggle_fullscreen":
 		return s.forwardVMCall(ctx, "host/vm.fullscreen", raw)
+	case "vm_attach_iso":
+		var args struct {
+			VM      string `json:"vm"`
+			ISOPath string `json:"iso_path"`
+		}
+		if err := decodeArguments(raw, &args); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(args.VM) == "" || strings.TrimSpace(args.ISOPath) == "" {
+			return nil, fmt.Errorf("%w: vm and iso_path are required", errInvalidParams)
+		}
+		var out map[string]any
+		if err := s.host.Call(ctx, "host/vm.attachISO", args, &out); err != nil {
+			return nil, err
+		}
+		return textResult(out), nil
+	case "vm_eject_iso":
+		return s.forwardVMCall(ctx, "host/vm.ejectISO", raw)
 	case "vm_unlock":
 		return s.vmUnlock(ctx, raw)
 	case "guest_status":
@@ -1408,6 +1426,11 @@ var toolCatalog = []map[string]any{
 	}, []string{"vm"})},
 	{"name": "vm_focus_window", "title": "Focus VM Window", "description": "Bring a running VM window to the foreground on the host.", "annotations": annWriteIdempotent, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
 	{"name": "vm_toggle_fullscreen", "title": "Toggle VM Fullscreen", "description": "Toggle fullscreen mode for a running VM window.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
+	{"name": "vm_attach_iso", "title": "Attach ISO", "description": "Attach or live hot-swap an installation .iso image on an authorized Linux or Android VM (persists to VM config and hot-swaps via QMP when running; macOS requires UI confirmation).", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
+		"vm":       map[string]any{"type": "string", "description": "VM name (or driver_id:name reference)."},
+		"iso_path": map[string]any{"type": "string", "description": "Host path to a local .iso image file to attach."},
+	}, []string{"vm", "iso_path"})},
+	{"name": "vm_eject_iso", "title": "Eject ISO", "description": "Eject the attached installation ISO from an authorized Linux or Android VM (clears VM config and live-ejects via QMP when running, e.g. before rebooting into the installed OS; macOS requires UI confirmation).", "annotations": annWriteIdempotent, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string", "description": "VM name (or driver_id:name reference)."}}, []string{"vm"})},
 	{"name": "guest_status", "title": "Guest Status", "description": "Inspect Guest Tools health, agent version, shared folder path, live SSH port-22 reachability, and Android ADB status.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
 	{"name": "guest_deliver_files", "title": "Deliver Files to Guest", "description": "Deliver one or more host files into the macOS/Linux VM shared inbox via Lemon-UNR Guest Tools (works without SSH; use adb_push for Android).", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
 		"vm":    map[string]any{"type": "string"},

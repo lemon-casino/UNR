@@ -463,3 +463,61 @@ func TestInlineImageBudgetFitsLCode200KiBLimit(t *testing.T) {
 		t.Fatalf("max_base64_bytes=0 len = %d, want original %d", len(resp.Result.Content[0].Data), len(oversizedB64))
 	}
 }
+
+func TestVMAttachAndEjectISOTools(t *testing.T) {
+	srv := New(t.TempDir(), "0.3.0", nil)
+	defer srv.Close()
+
+	var calls []string
+	var lastISO string
+	srv.BindHost(&fakeHost{
+		fn: func(method string, params map[string]any) (any, error) {
+			calls = append(calls, method)
+			switch method {
+			case "host/vm.attachISO":
+				lastISO, _ = params["iso_path"].(string)
+				return map[string]any{"ok": true, "vm": params["vm"], "iso_path": lastISO, "hotplugged": true}, nil
+			case "host/vm.ejectISO":
+				return map[string]any{"ok": true, "vm": params["vm"], "ejected": true, "hot_ejected": true}, nil
+			default:
+				return map[string]any{"ok": true}, nil
+			}
+		},
+	})
+
+	// Missing iso_path returns tool error without invoking host.
+	rawErr, err := srv.Handle(context.Background(), json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vm_attach_iso","arguments":{"vm":"ubuntu"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawErr), `"isError":true`) || !strings.Contains(string(rawErr), "iso_path") {
+		t.Fatalf("expected missing iso_path error, got: %s", rawErr)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("expected no host calls on invalid params, got %v", calls)
+	}
+
+	// Valid attach forwards to host/vm.attachISO.
+	rawAttach, err := srv.Handle(context.Background(), json.RawMessage(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vm_attach_iso","arguments":{"vm":"ubuntu","iso_path":"D:\\ISOs\\ubuntu.iso"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawAttach), `"isError":true`) || !strings.Contains(string(rawAttach), `\"hotplugged\": true`) {
+		t.Fatalf("unexpected vm_attach_iso response: %s", rawAttach)
+	}
+	if lastISO != `D:\ISOs\ubuntu.iso` {
+		t.Fatalf("forwarded iso_path = %q", lastISO)
+	}
+
+	// Valid eject forwards to host/vm.ejectISO.
+	rawEject, err := srv.Handle(context.Background(), json.RawMessage(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vm_eject_iso","arguments":{"vm":"ubuntu"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawEject), `"isError":true`) || !strings.Contains(string(rawEject), `\"hot_ejected\": true`) {
+		t.Fatalf("unexpected vm_eject_iso response: %s", rawEject)
+	}
+	if len(calls) != 2 || calls[0] != "host/vm.attachISO" || calls[1] != "host/vm.ejectISO" {
+		t.Fatalf("unexpected host calls: %v", calls)
+	}
+}

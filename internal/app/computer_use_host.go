@@ -110,6 +110,8 @@ func (a *App) computerUseHostHandlers(mgr *plugin.Manager, pluginID string) map[
 		"host/vm.logs":             a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/vm.logs", a.handleComputerUseVMLogs),
 		"host/vm.focus":            a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.focus", a.handleComputerUseVMFocus),
 		"host/vm.fullscreen":       a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.fullscreen", a.handleComputerUseVMFullscreen),
+		"host/vm.attachISO":        a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.attachISO", a.handleComputerUseVMAttachISO),
+		"host/vm.ejectISO":         a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.ejectISO", a.handleComputerUseVMEjectISO),
 		"host/vm.snapshot.delete":  a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.snapshot.delete", a.handleComputerUseVMSnapshotDelete),
 		"host/guest.status":        a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/guest.status", a.handleComputerUseGuestStatus),
 		"host/guest.deliverFiles":  a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/guest.deliverFiles", a.handleComputerUseGuestDeliverFiles),
@@ -306,6 +308,9 @@ func (a *App) computerUseVMView(d reims.VMDetail, mgr *plugin.Manager, pluginID 
 		}
 		if d.ADBPort > 0 {
 			view["adb_port"] = d.ADBPort
+		}
+		if !isMacOSDetail(d) && strings.TrimSpace(d.InstallerPath) != "" {
+			view["iso_path"] = d.InstallerPath
 		}
 		if detailHasCap(d, driver.CapSSH) || d.SSHPort > 0 {
 			username := a.GetVMSSHUser(d.Name)
@@ -552,6 +557,97 @@ func (a *App) handleComputerUseVMFullscreen(_ context.Context, raw json.RawMessa
 		return nil, err
 	}
 	return map[string]any{"ok": true, "fullscreen": fs}, nil
+}
+
+func validateComputerUseISOTarget(d reims.VMDetail, attach bool) error {
+	if isMacOSDetail(d) {
+		if attach {
+			return errors.New("confirmation_required: attaching a macOS installer requires confirmation in Lemon-UNR")
+		}
+		return errors.New("confirmation_required: ejecting a macOS installer or exiting recovery requires confirmation in Lemon-UNR")
+	}
+	if !detailHasCap(d, driver.CapUEFIISO) {
+		return fmt.Errorf("unsupported: VM %q (%s) does not support ISO media control", d.Name, d.OSKind)
+	}
+	return nil
+}
+
+func (a *App) handleComputerUseVMAttachISO(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
+	var req struct {
+		VM      string `json:"vm"`
+		ISOPath string `json:"iso_path"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	d, err := a.resolveAuthorizedVMDetail(mgr, pluginID, req.VM)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateComputerUseISOTarget(d, true); err != nil {
+		return nil, err
+	}
+	isoPath := strings.TrimSpace(req.ISOPath)
+	if isoPath == "" {
+		return nil, errors.New("iso_path is required")
+	}
+	if abs, absErr := filepath.Abs(isoPath); absErr == nil {
+		isoPath = abs
+	}
+	isoPath = filepath.Clean(isoPath)
+	if !strings.EqualFold(filepath.Ext(isoPath), ".iso") {
+		return nil, fmt.Errorf("invalid_iso: %q must be a .iso file", filepath.Base(isoPath))
+	}
+	st, err := os.Stat(isoPath)
+	if err != nil || st.IsDir() {
+		return nil, fmt.Errorf("iso_not_found: ISO file not found: %s", isoPath)
+	}
+	res, err := a.InvokeDriverAction(d.Name, "attach_iso", map[string]any{"iso_path": isoPath})
+	if err != nil {
+		return nil, err
+	}
+	hotplugged := false
+	if m, ok := res.(map[string]any); ok {
+		hotplugged, _ = m["hotplugged"].(bool)
+	}
+	a.emitLog(d.Name, fmt.Sprintf("[mcp] attached ISO %s (hotplugged=%t)", filepath.Base(isoPath), hotplugged))
+	return map[string]any{
+		"ok":         true,
+		"vm":         d.Name,
+		"iso_path":   isoPath,
+		"hotplugged": hotplugged,
+	}, nil
+}
+
+func (a *App) handleComputerUseVMEjectISO(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
+	var req struct {
+		VM string `json:"vm"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	d, err := a.resolveAuthorizedVMDetail(mgr, pluginID, req.VM)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateComputerUseISOTarget(d, false); err != nil {
+		return nil, err
+	}
+	res, err := a.InvokeDriverAction(d.Name, "eject_iso", nil)
+	if err != nil {
+		return nil, err
+	}
+	hotEjected := false
+	if m, ok := res.(map[string]any); ok {
+		hotEjected, _ = m["hot_ejected"].(bool)
+	}
+	a.emitLog(d.Name, fmt.Sprintf("[mcp] ejected ISO (hot_ejected=%t)", hotEjected))
+	return map[string]any{
+		"ok":          true,
+		"vm":          d.Name,
+		"ejected":     true,
+		"hot_ejected": hotEjected,
+	}, nil
 }
 
 func (a *App) handleComputerUseVMClone(ctx context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {

@@ -12,6 +12,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/qemu"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/plugin/builtin"
 	"github.com/lemon-casino/UNR/internal/qmp"
 )
@@ -115,5 +116,87 @@ func TestMCPMultiOSMetadataAuthorizationAndADBStatus(t *testing.T) {
 	}
 	if got := qmp.SocketPath(androidDir); got != customSock {
 		t.Fatalf("qmp.SocketPath = %q, want %q", got, customSock)
+	}
+
+	// vm_eject_iso clears persisted ISO config for authorized Linux/Android VMs.
+	ejectRaw, err := a.pluginMgr.ChannelMessage(context.Background(), builtin.IDMCP, "mcp", json.RawMessage(`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"vm_eject_iso","arguments":{"vm":"builtin.driver.qemu-linux:fedora-mcp"}}}`))
+	if err != nil {
+		t.Fatalf("vm_eject_iso failed: %v", err)
+	}
+	if !strings.Contains(string(ejectRaw), `\"ejected\": true`) || strings.Contains(string(ejectRaw), `"isError":true`) {
+		t.Fatalf("unexpected vm_eject_iso response: %s", ejectRaw)
+	}
+	getRaw, err := a.pluginMgr.ChannelMessage(context.Background(), builtin.IDMCP, "mcp", json.RawMessage(`{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"vm_get","arguments":{"vm":"fedora-mcp"}}}`))
+	if err != nil {
+		t.Fatalf("vm_get after eject failed: %v", err)
+	}
+	if !strings.Contains(string(getRaw), `\"iso_attached\": false`) {
+		t.Fatalf("expected iso_attached=false after eject, got: %s", getRaw)
+	}
+
+	// vm_attach_iso rejects non-.iso files and missing files cleanly.
+	txtPath := filepath.Join(root, "not-an-iso.txt")
+	if err := os.WriteFile(txtPath, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	badExtPayload, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 15, "method": "tools/call",
+		"params": map[string]any{"name": "vm_attach_iso", "arguments": map[string]any{"vm": "fedora-mcp", "iso_path": txtPath}},
+	})
+	badExtRaw, err := a.pluginMgr.ChannelMessage(context.Background(), builtin.IDMCP, "mcp", badExtPayload)
+	if err != nil {
+		t.Fatalf("vm_attach_iso bad-ext rpc error: %v", err)
+	}
+	if !strings.Contains(string(badExtRaw), "invalid_iso") {
+		t.Fatalf("expected invalid_iso error, got: %s", badExtRaw)
+	}
+
+	missingPayload, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 16, "method": "tools/call",
+		"params": map[string]any{"name": "vm_attach_iso", "arguments": map[string]any{"vm": "fedora-mcp", "iso_path": filepath.Join(root, "missing.iso")}},
+	})
+	missingRaw, err := a.pluginMgr.ChannelMessage(context.Background(), builtin.IDMCP, "mcp", missingPayload)
+	if err != nil {
+		t.Fatalf("vm_attach_iso missing rpc error: %v", err)
+	}
+	if !strings.Contains(string(missingRaw), "iso_not_found") {
+		t.Fatalf("expected iso_not_found error, got: %s", missingRaw)
+	}
+
+	// vm_attach_iso attaches a real .iso on Android/Linux and reflects it in vm_get.
+	newISO := filepath.Join(root, "ubuntu-live.iso")
+	if err := os.WriteFile(newISO, []byte("iso-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	attachPayload, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 17, "method": "tools/call",
+		"params": map[string]any{"name": "vm_attach_iso", "arguments": map[string]any{"vm": "fedora-mcp", "iso_path": newISO}},
+	})
+	attachRaw, err := a.pluginMgr.ChannelMessage(context.Background(), builtin.IDMCP, "mcp", attachPayload)
+	if err != nil {
+		t.Fatalf("vm_attach_iso rpc error: %v", err)
+	}
+	if !strings.Contains(string(attachRaw), `\"ok\": true`) || !strings.Contains(string(attachRaw), "ubuntu-live.iso") || strings.Contains(string(attachRaw), `"isError":true`) {
+		t.Fatalf("unexpected vm_attach_iso response: %s", attachRaw)
+	}
+	getAfterAttach, err := a.pluginMgr.ChannelMessage(context.Background(), builtin.IDMCP, "mcp", json.RawMessage(`{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"vm_get","arguments":{"vm":"fedora-mcp"}}}`))
+	if err != nil {
+		t.Fatalf("vm_get after attach failed: %v", err)
+	}
+	if !strings.Contains(string(getAfterAttach), `\"iso_attached\": true`) || !strings.Contains(string(getAfterAttach), "ubuntu-live.iso") {
+		t.Fatalf("expected attached ISO reflected in vm_get, got: %s", getAfterAttach)
+	}
+
+	// macOS VMs always refuse MCP attach/eject with confirmation_required; drivers without CapUEFIISO return unsupported.
+	macDet := reims.VMDetail{Name: "tahoe", OSKind: "macos", DriverID: driver.BuiltinReimsMacOSDriverID}
+	if err := validateComputerUseISOTarget(macDet, true); err == nil || !strings.Contains(err.Error(), "confirmation_required") {
+		t.Fatalf("expected macOS attach confirmation_required, got %v", err)
+	}
+	if err := validateComputerUseISOTarget(macDet, false); err == nil || !strings.Contains(err.Error(), "confirmation_required") {
+		t.Fatalf("expected macOS eject confirmation_required, got %v", err)
+	}
+	noCapDet := reims.VMDetail{Name: "custom", OSKind: "linux", DriverID: "custom.driver", Capabilities: []string{driver.CapSSH}}
+	if err := validateComputerUseISOTarget(noCapDet, false); err == nil || !strings.Contains(err.Error(), "unsupported") {
+		t.Fatalf("expected unsupported error without CapUEFIISO, got %v", err)
 	}
 }
