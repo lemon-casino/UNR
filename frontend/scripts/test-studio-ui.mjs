@@ -105,6 +105,8 @@ test('Image Market covers macOS, Linux (Debian/Ubuntu/Fedora/openSUSE), Android 
   }
   assert.ok(marketTsx.includes('className="release-history"'), 'InstallersPage.tsx must use release-history disclosure styling')
   assert.ok(marketTsx.includes('unifiedActiveDownloads'), 'InstallersPage.tsx must render unified concurrent download queue')
+  assert.ok(marketTsx.includes('market-dl-popover'), 'InstallersPage.tsx must host active downloads inside header popover')
+  assert.ok(marketTsx.includes('market-view-switch'), 'InstallersPage.tsx must provide Market / Local view switch')
   assert.ok(settingsTsx.includes('SetImageRoot'), 'AppSettingsPage.tsx must wire SetImageRoot')
   assert.ok(settingsTsx.includes('OpenImageRoot'), 'AppSettingsPage.tsx must wire OpenImageRoot')
 })

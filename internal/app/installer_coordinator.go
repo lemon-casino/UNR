@@ -109,10 +109,10 @@ func (c *installerCoordinator) reserveOrFind(kind, version, ownerKind string, st
 	if existing, ok := c.active[key]; ok {
 		return existing, existing.ownerID, false
 	}
+	// Different (kind, version) macOS downloads acquire independent per-target
+	// locks and isolated reims-util caches, so they start downloading concurrently
+	// instead of blocking in a global queue.
 	phase := TaskPhaseDownloading
-	if len(c.active) > 0 {
-		phase = TaskPhaseQueued
-	}
 	taskID = startTask(phase)
 	run = &installerDownloadRun{
 		key:       key,

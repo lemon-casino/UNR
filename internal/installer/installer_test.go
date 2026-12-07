@@ -160,7 +160,7 @@ func TestDownloadWaitsForTheLock(t *testing.T) {
 	if err := os.MkdirAll(c.InstallersDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	held, err := c.lock(context.Background(), func(Update) {})
+	held, err := c.lockFor(context.Background(), "offline-26.7.1", func(Update) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,8 +182,13 @@ func TestDownloadWaitsForTheLock(t *testing.T) {
 	}
 	select {
 	case <-done:
-		t.Fatal("download ran while the lock was held")
+		t.Fatal("download ran while the same-version lock was held")
 	case <-time.After(150 * time.Millisecond):
+	}
+	// A different macOS version does NOT wait on 26.7.1's lock and completes concurrently.
+	if _, err := c.DownloadOffline(context.Background(), "15.8.3", nil); err != nil {
+		held()
+		t.Fatalf("different version should download concurrently: %v", err)
 	}
 	held()
 	if err := <-done; err != nil {

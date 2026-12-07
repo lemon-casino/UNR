@@ -72,13 +72,13 @@ func TestInstallerCoordinatorForwardDedupAndQueueing(t *testing.T) {
 		t.Fatalf("dup owned=%v started=%v id=%q want %q", dupOwned, startedDup, dupID, vmTaskID)
 	}
 
-	// A different version starts queued because another download is already active.
+	// A different version starts downloading immediately in parallel (per-target locks & cache isolation).
 	var secondPhase string
 	run2, id2, owned2 := installerDownloads.reserveOrFind("offline", "15.8.3", "installer-download", func(phase string) string {
 		secondPhase = phase
 		return tasks.startWithInstaller("installer-download", "15.8.3", "", "offline", "15.8.3", phase, func() {})
 	})
-	if !owned2 || secondPhase != TaskPhaseQueued || run2.currentPhase() != TaskPhaseQueued || id2 == "" {
+	if !owned2 || secondPhase != TaskPhaseDownloading || run2.currentPhase() != TaskPhaseDownloading || id2 == "" {
 		t.Fatalf("second run owned=%v phase=%q id=%q", owned2, secondPhase, id2)
 	}
 

@@ -1,3 +1,4 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   AlertTriangle,
   Check,
@@ -53,6 +54,7 @@ import { api } from '../wails'
 import { VersionArt } from './VersionArt'
 
 type MarketOSTab = 'macos' | 'linux' | 'android'
+type MarketViewMode = 'market' | 'local'
 
 interface Props {
   locale: Locale
@@ -65,6 +67,7 @@ interface Props {
 }
 
 const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.ceil(b / 1e6))} MB`)
+const fmtRate = (bps: number) => (bps >= 1e9 ? `${(bps / 1e9).toFixed(1)} GB/s` : `${Math.max(1, Math.round(bps / 1e6))} MB/s`)
 
 // reims-util creates the whole image as soon as a download starts (19.7 GB for an
 // 18.4 GB release, measured 2026-11-28): reserve 10% over the release size.
@@ -150,7 +153,7 @@ function distroMonogram(distro: string): string {
   }
 }
 
-/** Multi-OS Image Market: macOS (Apple official), Linux (Debian/Ubuntu/Fedora/openSUSE), and Android (Bliss OS/Android-x86). */
+/** Multi-OS Image Market: Market/Local view switcher + OS tabs + top-bar active downloads popover. */
 export const InstallersPage: React.FC<Props> = ({
   locale,
   host,
@@ -163,6 +166,7 @@ export const InstallersPage: React.FC<Props> = ({
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
 
   const [activeOS, setActiveOS] = useState<MarketOSTab>('macos')
+  const [viewMode, setViewMode] = useState<MarketViewMode>('market')
   const [distroFilter, setDistroFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [imageRoot, setImageRoot] = useState<ImageRootInfo | null>(null)
@@ -247,10 +251,12 @@ export const InstallersPage: React.FC<Props> = ({
     loadRootInfo()
     loadCachedMac()
     loadCachedOS()
-    if (activeOS === 'macos') {
-      loadReleases()
-    } else {
-      loadMarketCatalog(true)
+    if (viewMode === 'market') {
+      if (activeOS === 'macos') {
+        loadReleases()
+      } else {
+        loadMarketCatalog(true)
+      }
     }
   }
 
@@ -455,15 +461,12 @@ export const InstallersPage: React.FC<Props> = ({
     return counts
   }, [unifiedActiveDownloads])
 
-  // ── Tab counters & non-active on-disk caches ───────────────────────────────
-  const idleCachedMac = useMemo(() => {
-    return (cachedMac ?? []).filter((c) => {
-      if (c.kind === 'offline' && c.version && activeForRelease(c.version)) return false
-      if (c.kind === 'online' && activeInstallerTasks.some((tk) => taskInstallerKind(tk) === 'online')) return false
-      return true
-    })
-  }, [cachedMac, activeInstallerTasks])
+  const totalDownloadRate = useMemo(
+    () => unifiedActiveDownloads.reduce((sum, item) => sum + (item.task.rate > 0 ? item.task.rate : 0), 0),
+    [unifiedActiveDownloads],
+  )
 
+  // ── Per-OS cached counts & filtered local lists ────────────────────────────
   const linuxCachedList = useMemo(() => (cachedOS ?? []).filter((c) => c.os_kind === 'linux'), [cachedOS])
   const androidCachedList = useMemo(() => (cachedOS ?? []).filter((c) => c.os_kind === 'android'), [cachedOS])
 
@@ -471,10 +474,24 @@ export const InstallersPage: React.FC<Props> = ({
   const linuxCachedCount = linuxCachedList.filter((c) => !c.partial).length
   const androidCachedCount = androidCachedList.filter((c) => !c.partial).length
 
-  const idleCurrentOSCached = useMemo(() => {
+  const activeOSLocalCount = activeOS === 'macos'
+    ? (cachedMac ?? []).length
+    : activeOS === 'linux'
+      ? linuxCachedList.length
+      : androidCachedList.length
+
+  const filteredLocalOS = useMemo(() => {
     const list = activeOS === 'linux' ? linuxCachedList : androidCachedList
-    return list.filter((c) => !findActiveMarketTask(c.rel_path))
-  }, [activeOS, linuxCachedList, androidCachedList, activeMarketTasks])
+    const q = searchQuery.trim().toLowerCase()
+    return list.filter((c) => {
+      if (distroFilter !== 'all' && c.distro !== distroFilter) return false
+      if (q) {
+        const hay = `${c.title} ${c.distro_name} ${c.version ?? ''} ${c.file_name} ${c.rel_path}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [activeOS, linuxCachedList, androidCachedList, distroFilter, searchQuery])
 
   // ── macOS release actions ──────────────────────────────────────────────────
   const spaceShortMac = (r: Release) => !downloadedMac(r.version) && !activeForRelease(r.version) && freeDiskGB > 0 && freeDiskGB * 1e9 < needBytes(r)
@@ -536,7 +553,7 @@ export const InstallersPage: React.FC<Props> = ({
 
   const macGroups = groupReleases(releases ?? [])
 
-  // ── Linux / Android filtered catalog ───────────────────────────────────────
+  // ── Linux / Android filtered online catalog ────────────────────────────────
   const filteredCatalog = useMemo(() => {
     if (activeOS === 'macos') return []
     const all = (catalog?.items ?? []).filter((it) => it.os_kind === activeOS)
@@ -563,7 +580,7 @@ export const InstallersPage: React.FC<Props> = ({
 
   return (
     <div className="studio-page market-page">
-      {/* Header + OS Tabs */}
+      {/* Header: OS Tabs + Market/Local Switch + Active Downloads Popover + Refresh */}
       <div className="fleet-head-row market-head-row">
         <div className="fleet-os-tabs" role="tablist" aria-label={tr('imgMarketTitle')}>
           <button
@@ -604,7 +621,114 @@ export const InstallersPage: React.FC<Props> = ({
           </button>
         </div>
 
-        <div className="fleet-head-actions">
+        <div className="fleet-head-actions market-head-tools">
+          {/* Market / Local Mode Switch */}
+          <div className="fleet-seg market-view-switch" role="tablist" aria-label={tr('imgMarketTitle')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'market'}
+              className={`fleet-seg-btn${viewMode === 'market' ? ' is-active' : ''}`}
+              onClick={() => { setViewMode('market'); setConfirmDelete('') }}
+            >
+              {tr('imgMarketViewMarket')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'local'}
+              className={`fleet-seg-btn${viewMode === 'local' ? ' is-active' : ''}`}
+              onClick={() => { setViewMode('local'); setConfirmDelete('') }}
+            >
+              <span>{tr('imgMarketViewLocal')}</span>
+              {activeOSLocalCount > 0 && <span className="market-view-count mono tnum">{activeOSLocalCount}</span>}
+            </button>
+          </div>
+
+          {/* Active Downloads Popover Trigger (placed directly before Refresh) */}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className={`glass-pill-btn market-dl-trigger${unifiedActiveDownloads.length > 0 ? ' is-active' : ''}`}
+                aria-label={tr('imgMarketActiveDownloads')}
+              >
+                {unifiedActiveDownloads.length > 0 ? (
+                  <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                ) : (
+                  <Download size={13} aria-hidden="true" />
+                )}
+                <span>{tr('imgMarketActiveDownloads')}</span>
+                {unifiedActiveDownloads.length > 0 && (
+                  <span className="market-dl-badge mono tnum">{unifiedActiveDownloads.length}</span>
+                )}
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                className="menu market-dl-popover"
+                align="end"
+                sideOffset={8}
+                onCloseAutoFocus={(e) => e.preventDefault()}
+              >
+                <div className="market-dl-pop-head">
+                  <div className="market-dl-pop-title">
+                    <span>{tr('imgMarketActiveDownloads')}</span>
+                    <span className="section-count mono tnum">{unifiedActiveDownloads.length}</span>
+                  </div>
+                  {totalDownloadRate > 0 && (
+                    <span className="market-dl-pop-rate mono tnum">{fmtRate(totalDownloadRate)}</span>
+                  )}
+                </div>
+
+                {unifiedActiveDownloads.length === 0 ? (
+                  <div className="market-dl-pop-empty">{tr('imgMarketNoActiveDownloads')}</div>
+                ) : (
+                  <div className="market-dl-pop-list">
+                    {unifiedActiveDownloads.map((item) => {
+                      const tk = item.task
+                      const queued = taskInstallerPhase(tk) === 'queued'
+                      const stop = taskStopAction(locale, tk)
+                      return (
+                        <div className="market-dl-pop-item" key={item.key}>
+                          {item.osKind === 'macos' ? (
+                            <span className="installer-art market-dl-pop-art">
+                              <VersionArt shape="tile" major={macOSMajor(item.version, item.title)} name={item.title} />
+                            </span>
+                          ) : (
+                            <span className={`market-distro-tile market-dl-pop-art ${distroColorClass(item.distro)}`}>
+                              {distroMonogram(item.distro)}
+                            </span>
+                          )}
+                          <div className="market-dl-pop-body">
+                            <div className="market-dl-pop-row">
+                              <span className="market-dl-pop-name" title={item.title}>
+                                {item.title}{item.version ? ` ${item.version}` : ''}
+                              </span>
+                              <span className="badge">
+                                {item.osKind === 'macos' ? 'macOS' : item.osKind === 'linux' ? 'Linux' : 'Android'}
+                              </span>
+                            </div>
+                            {renderProgress(tk)}
+                            {item.relPath && (
+                              <div className="market-dl-pop-path mono" title={item.relPath}>{item.relPath}</div>
+                            )}
+                          </div>
+                          <IconButton
+                            small
+                            label={stop.label}
+                            icon={stop.kind === 'pause' && !queued ? <Pause size={13} /> : <X size={13} />}
+                            onClick={() => cancelTask(tk)}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+
           <IconButton label={tr('refresh')} icon={<RefreshCw size={15} />} onClick={refreshAll} />
         </div>
       </div>
@@ -644,86 +768,32 @@ export const InstallersPage: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* Unified Active Concurrent Downloads Queue (visible on every OS tab) */}
-      {unifiedActiveDownloads.length > 0 && (
-        <section className="section">
-          <div className="section-title">
-            <span>{tr('imgMarketActiveDownloads')}</span>
-            <span className="section-count">{unifiedActiveDownloads.length}</span>
-          </div>
-          <div className="list installer-list">
-            {unifiedActiveDownloads.map((item) => {
-              const tk = item.task
-              const queued = taskInstallerPhase(tk) === 'queued'
-              const stop = taskStopAction(locale, tk)
-              const vmName = tk.vm || (tk.kind === 'vm-create' || tk.kind === 'recovery-download' ? tk.subject : '')
-              return (
-                <div className="row installer-row" key={item.key}>
-                  {item.osKind === 'macos' ? (
-                    <span className="installer-art">
-                      <VersionArt shape="tile" major={macOSMajor(item.version, item.title)} name={item.title} />
-                    </span>
-                  ) : (
-                    <span className={`market-distro-tile ${distroColorClass(item.distro)}`}>
-                      {distroMonogram(item.distro)}
-                    </span>
-                  )}
-                  <div className="row-main">
-                    <div className="row-title">
-                      <span>{item.title}{item.version ? ` ${item.version}` : ''}</span>
-                      <span className="badge">{item.osKind === 'macos' ? 'macOS' : item.osKind === 'linux' ? 'Linux' : 'Android'}</span>
-                      {queued ? (
-                        <span className="badge">{tr('installersQueued')}</span>
-                      ) : (
-                        <span className="badge badge-accent">{tr('installersDownloading')}</span>
-                      )}
-                      {vmName && (
-                        <span className={`badge ${queued ? '' : 'badge-accent'}`}>
-                          {tr(queued ? 'installersQueuedForVM' : 'installersDownloadingForVM', { vm: vmName })}
-                        </span>
-                      )}
-                      {!vmName && item.waitingVMs.length > 0 && (
-                        <span className="badge badge-accent">
-                          {tr('installersWaitingVM', { vm: item.waitingVMs.join(', ') })}
-                        </span>
-                      )}
-                    </div>
-                    {renderProgress(tk)}
-                    {item.relPath && (
-                      <div className="row-sub mono market-relpath" title={item.relPath}>
-                        {tr('imgMarketLayerPath', { rel: item.relPath })}
-                      </div>
-                    )}
-                  </div>
-                  <div className="row-right">
-                    <IconButton
-                      small
-                      label={stop.label}
-                      icon={stop.kind === 'pause' ? <Pause size={14} /> : <X size={14} />}
-                      onClick={() => cancelTask(tk)}
-                    />
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* ── macOS Tab ─────────────────────────────────────────────────────── */}
-      {activeOS === 'macos' && (
+      {/* ══════════════════════════════════════════════════════════════════════
+          VIEW MODE: LOCAL (本地已下载镜像)
+         ══════════════════════════════════════════════════════════════════════ */}
+      {viewMode === 'local' && activeOS === 'macos' && (
         <div className="market-body">
-          {(cachedMac === null || idleCachedMac.length > 0) && (
-            <section className="section">
-              <div className="section-title">
-                <span>{tr('imgMarketCachedTitle')}</span>
-                {idleCachedMac.length > 0 && <span className="section-count">{idleCachedMac.length}</span>}
+          <section className="section">
+            <div className="section-title">
+              <span>{tr('imgMarketCachedTitle')}</span>
+              {cachedMac && <span className="section-count">{cachedMac.length}</span>}
+            </div>
+            {cachedMac === null ? (
+              skeleton(2, tr('imgMarketCachedTitle'))
+            ) : cachedMac.length === 0 ? (
+              <div className="studio-card market-local-empty">
+                <div className="ov-empty-title">{tr('imgMarketCachedEmpty')}</div>
+                <Button variant="primary" icon={<Download size={14} />} onClick={() => setViewMode('market')}>
+                  {tr('imgMarketGoToMarket')}
+                </Button>
               </div>
-              {cachedMac === null ? (
-                skeleton(1, tr('imgMarketCachedTitle'))
-              ) : (
-                <div className="list installer-list">
-                  {idleCachedMac.map((c) => (
+            ) : (
+              <div className="list installer-list">
+                {cachedMac.map((c) => {
+                  const active = c.kind === 'offline' && c.version ? activeForRelease(c.version) : null
+                  const activeTask = active?.primary
+                  const stop = activeTask ? taskStopAction(locale, activeTask) : null
+                  return (
                     <div className="row installer-row" key={c.name} title={c.path}>
                       <span className="installer-art">
                         <VersionArt shape="tile" major={macOSMajor(c.version ?? '', c.title ?? c.name)} name={c.title ?? c.name} />
@@ -731,16 +801,26 @@ export const InstallersPage: React.FC<Props> = ({
                       <div className="row-main">
                         <div className="row-title">
                           <span>{c.title ?? c.name}{c.version ? ` ${c.version}` : ''}</span>
-                          {c.kind === 'offline' && !c.partial && <span className="badge badge-ok">{tr('installersKindOffline')}</span>}
-                          {c.kind === 'online' && !c.partial && <span className="badge">{tr('installersKindOnline')}</span>}
-                          {c.partial && <span className="badge badge-warn">{tr('installersPartial')}</span>}
+                          {!activeTask && c.kind === 'offline' && !c.partial && <span className="badge badge-ok">{tr('installersKindOffline')}</span>}
+                          {!activeTask && c.kind === 'online' && !c.partial && <span className="badge">{tr('installersKindOnline')}</span>}
+                          {!activeTask && c.partial && <span className="badge badge-warn">{tr('installersPartial')}</span>}
+                          {activeTask && <span className="badge badge-accent">{tr('installersDownloading')}</span>}
                         </div>
-                        <div className="row-sub mono">
-                          {gb(c.bytes)}{c.build ? ` · ${c.build}` : ''} · macos/{c.name}
-                        </div>
+                        {activeTask ? renderProgress(activeTask) : (
+                          <div className="row-sub mono">
+                            {gb(c.bytes)}{c.build ? ` · ${c.build}` : ''} · macos/{c.name}
+                          </div>
+                        )}
                       </div>
                       <div className="row-right">
-                        {c.partial && c.version && c.kind === 'offline' ? (
+                        {activeTask && stop ? (
+                          <IconButton
+                            small
+                            label={stop.label}
+                            icon={stop.kind === 'pause' ? <Pause size={14} /> : <X size={14} />}
+                            onClick={() => cancelTask(activeTask)}
+                          />
+                        ) : c.partial && c.version && c.kind === 'offline' ? (
                           <Button icon={<Download size={14} />} onClick={() => downloadMac(c.version!)}>
                             {tr('installersResume')}
                           </Button>
@@ -749,22 +829,145 @@ export const InstallersPage: React.FC<Props> = ({
                             {tr('imgMarketCreateVM')}
                           </Button>
                         ) : null}
-                        {confirmDelete === c.name ? (
-                          <span className="confirm-inline">
-                            <Button variant="danger" onClick={() => removeMac(c.name)}>{tr('delete')}</Button>
-                            <Button variant="ghost" onClick={() => setConfirmDelete('')}>{tr('cancel')}</Button>
-                          </span>
-                        ) : (
-                          <IconButton small label={tr('delete')} icon={<Trash size={14} />} onClick={() => removeMac(c.name)} />
+                        {!activeTask && (
+                          confirmDelete === c.name ? (
+                            <span className="confirm-inline">
+                              <Button variant="danger" onClick={() => removeMac(c.name)}>{tr('delete')}</Button>
+                              <Button variant="ghost" onClick={() => setConfirmDelete('')}>{tr('cancel')}</Button>
+                            </span>
+                          ) : (
+                            <IconButton small label={tr('delete')} icon={<Trash size={14} />} onClick={() => removeMac(c.name)} />
+                          )
                         )}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {viewMode === 'local' && activeOS !== 'macos' && (
+        <div className="market-body">
+          {/* Distro Sub-Filter & Search for Local Linux / Android images */}
+          {activeOSLocalCount > 0 && (
+            <div className="fleet-toolbar market-toolbar">
+              <div className="market-distro-pills" role="group" aria-label={tr('imgMarketAllDistros')}>
+                {distroPills.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`market-distro-pill${distroFilter === d.id ? ' is-active' : ''}`}
+                    onClick={() => setDistroFilter(d.id)}
+                  >
+                    {d.id === 'all' ? tr('imgMarketAllDistros') : d.label}
+                  </button>
+                ))}
+              </div>
+              <div className="fleet-search-box market-search-box">
+                <Search size={14} className="fleet-search-icon" aria-hidden="true" />
+                <input
+                  type="text"
+                  className="fleet-search-input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={tr('imgMarketSearchPlaceholder')}
+                  aria-label={tr('imgMarketSearchPlaceholder')}
+                />
+                {searchQuery && (
+                  <button type="button" className="fleet-search-clear" onClick={() => setSearchQuery('')} aria-label={tr('clear')}>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
           )}
 
+          <section className="section">
+            <div className="section-title">
+              <span>{tr('imgMarketCachedTitle')}</span>
+              <span className="section-count">{filteredLocalOS.length}</span>
+            </div>
+            {cachedOS === null ? (
+              skeleton(2, tr('imgMarketCachedTitle'))
+            ) : activeOSLocalCount === 0 ? (
+              <div className="studio-card market-local-empty">
+                <div className="ov-empty-title">{tr('imgMarketCachedEmpty')}</div>
+                <Button variant="primary" icon={<Download size={14} />} onClick={() => setViewMode('market')}>
+                  {tr('imgMarketGoToMarket')}
+                </Button>
+              </div>
+            ) : filteredLocalOS.length === 0 ? (
+              <div className="empty-inline">{tr('imgMarketCatalogEmpty')}</div>
+            ) : (
+              <div className="list installer-list">
+                {filteredLocalOS.map((c) => {
+                  const activeTask = findActiveMarketTask(c.rel_path)
+                  const delKey = `os:${c.rel_path}`
+                  const resumeTarget = c.partial ? findCatalogForRelPath(c.rel_path) : undefined
+                  return (
+                    <div className="row installer-row" key={c.rel_path} title={c.path}>
+                      <span className={`market-distro-tile ${distroColorClass(c.distro)}`}>
+                        {distroMonogram(c.distro)}
+                      </span>
+                      <div className="row-main">
+                        <div className="row-title">
+                          <span>{c.title}</span>
+                          <span className="badge">{c.distro_name}</span>
+                          {!activeTask && !c.partial && <span className="badge badge-ok">{tr('installersDownloaded')}</span>}
+                          {!activeTask && c.partial && <span className="badge badge-warn">{tr('installersPartial')}</span>}
+                          {activeTask && <span className="badge badge-accent">{tr('installersDownloading')}</span>}
+                        </div>
+                        {activeTask ? renderProgress(activeTask) : (
+                          <div className="row-sub mono">
+                            {gb(c.bytes)} · {c.rel_path}
+                          </div>
+                        )}
+                      </div>
+                      <div className="row-right">
+                        {activeTask ? (
+                          <IconButton
+                            small
+                            label={tr('imgMarketPauseDownload')}
+                            icon={<Pause size={14} />}
+                            onClick={() => cancelTask(activeTask)}
+                          />
+                        ) : c.partial && resumeTarget ? (
+                          <Button icon={<Download size={14} />} onClick={() => downloadMarketItem(resumeTarget)}>
+                            {tr('installersResume')}
+                          </Button>
+                        ) : !c.partial && onCreateWithMarketImage ? (
+                          <Button variant="primary" icon={<Plus size={14} />} onClick={() => onCreateWithMarketImage(c)}>
+                            {tr('imgMarketCreateVM')}
+                          </Button>
+                        ) : null}
+                        {!activeTask && (
+                          confirmDelete === delKey ? (
+                            <span className="confirm-inline">
+                              <Button variant="danger" onClick={() => void removeCachedOS(c)}>{tr('delete')}</Button>
+                              <Button variant="ghost" onClick={() => setConfirmDelete('')}>{tr('cancel')}</Button>
+                            </span>
+                          ) : (
+                            <IconButton small label={tr('delete')} icon={<Trash size={14} />} onClick={() => void removeCachedOS(c)} />
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          VIEW MODE: MARKET (在线镜像市场)
+         ══════════════════════════════════════════════════════════════════════ */}
+      {viewMode === 'market' && activeOS === 'macos' && (
+        <div className="market-body">
           <section className="section">
             <div className="section-title">
               <span>{tr('installersAvailable')}</span>
@@ -847,62 +1050,8 @@ export const InstallersPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ── Linux & Android Tabs ──────────────────────────────────────────── */}
-      {activeOS !== 'macos' && (
+      {viewMode === 'market' && activeOS !== 'macos' && (
         <div className="market-body">
-          {/* Completed or Paused On-Disk Cached Images for this OS */}
-          {idleCurrentOSCached.length > 0 && (
-            <section className="section">
-              <div className="section-title">
-                <span>{tr('imgMarketCachedTitle')}</span>
-                <span className="section-count">{idleCurrentOSCached.length}</span>
-              </div>
-              <div className="list installer-list">
-                {idleCurrentOSCached.map((c) => {
-                  const delKey = `os:${c.rel_path}`
-                  const resumeTarget = c.partial ? findCatalogForRelPath(c.rel_path) : undefined
-                  return (
-                    <div className="row installer-row" key={c.rel_path} title={c.path}>
-                      <span className={`market-distro-tile ${distroColorClass(c.distro)}`}>
-                        {distroMonogram(c.distro)}
-                      </span>
-                      <div className="row-main">
-                        <div className="row-title">
-                          <span>{c.title}</span>
-                          <span className="badge">{c.distro_name}</span>
-                          {!c.partial && <span className="badge badge-ok">{tr('installersDownloaded')}</span>}
-                          {c.partial && <span className="badge badge-warn">{tr('installersPartial')}</span>}
-                        </div>
-                        <div className="row-sub mono">
-                          {gb(c.bytes)} · {c.rel_path}
-                        </div>
-                      </div>
-                      <div className="row-right">
-                        {c.partial && resumeTarget ? (
-                          <Button icon={<Download size={14} />} onClick={() => downloadMarketItem(resumeTarget)}>
-                            {tr('installersResume')}
-                          </Button>
-                        ) : !c.partial && onCreateWithMarketImage ? (
-                          <Button variant="primary" icon={<Plus size={14} />} onClick={() => onCreateWithMarketImage(c)}>
-                            {tr('imgMarketCreateVM')}
-                          </Button>
-                        ) : null}
-                        {confirmDelete === delKey ? (
-                          <span className="confirm-inline">
-                            <Button variant="danger" onClick={() => void removeCachedOS(c)}>{tr('delete')}</Button>
-                            <Button variant="ghost" onClick={() => setConfirmDelete('')}>{tr('cancel')}</Button>
-                          </span>
-                        ) : (
-                          <IconButton small label={tr('delete')} icon={<Trash size={14} />} onClick={() => void removeCachedOS(c)} />
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-          )}
-
           {/* Distro Sub-Filter & Search Toolbar */}
           <div className="fleet-toolbar market-toolbar">
             <div className="market-distro-pills" role="group" aria-label={tr('imgMarketAllDistros')}>

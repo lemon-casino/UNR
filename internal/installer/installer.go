@@ -114,12 +114,16 @@ var ErrUtilFailed = errors.New("reims-util failed")
 // to onUpdate, and returns the done event's result. Cancelling ctx kills it; a
 // download left part way resumes on the next run.
 func (c *Client) run(ctx context.Context, onUpdate func(Update), args ...string) (json.RawMessage, error) {
+	return c.runWithEnv(ctx, c.Env, onUpdate, args...)
+}
+
+func (c *Client) runWithEnv(ctx context.Context, env []string, onUpdate func(Update), args ...string) (json.RawMessage, error) {
 	if onUpdate == nil {
 		onUpdate = func(Update) {}
 	}
 	cmd := exec.CommandContext(ctx, c.Util, append([]string{"--json"}, args...)...)
 	configureCmd(cmd)
-	cmd.Env = c.Env
+	cmd.Env = env
 	cmd.Stdin = nil
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -194,7 +198,9 @@ func (c *Client) ListOffline(ctx context.Context, onUpdate func(Update)) ([]Rele
 // DownloadOffline makes the offline installer for version (a release such as
 // "26.7.1", a build, a name such as "tahoe", or "latest") in the installers
 // directory: it downloads it, continues a stopped download, or checks one
-// already there. It waits for any other download holding the directory's lock.
+// already there. Different macOS versions acquire independent locks and
+// isolated reims-util caches so they download concurrently; duplicate requests
+// for the same version serialize on its per-target lock.
 func (c *Client) DownloadOffline(ctx context.Context, version string, onUpdate func(Update)) (*Result, error) {
 	v := strings.TrimSpace(version)
 	if v == "" || strings.EqualFold(v, "list") {
@@ -206,13 +212,14 @@ func (c *Client) DownloadOffline(ctx context.Context, version string, onUpdate f
 	if err := os.MkdirAll(c.InstallersDir, 0o755); err != nil {
 		return nil, err
 	}
-	unlock, err := c.lock(ctx, onUpdate)
+	targetKey := "offline-" + sanitizeLockKey(v)
+	unlock, err := c.lockFor(ctx, targetKey, onUpdate)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 
-	raw, err := c.run(ctx, onUpdate, "offline-installer", v, "-o", c.InstallersDir)
+	raw, err := c.runWithEnv(ctx, c.envForTarget(targetKey), onUpdate, "offline-installer", v, "-o", c.InstallersDir)
 	if err != nil {
 		return nil, err
 	}
@@ -240,13 +247,14 @@ func (c *Client) DownloadOnline(ctx context.Context, version string, onUpdate fu
 	if err := os.MkdirAll(c.InstallersDir, 0o755); err != nil {
 		return nil, err
 	}
-	unlock, err := c.lock(ctx, onUpdate)
+	targetKey := "online-" + sanitizeLockKey(v)
+	unlock, err := c.lockFor(ctx, targetKey, onUpdate)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 
-	raw, err := c.run(ctx, onUpdate, "online-installer", v, "-o", c.InstallersDir)
+	raw, err := c.runWithEnv(ctx, c.envForTarget(targetKey), onUpdate, "online-installer", v, "-o", c.InstallersDir)
 	if err != nil {
 		return nil, err
 	}
@@ -268,8 +276,75 @@ const WaitingNote = "waiting for another download of a macOS installer to end"
 
 const waitingNote = WaitingNote
 
+func sanitizeLockKey(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	var b strings.Builder
+	for _, r := range v {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	out := strings.Trim(b.String(), "._-")
+	if out == "" {
+		return "default"
+	}
+	return out
+}
+
+func (c *Client) lockPathFor(targetKey string) string {
+	if targetKey == "" {
+		return filepath.Join(c.InstallersDir, ".lock")
+	}
+	return filepath.Join(c.InstallersDir, ".lock-"+sanitizeLockKey(targetKey))
+}
+
+// envForTarget returns a copy of c.Env with an isolated XDG_CACHE_HOME per
+// download target so concurrent reims-util processes for different macOS
+// versions never collide on catalog or package cache files.
+func (c *Client) envForTarget(targetKey string) []string {
+	if targetKey == "" || len(c.Env) == 0 {
+		return c.Env
+	}
+	var baseCache string
+	for _, kv := range c.Env {
+		if idx := strings.IndexByte(kv, '='); idx > 0 && strings.EqualFold(kv[:idx], "XDG_CACHE_HOME") {
+			baseCache = kv[idx+1:]
+			break
+		}
+	}
+	if baseCache == "" {
+		return c.Env
+	}
+	isolated := filepath.Join(baseCache, "reims-util-dl", sanitizeLockKey(targetKey))
+	isolatedTmp := filepath.Join(isolated, "tmp")
+	_ = os.MkdirAll(isolatedTmp, 0o755)
+	out := make([]string, 0, len(c.Env))
+	for _, kv := range c.Env {
+		if idx := strings.IndexByte(kv, '='); idx > 0 {
+			k := kv[:idx]
+			if strings.EqualFold(k, "XDG_CACHE_HOME") {
+				out = append(out, k+"="+isolated)
+				continue
+			}
+			if strings.EqualFold(k, "TEMP") || strings.EqualFold(k, "TMP") || strings.EqualFold(k, "TMPDIR") {
+				out = append(out, k+"="+isolatedTmp)
+				continue
+			}
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 func (c *Client) lock(ctx context.Context, onUpdate func(Update)) (func(), error) {
-	path := filepath.Join(c.InstallersDir, ".lock")
+	return c.lockFor(ctx, "", onUpdate)
+}
+
+func (c *Client) lockFor(ctx context.Context, targetKey string, onUpdate func(Update)) (func(), error) {
+	path := c.lockPathFor(targetKey)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err
@@ -302,10 +377,8 @@ func (c *Client) lock(ctx context.Context, onUpdate func(Update)) (func(), error
 	}
 }
 
-// Busy reports whether a download (here or in reims-ctl) holds the installers
-// directory right now.
-func (c *Client) Busy() bool {
-	f, err := os.OpenFile(filepath.Join(c.InstallersDir, ".lock"), os.O_RDWR, 0)
+func isLockFileHeld(path string) bool {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return false
 	}
@@ -315,6 +388,47 @@ func (c *Client) Busy() bool {
 		return err == nil
 	}
 	unlock(f)
+	return false
+}
+
+// Busy reports whether any macOS installer download currently holds a lock in
+// c.InstallersDir.
+func (c *Client) Busy() bool {
+	if isLockFileHeld(filepath.Join(c.InstallersDir, ".lock")) {
+		return true
+	}
+	entries, err := os.ReadDir(c.InstallersDir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".lock-") && isLockFileHeld(filepath.Join(c.InstallersDir, e.Name())) {
+			return true
+		}
+	}
+	return false
+}
+
+// BusyFor reports whether a download matching file name is currently active.
+func (c *Client) BusyFor(name string) bool {
+	if isLockFileHeld(filepath.Join(c.InstallersDir, ".lock")) {
+		return true
+	}
+	desc := Describe(name)
+	if desc.Kind == "offline" && desc.Version != "" {
+		if isLockFileHeld(c.lockPathFor("offline-" + desc.Version)) {
+			return true
+		}
+	}
+	if desc.Kind == "online" {
+		if isLockFileHeld(c.lockPathFor("online-latest")) {
+			return true
+		}
+		slug := strings.TrimPrefix(strings.ToLower(desc.Title), "macos ")
+		if slug != "" && isLockFileHeld(c.lockPathFor("online-"+slug)) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -431,7 +545,7 @@ func (c *Client) DeleteCached(ctx context.Context, name string, stdout io.Writer
 		if info, err := os.Stat(primary); err == nil && !info.IsDir() {
 			// Only fall back to reims-ctl when InstallersDir is the legacy dir itself.
 			if c.LegacyInstallersDir == "" || filepath.Clean(c.InstallersDir) != filepath.Clean(c.LegacyInstallersDir) {
-				if c.Busy() {
+				if c.BusyFor(name) {
 					return fmt.Errorf("%s is being downloaded now: delete it once its download ends or is stopped", name)
 				}
 				if err := os.Remove(primary); err != nil {

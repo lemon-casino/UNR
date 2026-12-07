@@ -3060,6 +3060,156 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .market-warn-card {
   margin-bottom: 0;
 }
+.market-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.market-view-switch {
+  flex-shrink: 0;
+}
+.market-view-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  margin-inline-start: 5px;
+  border-radius: var(--r-pill);
+  background: var(--surface-active);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.fleet-seg-btn.is-active .market-view-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+.market-dl-trigger {
+  height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.market-dl-trigger.is-active {
+  color: var(--accent-soft-text);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--surface-1));
+}
+.market-dl-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.market-dl-popover {
+  width: min(460px, calc(100vw - 32px));
+  max-height: 440px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.market-dl-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.market-dl-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+}
+.market-dl-pop-rate {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--accent-soft-text);
+}
+.market-dl-pop-empty {
+  padding: 22px 12px;
+  text-align: center;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+.market-dl-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 360px;
+  padding-inline-end: 2px;
+}
+.market-dl-pop-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.market-dl-pop-art {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.market-dl-pop-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.market-dl-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.market-dl-pop-name {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.market-dl-pop-path {
+  font-size: 10.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.market-local-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 36px 20px;
+  text-align: center;
+}
 
 }
 
