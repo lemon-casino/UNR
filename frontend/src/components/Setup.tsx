@@ -293,7 +293,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
       <div className="list">
         <RuntimeOnline
           locale={locale}
-          channel={state.config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
+          channel={state.config.runtime_channel === 'stable' ? 'stable' : 'alpha'}
           installed={state.runtimes ?? []}
           task={runtimeTask}
           onChannel={onChannel}

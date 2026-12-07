@@ -116,3 +116,33 @@ func TestLegacyCandidateChannelReadsAsAlpha(t *testing.T) {
 		t.Fatalf("runtime_channel = %q, want alpha", cfg.RuntimeChannel)
 	}
 }
+
+func TestRuntimeChannelDefaultsToAlphaAndHonorsStable(t *testing.T) {
+	if got := Default().RuntimeChannel; got != "alpha" {
+		t.Fatalf("Default().RuntimeChannel = %q, want alpha", got)
+	}
+	dir := t.TempDir()
+	unsetPath := filepath.Join(dir, "unset.json")
+	if err := os.WriteFile(unsetPath, []byte(`{"data_root":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(unsetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RuntimeChannel != "alpha" {
+		t.Fatalf("unset runtime_channel = %q, want alpha", cfg.RuntimeChannel)
+	}
+
+	stablePath := filepath.Join(dir, "stable.json")
+	if err := os.WriteFile(stablePath, []byte(`{"data_root":"x","runtime_channel":"stable"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(stablePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RuntimeChannel != "stable" {
+		t.Fatalf("explicit stable runtime_channel = %q, want stable", cfg.RuntimeChannel)
+	}
+}

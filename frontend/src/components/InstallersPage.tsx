@@ -6,6 +6,7 @@ import {
   Clock,
   Download,
   FolderOpen,
+  Globe,
   HardDrive,
   LoaderCircle,
   Monitor,
@@ -623,23 +624,25 @@ export const InstallersPage: React.FC<Props> = ({
 
         <div className="fleet-head-actions market-head-tools">
           {/* Market / Local Mode Switch */}
-          <div className="fleet-seg market-view-switch" role="tablist" aria-label={tr('imgMarketTitle')}>
+          <div className="glass-seg market-view-switch" role="tablist" aria-label={tr('imgMarketTitle')}>
             <button
               type="button"
               role="tab"
               aria-selected={viewMode === 'market'}
-              className={`fleet-seg-btn${viewMode === 'market' ? ' is-active' : ''}`}
+              className={`glass-seg-btn${viewMode === 'market' ? ' is-active' : ''}`}
               onClick={() => { setViewMode('market'); setConfirmDelete('') }}
             >
-              {tr('imgMarketViewMarket')}
+              <Globe size={13} aria-hidden="true" />
+              <span>{tr('imgMarketViewMarket')}</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={viewMode === 'local'}
-              className={`fleet-seg-btn${viewMode === 'local' ? ' is-active' : ''}`}
+              className={`glass-seg-btn${viewMode === 'local' ? ' is-active' : ''}`}
               onClick={() => { setViewMode('local'); setConfirmDelete('') }}
             >
+              <HardDrive size={13} aria-hidden="true" />
               <span>{tr('imgMarketViewLocal')}</span>
               {activeOSLocalCount > 0 && <span className="market-view-count mono tnum">{activeOSLocalCount}</span>}
             </button>

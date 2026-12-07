@@ -284,7 +284,15 @@ func TestNextLinkStaysOnAPIHost(t *testing.T) {
 }
 
 func TestNormalizeChannel(t *testing.T) {
-	for in, want := range map[string]string{"": ChannelStable, "stable": ChannelStable, "alpha": ChannelAlpha, "candidate": ChannelAlpha, " Alpha ": ChannelAlpha, "beta": ChannelStable} {
+	for in, want := range map[string]string{
+		"":          ChannelAlpha,
+		"stable":    ChannelStable,
+		" Stable ":  ChannelStable,
+		"alpha":     ChannelAlpha,
+		"candidate": ChannelAlpha,
+		" Alpha ":   ChannelAlpha,
+		"beta":      ChannelAlpha,
+	} {
 		if got := NormalizeChannel(in); got != want {
 			t.Errorf("NormalizeChannel(%q) = %q, want %q", in, got, want)
 		}

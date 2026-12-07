@@ -72,15 +72,17 @@ const (
 	channelLegacyCandidate = "candidate"
 )
 
-// NormalizeChannel maps a stored or user-given channel name to ChannelStable
-// or ChannelAlpha. The pre-2026-11-28 name "candidate" means alpha; anything
-// else (including "") means stable.
+// NormalizeChannel maps a stored or user-given channel name to ChannelAlpha
+// or ChannelStable. Empty/unset and the pre-2026-11-28 name "candidate" map to
+// ChannelAlpha (the default); explicit "stable" selects stable-only releases.
 func NormalizeChannel(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case ChannelAlpha, channelLegacyCandidate:
+	case ChannelStable:
+		return ChannelStable
+	case "", ChannelAlpha, channelLegacyCandidate:
 		return ChannelAlpha
 	}
-	return ChannelStable
+	return ChannelAlpha
 }
 
 // maxReleasePages bounds how far ListRemote follows GitHub's pagination: the

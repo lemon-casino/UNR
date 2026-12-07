@@ -278,7 +278,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
                 locale={locale}
                 kind="reims-vgpu"
                 hideAlphaSwitch
-                channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
+                channel={config.runtime_channel === 'stable' ? 'stable' : 'alpha'}
                 installed={reimsRuntimes}
                 task={reimsTask}
                 onChannel={onChannel}
@@ -309,7 +309,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
                 locale={locale}
                 kind="qemu-virtio"
                 hideAlphaSwitch
-                channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
+                channel={config.runtime_channel === 'stable' ? 'stable' : 'alpha'}
                 installed={virtioRuntimes}
                 task={virtioTask}
                 onChannel={onChannel}
@@ -360,7 +360,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
                   <div className="row-sub">{tr('runtimeAlphaHint')}</div>
                 </div>
                 <div className="row-right">
-                  <Switch label={tr('runtimeAlpha')} checked={config.runtime_channel === 'alpha'} onChange={onChannel} />
+                  <Switch label={tr('runtimeAlpha')} checked={config.runtime_channel !== 'stable'} onChange={onChannel} />
                 </div>
               </div>
             </div>
