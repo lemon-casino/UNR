@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-AGENT_VERSION = 23
+AGENT_VERSION = 24
 MAX_SYNC_BYTES = 256 * 1024 * 1024
 APP_DIR = pathlib.Path.home() / ".local" / "share" / "lemon-guest-tools"
 CONFIG_PATH = APP_DIR / "config"

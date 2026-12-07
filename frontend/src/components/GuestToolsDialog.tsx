@@ -7,6 +7,7 @@ import { Modal } from '../ui/dialog'
 import type { VMAction } from './VMPage'
 
 export const GUEST_TOOLS_TARGET_VERSION = 23
+export const LINUX_GUEST_TOOLS_TARGET_VERSION = 24
 export const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 export const LINUX_GUEST_TOOLS_INSTALL_CMD =
   `sh -c 'd=$(findmnt -rn -o TARGET LABEL=LEMONTOOLS 2>/dev/null | head -n1); [ -n "$d" ] || { d=/tmp/lemontools; mkdir -p "$d" && sudo mount -o ro LABEL=LEMONTOOLS "$d"; }; sh "$d/install.sh"'`
@@ -39,8 +40,9 @@ export const GuestToolsDialog: React.FC<Props> = ({
 
   const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
   const gtAgentVersion = stats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
-  const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < GUEST_TOOLS_TARGET_VERSION
-  const upToDate = gtConnected && (gtAgentVersion === 0 || gtAgentVersion >= GUEST_TOOLS_TARGET_VERSION)
+  const targetVersion = isMacOS ? GUEST_TOOLS_TARGET_VERSION : LINUX_GUEST_TOOLS_TARGET_VERSION
+  const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < targetVersion
+  const upToDate = gtConnected && (gtAgentVersion === 0 || gtAgentVersion >= targetVersion)
   const gtAttached = !!detail.guest_tools_attached
   const gtAttachPending = running && pending.some(
     (p) => p.field === 'guest_tools' && (p.to === 'attached' || p.to === 'updated'),
@@ -52,10 +54,10 @@ export const GuestToolsDialog: React.FC<Props> = ({
   const title = tr(isUpdate ? 'gtDialogUpdateTitle' : 'gtDialogInstallTitle')
   const badgeTone: 'ok' | 'warn' | 'idle' = upToDate ? 'ok' : needsUpgrade ? 'warn' : 'idle'
   const badgeText = upToDate
-    ? tr('gtDialogConnectedBadge', { ver: gtAgentVersion || GUEST_TOOLS_TARGET_VERSION })
+    ? tr('gtDialogConnectedBadge', { ver: gtAgentVersion || targetVersion })
     : needsUpgrade
-      ? tr('gtDialogVersionBadge', { cur: gtAgentVersion, target: GUEST_TOOLS_TARGET_VERSION })
-      : tr('gtDialogTargetBadge', { target: GUEST_TOOLS_TARGET_VERSION })
+      ? tr('gtDialogVersionBadge', { cur: gtAgentVersion, target: targetVersion })
+      : tr('gtDialogTargetBadge', { target: targetVersion })
 
   let step1Desc: string
   if (restarting) {
@@ -93,7 +95,7 @@ export const GuestToolsDialog: React.FC<Props> = ({
             <span className="notice-main">
               <Check size={15} className="notice-icon" aria-hidden="true" />
               <span className="notice-text">
-                <span className="notice-title">{tr('gtDialogUpToDateTitle', { ver: gtAgentVersion || GUEST_TOOLS_TARGET_VERSION })}</span>
+                <span className="notice-title">{tr('gtDialogUpToDateTitle', { ver: gtAgentVersion || targetVersion })}</span>
                 <span className="notice-sub">{tr(isMacOS ? 'gtDialogUpToDateDesc' : 'gtDialogLinuxUpToDateDesc')}</span>
               </span>
             </span>
@@ -110,14 +112,27 @@ export const GuestToolsDialog: React.FC<Props> = ({
                 {diskLiveInRunningVM && needsUpgrade && (
                   <div className="gt-step-inline">
                     <span className="hint">{tr('gtDialogStep1RebuildHint')}</span>
-                    <Button
-                      icon={<RefreshCw size={13} aria-hidden="true" />}
-                      busy={busyAction === 'attachAndRestartGuestTools'}
-                      disabled={busy}
-                      onClick={() => onAction('attachAndRestartGuestTools')}
-                    >
-                      {tr('gtDialogRebuildAndRestart')}
-                    </Button>
+                    <div className="hstack">
+                      {!isMacOS && (
+                        <Button
+                          variant="primary"
+                          icon={<Disc size={13} aria-hidden="true" />}
+                          busy={busyAction === 'attachGuestTools'}
+                          disabled={busy}
+                          onClick={() => onAction('attachGuestTools')}
+                        >
+                          {tr('gtDialogAttachLive')}
+                        </Button>
+                      )}
+                      <Button
+                        icon={<RefreshCw size={13} aria-hidden="true" />}
+                        busy={busyAction === 'attachAndRestartGuestTools'}
+                        disabled={busy}
+                        onClick={() => onAction('attachAndRestartGuestTools')}
+                      >
+                        {tr('gtDialogRebuildAndRestart')}
+                      </Button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -148,7 +163,7 @@ export const GuestToolsDialog: React.FC<Props> = ({
                   )}
                 </div>
                 {diskLiveInRunningVM && (
-                  <p className="gt-step-hint">{tr('gtDialogStep2Waiting', { target: GUEST_TOOLS_TARGET_VERSION })}</p>
+                  <p className="gt-step-hint">{tr('gtDialogStep2Waiting', { target: targetVersion })}</p>
                 )}
               </div>
             </li>

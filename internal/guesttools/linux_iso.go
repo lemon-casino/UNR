@@ -13,6 +13,10 @@ import (
 )
 
 const (
+	// CurrentLinuxAgentVersion is the embedded Linux guest agent version inside LEMONTOOLS.iso.
+	// Kept independent of macOS CurrentAgentVersion so Linux upgrades prompt Linux VMs without
+	// asking unchanged macOS VMs to reinstall.
+	CurrentLinuxAgentVersion    = 24
 	LinuxToolsVolumeName        = "LEMONTOOLS"
 	LinuxInstallCommand         = `sh -c 'd=$(findmnt -rn -o TARGET LABEL=LEMONTOOLS 2>/dev/null | head -n1); [ -n "$d" ] || { d=/tmp/lemontools; mkdir -p "$d" && sudo mount -o ro LABEL=LEMONTOOLS "$d"; }; sh "$d/install.sh"'`
 	LinuxEnableHostDNSCommand   = `sh "$HOME/.local/share/lemon-guest-tools/enable-host-dns.sh"`

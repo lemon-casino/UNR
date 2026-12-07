@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -53,6 +54,9 @@ func TestBuildLinuxToolsISO(t *testing.T) {
 	}
 	if !bytes.Contains(raw, []byte("90-lemon-host-dns.conf")) {
 		t.Fatalf("expected Host DNS helper scripts inside ISO")
+	}
+	if !bytes.Contains(raw, []byte("AGENT_VERSION = "+strconv.Itoa(CurrentLinuxAgentVersion))) {
+		t.Fatalf("expected embedded linux_agent.py to declare AGENT_VERSION = %d", CurrentLinuxAgentVersion)
 	}
 	if bytes.Contains(raw[25*isoSector:], []byte("\r\n")) {
 		t.Fatalf("ISO scripts must use LF line endings, found CRLF")

@@ -56,7 +56,7 @@ import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions,
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
-import { GUEST_TOOLS_INSTALL_CMD, GUEST_TOOLS_TARGET_VERSION, GuestToolsDialog, LINUX_GUEST_TOOLS_INSTALL_CMD } from './GuestToolsDialog'
+import { GUEST_TOOLS_INSTALL_CMD, GUEST_TOOLS_TARGET_VERSION, GuestToolsDialog, LINUX_GUEST_TOOLS_INSTALL_CMD, LINUX_GUEST_TOOLS_TARGET_VERSION } from './GuestToolsDialog'
 import { SSHGuideDialog } from './SSHGuideDialog'
 import { VersionArt } from './VersionArt'
 
@@ -1217,7 +1217,8 @@ export const VMPage: React.FC<Props> = ({
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
         const gtAgentVersion = stats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
-        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < GUEST_TOOLS_TARGET_VERSION
+        const gtTargetVersion = isMacOS ? GUEST_TOOLS_TARGET_VERSION : LINUX_GUEST_TOOLS_TARGET_VERSION
+        const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < gtTargetVersion
         const gtAttachPending = running && pending.some(
           (p) => p.field === 'guest_tools' && (p.to === 'attached' || p.to === 'updated'),
         )
@@ -1239,7 +1240,7 @@ export const VMPage: React.FC<Props> = ({
         } else if (needsUpgrade) {
           gtTone = 'warn'
           gtStatus = tr('gtStatusUpgrade')
-          gtTip = `${tr('gtDialogVersionBadge', { cur: gtAgentVersion, target: GUEST_TOOLS_TARGET_VERSION })} · ${tr(isMacOS ? 'guestToolsUpgradeHint' : 'gtLinuxUpgradeHint')}`
+          gtTip = `${tr('gtDialogVersionBadge', { cur: gtAgentVersion, target: gtTargetVersion })} · ${tr(isMacOS ? 'guestToolsUpgradeHint' : 'gtLinuxUpgradeHint')}`
         } else if (gtConnected) {
           gtTone = 'ok'
           gtStatus = gtAgentVersion > 0
