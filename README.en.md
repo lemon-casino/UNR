@@ -8,11 +8,12 @@
 </p>
 
 <p align="center">
-  <strong>A macOS virtual machine for Windows. GPU-accelerated, ready out of the box.</strong>
+  <strong>GPU-accelerated macOS &amp; Linux virtual machines for Windows. Ready out of the box.</strong>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
+  <img src="https://img.shields.io/badge/Linux-VirtIO--GPU%203D-2b8a6e?logo=linux&logoColor=white" alt="Linux VirtIO-GPU 3D" />
   <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
   <a href="https://github.com/lemon-casino/UNR/releases"><img src="https://img.shields.io/github/v/release/lemon-casino/UNR?label=release&color=3b8cff" alt="release" /></a>
   <a href="https://github.com/lemon-casino/UNR/stargazers"><img src="https://img.shields.io/github/stars/lemon-casino/UNR?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
@@ -38,23 +39,23 @@
 
 <br />
 
-Lemon-UNR is a Windows desktop app for [reims-vgpu](https://github.com/steelbrain/reims-vgpu). Installing the runtime, downloading macOS, creating VMs and using them day to day all happen in one window.
+Lemon-UNR is a zero-compile Windows desktop VM workbench powered by dual-track portable runtimes from [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) (**macOS · Lemon vGPU** and **Linux / Multi-OS · VirtIO-GPU**). Installing runtimes, provisioning guests, and using them day to day all happen in one window.
 
-> Early development. Features and UI will keep changing.
+> Active development — see the [Multi-OS & vGPU Plan](./docs/multi-os-vgpu-plan.md) for the Linux / Android / Windows roadmap.
 
 ## Highlights
 
-- **GPU acceleration**: macOS Metal graphics run on your Windows GPU through Vulkan.
-- **Nothing to compile**: download one exe and run it. The app installs the runtime for you, with system proxy support and local archive import.
-- **No typing during install**: installers come straight from Apple. One click in Recovery types the install command, which erases the disk and starts installing.
+- **Dual-platform GPU acceleration**: macOS Metal graphics run on your Windows GPU via **Lemon vGPU** (Vulkan); Linux desktops run with hardware-accelerated **VirtIO-GPU (Venus Vulkan 1.4 / VirGL OpenGL 4.6)**.
+- **Nothing to compile & organized runtimes**: download one exe and run it. The Engine page groups **macOS (Lemon vGPU)** and **Linux / Multi-OS (VirtIO-GPU)** runtimes separately, with one-click online install, proxy support, and local archive import.
+- **Unified setup & management**: macOS supports direct Apple offline installers and first-boot provisioning; Linux supports installer ISOs, cloud images (with Cloud-Init auto-provisioning), existing disks, and blank disks in a matching 5-step wizard, 6-category settings modal, and live 3D preview thumbnails.
 
-Once macOS is running:
+Once your VM is running:
 
-- Clipboard (including images) and shared folders work both ways; drop files on the window to send them to macOS
-- Type with Windows IMEs and emoji directly
-- Save a restore point before updates and roll back in one click; clone a stopped VM in seconds
+- **Guest Tools for both macOS (`REIMSTOOLS`) and Linux (`LEMONTOOLS`)**: two-way text, image, and file clipboard (with a zero-popup native GNOME Shell Wayland clipboard extension plus KDE / wlroots / X11 support), drag-and-drop onto the guest Desktop, shared folders, and WebDAV
+- Type with Windows IMEs and emoji directly; each guest OS displays its own crisp Windows window and taskbar icon
+- Save a restore point before updates and roll back in one click; resize/compact disks and CoW-clone a stopped VM in seconds
 - Close the window and it stays in the tray, with clipboard and sharing still working
-- SSH port forwarding and VS Code Remote-SSH; common tasks also work from the command line
+- SSH port forwarding, port-22 status checks, and VS Code Remote-SSH; common tasks also work from the command line
 
 For everything else, see the [changelog](./CHANGELOG.md).
 
@@ -119,12 +120,15 @@ Download `lemon-unr.exe` from [Releases](https://github.com/lemon-casino/UNR/rel
 Run `lemon-unr.exe` with no arguments to open the window, or with a subcommand to run it in the terminal:
 
 ```powershell
-lemon-unr doctor | Out-Host                    # Check your PC
-lemon-unr runtime fetch | Out-Host             # Install the runtime
-lemon-unr installer download tahoe | Out-Host  # Download an installer (resumable)
-lemon-unr vm create macos-tahoe | Out-Host     # Create a VM
-lemon-unr vm start macos-tahoe | Out-Host      # Start the VM
-lemon-unr vm stop macos-tahoe | Out-Host       # Shut down the VM
+lemon-unr doctor | Out-Host                                        # Check your PC
+lemon-unr runtime fetch | Out-Host                                 # Install macOS (Lemon vGPU) runtime
+lemon-unr runtime fetch --kind qemu-virtio --alpha | Out-Host      # Install Linux (VirtIO-GPU) runtime
+lemon-unr installer download tahoe | Out-Host                      # Download macOS offline installer (resumable)
+lemon-unr vm create macos-tahoe | Out-Host                         # Create a macOS VM
+lemon-unr vm create --driver builtin.driver.qemu-linux linux-dev `
+  --opt iso_path=fedora.iso | Out-Host                             # Create a Linux VM
+lemon-unr vm start macos-tahoe | Out-Host                          # Start the VM
+lemon-unr vm stop macos-tahoe | Out-Host                           # Shut down the VM
 ```
 
 In PowerShell or cmd, add `| Out-Host` so the terminal waits for the command to finish. `lemon-unr help` lists every subcommand.

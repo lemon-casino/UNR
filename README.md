@@ -7,12 +7,13 @@
   </a>
 </p>
 <p align="center">
-  <strong>为 Windows 打造的 macOS 虚拟机。图形加速、开箱即用。</strong>
+  <strong>为 Windows 打造的 macOS 与 Linux 图形加速虚拟机。开箱即用、免编译。</strong>
 </p>
 
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
+  <img src="https://img.shields.io/badge/Linux-VirtIO--GPU%203D-2b8a6e?logo=linux&logoColor=white" alt="Linux VirtIO-GPU 3D" />
   <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
   <a href="https://github.com/lemon-casino/UNR/releases"><img src="https://img.shields.io/github/v/release/lemon-casino/UNR?label=release&color=3b8cff" alt="release" /></a>
   <a href="https://github.com/lemon-casino/UNR/stargazers"><img src="https://img.shields.io/github/stars/lemon-casino/UNR?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
@@ -38,23 +39,23 @@
 
 <br />
 
-Lemon-UNR 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 桌面应用。装运行时、下载 macOS、建虚拟机和日常使用，都在一个窗口里完成。
+Lemon-UNR 是面向 Windows 的免编译桌面虚拟机工作台，基于 [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) 双轨运行时（**macOS · Lemon vGPU** 与 **Linux / 通用 · VirtIO-GPU**）。安装运行时、下载系统镜像、创建虚拟机和日常使用，都在一个窗口里完成。
 
-> 仍在早期迭代，功能和界面会继续调整。
+> 仍在持续迭代，多平台演进方案见 [多平台虚拟机与 vGPU 路线文档](./docs/multi-os-vgpu-plan.md)。
 
 ## 特点
 
-- **显卡加速**：macOS 的 Metal 图形经 Vulkan 交给 Windows 独显执行。
-- **免编译**：下载一个 exe 就能用。运行时在应用里一键安装，支持系统代理和本地压缩包导入。
-- **装机不用敲命令**：安装包直接从 Apple 下载；在恢复模式里点一下，装机命令会自动键入，抹盘和安装随即开始。
+- **双平台显卡加速**：macOS 的 Metal 图形经 **Lemon vGPU**（Vulkan）交给 Windows 独显执行；Linux 经 **VirtIO-GPU（Venus Vulkan 1.4 / VirGL OpenGL 4.6）**硬件加速。
+- **免编译与分类内核管理**：下载一个 exe 就能用。本机页按 **macOS（Lemon vGPU）** 与 **Linux / 通用（VirtIO-GPU）** 分类管理便携运行时，支持应用内一键下载、系统代理和本地压缩包导入。
+- **统一的装机与配置体验**：macOS 支持直连 Apple 下载离线安装包与首启预配置；Linux 支持安装镜像 ISO、云镜像（含 Cloud-Init 自动初始化）、已有磁盘与空白磁盘，具备与 macOS 对齐的 5 步创建向导、6 分类设置弹窗与实时 3D 预览缩略图。
 
 装好之后：
 
-- 剪贴板（含图片）和共享文件夹与 Windows 互通，文件拖进窗口就能传进 macOS
-- 中文输入法和 emoji 可以直接输入
-- 升级系统前留个恢复点，出问题一键回滚；关机的虚拟机能秒级派生副本
+- **macOS（`REIMSTOOLS`）与 Linux（`LEMONTOOLS`）均提供 Guest Tools**：图文与文件双向剪贴板（Linux 附带原生 GNOME Shell Wayland 零弹窗剪贴板扩展，并兼容 KDE / wlroots / X11）、文件拖进窗口直传桌面、共享目录与 WebDAV 互通
+- 中文输入法和 emoji 可直接输入；各系统虚拟机自动区分 Windows 窗口与任务栏图标
+- 升级系统前留个恢复点，出问题一键回滚；支持停机扩容、空间回收与关机秒级 CoW 派生副本
 - 关掉窗口后常驻托盘，剪贴板和共享照常工作
-- 支持 SSH 端口转发和 VS Code 远程连接，常用操作也能在命令行里完成
+- 支持 SSH 端口转发、端口连通检测与 VS Code 远程连接，常用操作也能在命令行里完成
 
 更多功能见[更新日志](./CHANGELOG.md)。
 
@@ -119,12 +120,15 @@ Lemon-UNR 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows
 不带参数运行 `lemon-unr.exe` 会打开窗口，带上子命令则在终端里执行：
 
 ```powershell
-lemon-unr doctor | Out-Host                    # 检查电脑环境
-lemon-unr runtime fetch | Out-Host             # 安装运行时
-lemon-unr installer download tahoe | Out-Host  # 下载安装包（支持续传）
-lemon-unr vm create macos-tahoe | Out-Host     # 新建虚拟机
-lemon-unr vm start macos-tahoe | Out-Host      # 启动虚拟机
-lemon-unr vm stop macos-tahoe | Out-Host       # 关闭虚拟机
+lemon-unr doctor | Out-Host                                        # 检查电脑环境
+lemon-unr runtime fetch | Out-Host                                 # 安装 macOS (Lemon vGPU) 运行时
+lemon-unr runtime fetch --kind qemu-virtio --alpha | Out-Host      # 安装 Linux (VirtIO-GPU) 运行时
+lemon-unr installer download tahoe | Out-Host                      # 下载 macOS 离线安装包（支持续传）
+lemon-unr vm create macos-tahoe | Out-Host                         # 新建 macOS 虚拟机
+lemon-unr vm create --driver builtin.driver.qemu-linux linux-dev `
+  --opt iso_path=fedora.iso | Out-Host                             # 新建 Linux 虚拟机
+lemon-unr vm start macos-tahoe | Out-Host                          # 启动虚拟机
+lemon-unr vm stop macos-tahoe | Out-Host                           # 关闭虚拟机
 ```
 
 在 PowerShell 或 cmd 里要加上 `| Out-Host`，终端才会等命令执行完再返回。`lemon-unr help` 列出全部子命令。

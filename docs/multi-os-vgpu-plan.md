@@ -1,6 +1,6 @@
 # 多平台虚拟机与 vGPU 运行时演进方案（Multi-OS & vGPU Plan）
 
-> 状态：**Phase 0 真机 PoC 已通过；Phase 1 客户端代码、`qemu-virtio` CI Alpha 正式发布（`virtio-dda6ab9`）与真机端到端 CLI 冒烟均已通过（GUI 交互验收与 `stable` 通道晋升待人工确认）**；本文档作为 Lemon-UNR 扩展支持 **macOS / Linux / Android / Windows** 四平台与非 macOS vGPU 运行时的开发基线。
+> 状态：**Phase 0 真机 PoC 与 Phase 1（`qemu-virtio` CI Alpha 发布、Linux VirtIO-GPU 3D 驱动、对齐 macOS 的向导/设置/分组运行时 UI、Linux `LEMONTOOLS` Guest Tools 与 GNOME Wayland 零弹窗剪贴板扩展、实时 3D 缩略图及每系统窗口图标）均已完成并经 Windows 11 WHPX 实机验证（`stable` 通道晋升待人工确认）**；下一阶段为 **Phase 2（Android x86-64）**。
 > 关联文档：[`architecture.md`](architecture.md) · [`plugin-architecture.md`](plugin-architecture.md) · [`portable-runtime-spec.md`](portable-runtime-spec.md) · [`design-guidelines.md`](design-guidelines.md) · [`roadmap.md`](roadmap.md)
 
 ---
@@ -147,7 +147,7 @@ qemu-virtio-win-x64-<release-id>/
 - `virtio-gpu-venus`：支持 Venus Vulkan 3D 加速；
 - `virtio-gpu-blob-hostmem`：经真机验证支持 WHPX 下 `blob=on` + `hostmem` 动态映射；
 - `ovmf-x64`：内置 x64 UEFI 固件；
-- `win32-native-aio` / `win32-clipboard` / `win10-startup-ipis`：复用现有能力标识；
+- `win32-native-aio` / `win32-clipboard` / `win32-vm-icon` / `win10-startup-ipis`：复用现有能力标识，并支持经 `LEMON_VM_ICON` 在 SDL2 窗口首帧显示前设置每系统独立窗口/任务栏图标；
 - `swtpm`（可选）：内置模拟 TPM 2.0 支持。
 
 ### 3.4 本地与 CI 分工、构建归属及开源合规
@@ -180,14 +180,15 @@ qemu-virtio-win-x64-<release-id>/
 | **输入设备** | `reims-vgpu-window` 键鼠 | `usb-tablet` / `virtio-tablet` + 键盘 | `virtio-tablet`（触控）+ 横竖屏分辨率档位 | `usb-tablet` / `virtio-tablet` + 键盘 |
 | **音频设备** | `intel-hda` | `virtio-snd` 或 `intel-hda` | `virtio-snd` 或 `intel-hda` | `intel-hda` |
 | **网络与连接** | SLIRP + SSH 转发 | SLIRP + SSH 转发（支持 Cloud-Init 注入公钥） | SLIRP + **默认 ADB `5555` 端口转发** | SLIRP（`virtio-net`）+ 可选 RDP `3389` / SSH 转发 |
-| **宿客互通** | Guest Tools（剪贴板 + WebDAV） | `qemu-vdagent` 剪贴板 + WebDAV / `virtio-9p` | `qemu-vdagent` 剪贴板 + ADB 文件推送 | 自动挂载 `virtio-win` ISO + `qemu-vdagent` 剪贴板 + WebDAV 盘符共享 |
-| **能力位（`Capabilities`）** | 保留现有全部能力位 | `snapshot` `cow_clone` `resize` `qmp` `ssh` `affinity` `uefi_iso` `cloud_init` `virtio_gpu` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `adb` `virtio_gpu` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `rdp` `virtio_win` |
+| **宿客互通** | Guest Tools（`REIMSTOOLS`：剪贴板 + WebDAV） | Linux Guest Tools（`LEMONTOOLS`：GNOME Shell Wayland 扩展 / wlroots / X11 双向剪贴板 + 桌面拖放 + `~/Lemon-Shared` & WebDAV） | `qemu-vdagent` 剪贴板 + ADB 文件推送 | 自动挂载 `virtio-win` ISO + `qemu-vdagent` 剪贴板 + WebDAV 盘符共享 |
+| **能力位（`Capabilities`）** | 保留现有全部能力位 | `snapshot` `cow_clone` `resize` `qmp` `ssh` `affinity` `uefi_iso` `cloud_init` `virtio_gpu` `guest_tools` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `adb` `virtio_gpu` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `rdp` `virtio_win` |
 
 ### 4.2 非 macOS 客体专属工程要点与「待验证」清单
 
-1. **Linux 客体**
-   - 优先支持两种创机来源：① 标准 Live/Install ISO；② 发行版官方 Cloud Image（自动生成 `cloud-init` seed ISO 注入用户名、密码/SSH 公钥，实现秒级免安装开箱）。
-   - 作为整个 `qemu-virtio` 运行时的首要验证基准，因为 Linux 主线内核与 Mesa `virgl`/`venus` 驱动成熟且无签名门槛，最容易暴露宿主机 WHPX 与 vGPU 问题。
+1. **Linux 客体（Phase 1 已落地并实机验证）**
+   - 支持 4 种创机来源（对齐 macOS 5 步向导与 6 分类设置弹窗）：① 安装镜像 ISO；② 云镜像导入（自动生成 `cloud-init` `cidata.iso` 注入账号与 SSH 公钥）；③ 已有磁盘（复制/原地）；④ 空白磁盘。
+   - 宿客互通通过热插拔 `LEMONTOOLS.iso` 安装 Python 3 Linux Guest Agent，提供双向图文/文件剪贴板（含无窗口 Wayland 注册表探针与原生 GNOME Shell 45–50 D-Bus 剪贴板扩展，避免 GNOME Wayland 下 `wl-clipboard` 弹窗闪烁）、文件拖放直达 `~/Desktop` 与 `~/Lemon-Shared` 双向同步 / WebDAV。
+   - 预览缩略图在 Windows 下优先经 DWM `PrintWindow` 捕获 VirtIO-GPU 3D 实时桌面，并通过 `internal/osicons`（`WM_SETICON` + `LEMON_VM_ICON`）独立呈现 Linux 窗口与任务栏图标。
 
 2. **Android 客体（仅 x86-64）**
    - 明确**不做 ARM64 Android**（x86-64 Windows 宿主机运行 `qemu-system-aarch64` 只能走 TCG 软件模拟，不具备实用性能）。
@@ -262,18 +263,14 @@ qemu-virtio-win-x64-<release-id>/
      - **C 项（Android 探路）**：通过。Bliss OS 16.9.7（Android 13 x86-64）在 VirGL 与 Venus 模式下均顺利进桌面，`SurfaceFlinger` 运行在宿主机 GPU 加速的 OpenGL ES 3.2，`virtio-tablet-pci` 与 ADB `127.0.0.1:5555` 直连一次通过；Android Vulkan HAL（`vulkan.virtio.so`）物理设备枚举留作 Phase 2 增强项。
 - **定型决策**：采用 **「Venus（Vulkan）+ VirGL（OpenGL/GLES）」双支持单包方案**进入 Phase 1（Linux 默认支持 VirGL/Venus 切换，Android 默认 VirGL GLES 3.2 稳态档位，Intel/AMD 宿主与 Windows 客体 `viogpu3d` 在后续真机继续补齐验证）。
 
-### Phase 1：多驱动主链路打通 + `qemu-virtio` CI + 首发 **Linux**（已完成开发与真机 CLI 端到端冒烟）
+### Phase 1：多驱动主链路打通 + `qemu-virtio` CI + 首发 **Linux**（已完成开发与 Windows 11 实机验证）
 
 - **前置条件**：Phase 0 图形方案定型且构建配方可复现。
-- **任务清单**：
-  1. **运行时 CI 上线**：搭建 `qemu-virtio` 自动构建与打包工作流（产出主包、符号包、源码包、MSYS2 copyleft 源码包与 `SHA256SUMS.txt`），接入 `alpha` 准入校验。
-  2. **客户端多驱动收口**：完成 §5.1 后端 `driverRouter` 全链路改造、§5.3 多 `RuntimeKind` 管理与 §5.4 前端能力位 UI。
-  3. **实现 `internal/driver/qemu` 与 `linux` 档案**：支持 ISO 与 Cloud Image 创机、OVMF、VirtIO 3D/2D 切换、快照/CoW/扩容、QMP 截屏与优雅关机、SSH 转发、WebDAV 共享与 CLI 全子命令对齐。
-  4. **回归守护**：补齐 `internal/driver/qemu`、`internal/runtime` 与 `internal/app` 路由单测，验证全部现有 macOS 单元测试与真实 macOS VM 启停零回归。
-- **硬性验收门槛**：
-  - 全新空目录体验闭环：打开 `lemon-unr.exe` → 自动/一键下载 `qemu-virtio` 运行时 → 创建并启动 Ubuntu/Arch 虚拟机 → 3D 加速生效、缩略图/截屏/关机/快照/CoW 派生/SSH 全通；
-  - 同一个 `<DataRoot>` 下同时存在 macOS 与 Linux VM，启停、托盘与运行时切换互不干扰；
-  - `go test ./...`、前端构建与 `node scripts/debug/check.mjs` 全部通过。
+- **已完成成果**：
+  1. **运行时 CI 上线**：`lemon-casino/vgpu` 已上线 `runtime-virtio-preview.yml`，产出主包、符号包、源码包、MSYS2 copyleft 源码包与 `SHA256SUMS.txt` 并通过 `alpha` 准入检查；同时支持 `LEMON_VM_ICON` 首帧窗口图标与中性默认 PE 图标。
+  2. **客户端多驱动收口与分类管理**：完成 `driverRouter` 全链路路由、多 `RuntimeKind` 管理与本机页按 `macOS · Lemon vGPU` / `Linux / 通用 · VirtIO-GPU` / `更新通道` 分类展示。
+  3. **完整 Linux 桌面体验**：落地 `internal/driver/qemu` + `builtin.driver.qemu-linux`、5 步向导、6 分类设置弹窗、`LEMONTOOLS.iso`（含原生 GNOME Shell Wayland 剪贴板扩展）、DWM 实时 3D 缩略图、Linux 独立快捷键与 SSH 引导及多分辨率 Linux 窗口/任务栏图标。
+  4. **回归守护**：`go vet`（双平台）、Go/前端单测与真机 Fedora Workstation 3D 桌面端到端验收均已通过，macOS 现有链路零回归；`qemu-virtio` 晋升 `stable` 仍遵循人工确认红线。
 
 ### Phase 2：上线 **Android（x86-64）**
 

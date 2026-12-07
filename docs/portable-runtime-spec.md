@@ -94,7 +94,11 @@ Reims vGPU fork 的 [Preview 工作流](https://github.com/lemon-casino/vgpu/blo
 > **CI 边界**：GitHub 托管的 Windows Server runner 不提供 WHPX，也无法复现 Windows 10 兼容性问题。CI 只验证可编译与控制面基本可用，实际能否启动 macOS 桌面必须经过第 5 节的真机冒烟。
 
 ### 3.3 客户端下载与安装
-`internal/runtime` 从 `lemon-casino/vgpu` 的 GitHub Releases 查找 `runtime-<commit>`。默认列出正式运行时，开启内核 Alpha 后同时列出 Preview。下载沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压与多版本切换。
+`internal/runtime` 从 `lemon-casino/vgpu` 的 GitHub Releases 按运行时种类查找对应发布：
+- **`reims-vgpu`（界面显示为 `macOS · Lemon vGPU`）**：匹配 `runtime-<commit>`，安装于 `<DataRoot>/runtimes/<commit>/`。
+- **`qemu-virtio`（界面显示为 `Linux / 通用 · VirtIO-GPU`）**：由 [`runtime-virtio-preview.yml`](https://github.com/lemon-casino/vgpu/blob/master/.github/workflows/runtime-virtio-preview.yml) 构建，匹配 `virtio-<id>`，采用 Schema-2 `manifest.json`（声明 `kind="qemu-virtio"`、`capabilities` 含 `virtio-gpu-venus`、`virtio-gpu-virgl`、`virtio-gpu-blob-hostmem`、`ovmf-x64`、`win32-vm-icon` 等），安装于 `<DataRoot>/runtimes/qemu-virtio/<id>/`，并通过 `LEMON_VM_ICON` 在窗口首帧显示前应用对应操作系统的多分辨率图标。
+
+两类运行时均遵循同一套下载与安全纪律：默认列出正式运行时，开启「接收 Alpha 版」后同时列出 Preview；下载沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压、按平台独立切换与同 Release 附带完整源码及 MSYS2 copyleft 源码包。
 
 ---
 

@@ -1,6 +1,21 @@
 # 更新日志
 
-本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
+本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
+
+## 未发布
+
+### 新功能
+
+- **Linux 3D 虚拟机支持与多平台运行时（Phase 1）**：新增内置 `qemu-virtio` 运行时种类与统一通用 QEMU 驱动引擎（`internal/driver/qemu` + `builtin.driver.qemu-linux`），支持 VirtIO-GPU **Venus（Vulkan 1.4）** / **VirGL（OpenGL 4.6）** / 安全 2D 模式切换、UEFI（OVMF）与 Legacy BIOS、Cloud-Init `cidata.iso` 自动初始化、停机快照、`qemu-img` 扩容（含相对增量 `+5G`）与空间回收、CoW 秒级派生以及全套 CLI 子命令路由。
+- **Linux 创建向导与设置弹窗对齐 macOS**：升级新建向导为 5 步向导（支持安装镜像 ISO、云镜像导入、已有磁盘与空白磁盘 4 种来源、实时校验与等效 CLI 预览），并将 Linux 设置弹窗升级为与 macOS 一致的 6 分类分栏布局（脏标记、逐项重置与 `Ctrl+S` 保存）。
+- **Linux Guest Tools（`LEMONTOOLS.iso`）与宿客互通**：新增纯 Go 生成的 `LEMONTOOLS.iso` 及 Python 3 Linux Guest Agent（支持运行中 USB 热插拔与一键安装/卸载），提供文本/PNG 图片/文件双向剪贴板同步、拖拽文件直达 `~/Desktop`、`~/Lemon-Shared` 双向同步与 WebDAV 地址；针对 GNOME Wayland（Mutter）新增无窗口 Wayland 协议探针并内置原生 GNOME Shell 45–50 剪贴板扩展（`org.lemonunr.GuestClipboard`），彻底消除 `wl-clipboard` 在 Dock 上反复弹窗闪烁的问题。
+- **实时 3D 缩略图与每系统独立窗口图标**：Windows 下通过 DWM `PrintWindow` 捕获 VirtIO-GPU 3D 窗口实时画面用于 VM 预览缩略图与截图；新增 `internal/osicons` 内嵌多分辨率 Linux 图标并通过跨进程 `WM_SETICON` 与 `LEMON_VM_ICON` 环境变量为运行中的 Linux QEMU 窗口与任务栏设置独立图标。
+- **本机页运行时按平台分类与 `Lemon vGPU` 品牌统一**：本机页「运行时」拆分为 **macOS · Lemon vGPU**、**Linux / 通用 · VirtIO-GPU** 与 **更新通道** 三个分组卡片，区分各平台激活与备选版本，并将界面中的 macOS vGPU 显示文案统一为 `Lemon vGPU`。
+
+### 优化与修复
+
+- 隔离 macOS `Ctrl → Cmd` 快捷键重映射目标，避免劫持 Linux `Ctrl+C` / `Ctrl+V`；非 macOS 虚拟机键入 Unicode 文本改用 `Ctrl+V` 粘贴并清理 SSH 引导与拖放浮层中的 macOS 残留文案。
+- 修正 Linux 运行时 `qemu_version` 版本号缺少 `QEMU` 前缀以及缺失运行时提示显示原始 kind 标识的问题。
 
 ## v0.2.18 — 2026-12-07
 
