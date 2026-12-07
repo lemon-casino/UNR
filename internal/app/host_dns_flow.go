@@ -112,7 +112,7 @@ func (a *App) setGuestToolsHostDNS(d reims.VMDetail, enabled bool, epoch uint64)
 	if !enabled {
 		live := srv.Status(d.Name, 45*time.Second)
 		if live.HostDNSActive || live.HostDNSConfigStale {
-			return fmt.Errorf("remove the Host DNS proxy in macOS before disabling it")
+			return fmt.Errorf("remove the Host DNS proxy in the guest before disabling it")
 		}
 	}
 	cfg, err := guesttools.LoadOrCreateVMConfig(d.Directory, d.Name, a.vmSharedDir(d.Name), port)

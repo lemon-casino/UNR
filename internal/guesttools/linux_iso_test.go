@@ -51,6 +51,9 @@ func TestBuildLinuxToolsISO(t *testing.T) {
 	if !bytes.Contains(raw, []byte("zwlr_data_control_manager_v1")) {
 		t.Fatalf("expected Wayland data-control registry probe inside linux_agent.py")
 	}
+	if !bytes.Contains(raw, []byte("90-lemon-host-dns.conf")) {
+		t.Fatalf("expected Host DNS helper scripts inside ISO")
+	}
 	if bytes.Contains(raw[25*isoSector:], []byte("\r\n")) {
 		t.Fatalf("ISO scripts must use LF line endings, found CRLF")
 	}
@@ -166,6 +169,59 @@ with tempfile.TemporaryDirectory() as td:
     with tarfile.open(out_tar, "r") as tf:
         names = tf.getnames()
         assert "a.txt" in names and "dir1/b.txt" in names, names
+
+    # Verify folder list parser, GTK bookmark sync (preserving user bookmarks), and proxy.env writer.
+    folders = mod.parse_folders_list("proj-1|rw|2|Projects\nlogs-2|ro|1|Logs\n")
+    assert len(folders) == 2 and folders[0]["id"] == "proj-1" and folders[1]["mode"] == "ro", folders
+
+    bm = pathlib.Path(td) / "bookmarks"
+    bm.write_text("file:///home/u/Keep Keep\ndav://old/ Old [Lemon-UNR]\n", encoding="utf-8")
+    assert mod.sync_gtk_bookmarks(bm, [("dav://reims@10.0.2.2:19847/dav/linux/", "Lemon-Shared")])
+    bm_txt = bm.read_text(encoding="utf-8")
+    assert "file:///home/u/Keep Keep" in bm_txt
+    assert "dav://old/" not in bm_txt
+    assert "dav://reims@10.0.2.2:19847/dav/linux/ Lemon-Shared [Lemon-UNR]" in bm_txt
+
+    penv = pathlib.Path(td) / "proxy.env"
+    mod.write_proxy_env(penv, "http://10.0.2.2:19901")
+    assert "export http_proxy=http://10.0.2.2:19901" in penv.read_text(encoding="utf-8")
+    mod.write_proxy_env(penv, "")
+    assert "unset http_proxy" in penv.read_text(encoding="utf-8")
+
+    # Verify HostDNSForwarder live UDP -> HTTP /v1/dns-query round-trip.
+    import http.server, socket, threading
+    class DNSHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(ln)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/dns-message")
+            self.end_headers()
+            self.wfile.write(b"RESP:" + body)
+        def log_message(self, *args):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), DNSHandler)
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        client = mod.BridgeClient(f"http://127.0.0.1:{srv.server_port}", "tok123")
+        fwd = mod.HostDNSForwarder(client, listen_port=0, dropin_path=pathlib.Path(td) / "dns.conf")
+        fwd.set_enabled(True)
+        assert fwd.bound_port > 0
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(3.0)
+        s.sendto(b"Q1234", ("127.0.0.1", fwd.bound_port))
+        reply, _ = s.recvfrom(1024)
+        s.close()
+        assert reply == b"RESP:Q1234", reply
+        assert fwd.status(True) == (False, False)
+        (pathlib.Path(td) / "dns.conf").write_text("[Resolve]\n", encoding="utf-8")
+        assert fwd.status(True) == (True, False)
+        fwd.set_enabled(False)
+        assert fwd.status(False) == (False, True)
+    finally:
+        srv.shutdown()
+        srv.server_close()
 `
 	cmd := exec.Command(py, "-c", script, "linux_agent.py")
 	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")

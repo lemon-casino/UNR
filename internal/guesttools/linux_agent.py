@@ -38,16 +38,24 @@ AGENT_VERSION = 23
 MAX_SYNC_BYTES = 256 * 1024 * 1024
 APP_DIR = pathlib.Path.home() / ".local" / "share" / "lemon-guest-tools"
 CONFIG_PATH = APP_DIR / "config"
+PROXY_ENV_PATH = APP_DIR / "proxy.env"
 SHARE_DIR = pathlib.Path.home() / "Lemon-Shared"
 CLIP_STAGING_DIR = APP_DIR / "clipboard-files"
 CLIP_WRITE_TMP = APP_DIR / ".clip-write.tmp"
 DND_OUT_TMP = APP_DIR / ".dnd-out.tar"
+GTK_BOOKMARKS_PATH = pathlib.Path.home() / ".config" / "gtk-3.0" / "bookmarks"
+BOOKMARK_TAG = " [Lemon-UNR]"
+HOST_DNS_LISTEN_PORT = 15353
+HOST_DNS_DROPIN_PATH = pathlib.Path("/etc/systemd/resolved.conf.d/90-lemon-host-dns.conf")
 GNOME_CLIP_BUS = "org.lemonunr.GuestClipboard"
 GNOME_CLIP_PATH = "/org/lemonunr/GuestClipboard"
 TERMINAL_WM_CLASSES = (
     "ptyxis", "gnome-terminal", "kgx", "org.gnome.console",
     "konsole", "alacritty", "kitty", "wezterm",
     "xfce4-terminal", "foot", "tilix", "xterm", "terminator",
+)
+FILE_MANAGER_WM_CLASSES = (
+    "nautilus", "files", "dolphin", "thunar", "nemo", "pcmanfm", "caja",
 )
 
 
@@ -932,6 +940,460 @@ def safe_extract_tar(stream: io.BufferedIOBase, dest_dir: pathlib.Path, unique_t
     return extracted_tops
 
 
+def parse_folders_list(text: str) -> list:
+    """Parse GET /v1/folders lines (`id|mode|generation|name`)."""
+    out = []
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or "|" not in line:
+            continue
+        parts = line.split("|", 3)
+        if len(parts) < 4:
+            continue
+        fid, mode, gen, name = parts[0].strip(), parts[1].strip(), parts[2].strip(), parts[3].strip()
+        if not fid:
+            continue
+        out.append({"id": fid, "mode": mode, "generation": gen, "name": name or fid})
+    return out
+
+
+def sync_gtk_bookmarks(bookmarks_path: pathlib.Path, entries: list) -> bool:
+    """Replace only Lemon-UNR managed entries (ending in BOOKMARK_TAG) in GTK bookmarks."""
+    try:
+        existing = []
+        if bookmarks_path.is_file():
+            existing = bookmarks_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        kept = [ln for ln in existing if not ln.endswith(BOOKMARK_TAG)]
+        managed = [f"{uri} {label}{BOOKMARK_TAG}" for uri, label in entries if uri and label]
+        final_lines = kept + managed
+        new_text = ("\n".join(final_lines) + "\n") if final_lines else ""
+        old_text = ("\n".join(existing) + "\n") if existing else ""
+        if new_text == old_text:
+            return False
+        bookmarks_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = bookmarks_path.with_name(bookmarks_path.name + ".lemon.tmp")
+        tmp.write_text(new_text, encoding="utf-8")
+        os.replace(tmp, bookmarks_path)
+        return True
+    except Exception:
+        return False
+
+
+def write_proxy_env(env_path: pathlib.Path, proxy_url: str) -> None:
+    """Atomically write shell proxy exports for host proxy sharing."""
+    url = (proxy_url or "").strip()
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    if url:
+        quoted = shlex.quote(url)
+        body = (
+            "# Managed by Lemon-UNR Linux Guest Tools\n"
+            f"export http_proxy={quoted}\n"
+            f"export https_proxy={quoted}\n"
+            f"export HTTP_PROXY={quoted}\n"
+            f"export HTTPS_PROXY={quoted}\n"
+            "export no_proxy='localhost,127.0.0.1,10.0.2.2,.local'\n"
+            "export NO_PROXY='localhost,127.0.0.1,10.0.2.2,.local'\n"
+        )
+    else:
+        body = (
+            "# Managed by Lemon-UNR Linux Guest Tools (disabled)\n"
+            "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY\n"
+        )
+    tmp = env_path.with_name(env_path.name + ".lemon.tmp")
+    tmp.write_text(body, encoding="utf-8")
+    os.replace(tmp, env_path)
+
+
+class ProxySyncer:
+    """Syncs host proxy URL to proxy.env and desktop proxy settings (GNOME/KDE)."""
+
+    def __init__(self, env_path: pathlib.Path = PROXY_ENV_PATH) -> None:
+        self.env_path = env_path
+        self.last_url = None
+        self._applied_desktop = False
+
+    def apply(self, proxy_url: str) -> None:
+        url = (proxy_url or "").strip()
+        if url == self.last_url:
+            return
+        self.last_url = url
+        try:
+            write_proxy_env(self.env_path, url)
+        except Exception as e:
+            log(f"proxy.env write failed: {e}")
+        self._apply_gnome(url)
+        self._apply_kde(url)
+
+    def _apply_gnome(self, url: str) -> None:
+        if not shutil.which("gsettings"):
+            return
+        try:
+            if url:
+                parsed = urllib.parse.urlparse(url)
+                host = parsed.hostname or ""
+                port = parsed.port or 0
+                if not host or port <= 0:
+                    return
+                subprocess.run(["gsettings", "set", "org.gnome.system.proxy.http", "host", host], capture_output=True, timeout=2)
+                subprocess.run(["gsettings", "set", "org.gnome.system.proxy.http", "port", str(port)], capture_output=True, timeout=2)
+                subprocess.run(["gsettings", "set", "org.gnome.system.proxy.https", "host", host], capture_output=True, timeout=2)
+                subprocess.run(["gsettings", "set", "org.gnome.system.proxy.https", "port", str(port)], capture_output=True, timeout=2)
+                subprocess.run(["gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", "['localhost', '127.0.0.0/8', '10.0.2.2', '::1']"], capture_output=True, timeout=2)
+                subprocess.run(["gsettings", "set", "org.gnome.system.proxy", "mode", "manual"], capture_output=True, timeout=2)
+                self._applied_desktop = True
+            elif self._applied_desktop:
+                subprocess.run(["gsettings", "set", "org.gnome.system.proxy", "mode", "none"], capture_output=True, timeout=2)
+                self._applied_desktop = False
+        except Exception:
+            pass
+
+    def _apply_kde(self, url: str) -> None:
+        kwrite = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
+        if not kwrite:
+            return
+        try:
+            if url:
+                subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", "1"], capture_output=True, timeout=2)
+                subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", url], capture_output=True, timeout=2)
+                subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", url], capture_output=True, timeout=2)
+                self._applied_desktop = True
+            elif self._applied_desktop:
+                subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", "0"], capture_output=True, timeout=2)
+                self._applied_desktop = False
+        except Exception:
+            pass
+
+
+class SleepGuard:
+    """Holds a systemd-inhibit lock while prevent_sleep is requested by Lemon-UNR."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc = None
+
+    def set_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            if enabled:
+                if self._proc is not None and self._proc.poll() is None:
+                    return
+                if not shutil.which("systemd-inhibit"):
+                    return
+                try:
+                    self._proc = subprocess.Popen(
+                        [
+                            "systemd-inhibit",
+                            "--what=idle:sleep",
+                            "--who=Lemon-UNR",
+                            "--why=Guest Tools prevent-sleep enabled",
+                            "--mode=block",
+                            "sleep",
+                            "infinity",
+                        ],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    log("prevent-sleep enabled via systemd-inhibit")
+                except Exception as e:
+                    log(f"systemd-inhibit failed: {e}")
+                    self._proc = None
+            else:
+                self._stop_locked()
+
+    def _stop_locked(self) -> None:
+        if self._proc is not None:
+            try:
+                self._proc.terminate()
+                self._proc.wait(timeout=2)
+            except Exception:
+                try:
+                    self._proc.kill()
+                except Exception:
+                    pass
+            self._proc = None
+            log("prevent-sleep disabled")
+
+    def active(self) -> bool:
+        with self._lock:
+            return self._proc is not None and self._proc.poll() is None
+
+    def close(self) -> None:
+        with self._lock:
+            self._stop_locked()
+
+
+class HostDNSForwarder:
+    """Loopback UDP DNS forwarder (127.0.0.1:15353) -> POST /v1/dns-query."""
+
+    def __init__(self, client: BridgeClient, listen_port: int = HOST_DNS_LISTEN_PORT, dropin_path: pathlib.Path = HOST_DNS_DROPIN_PATH) -> None:
+        self.client = client
+        self.listen_port = listen_port
+        self.dropin_path = dropin_path
+        self._lock = threading.Lock()
+        self._sock = None
+        self._thread = None
+        self._stop = threading.Event()
+        self.bound_port = 0
+
+    def set_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            if enabled:
+                if self._sock is not None:
+                    return
+                try:
+                    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    sock.bind(("127.0.0.1", self.listen_port))
+                    sock.settimeout(0.5)
+                    self._sock = sock
+                    self.bound_port = sock.getsockname()[1]
+                    self._stop.clear()
+                    self._thread = threading.Thread(target=self._serve, name="host-dns", daemon=True)
+                    self._thread.start()
+                    log(f"Host DNS UDP forwarder listening on 127.0.0.1:{self.bound_port}")
+                except Exception as e:
+                    log(f"Host DNS forwarder bind failed: {e}")
+                    self._sock = None
+            else:
+                self._stop_locked()
+
+    def _stop_locked(self) -> None:
+        self._stop.set()
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+            self.bound_port = 0
+
+    def _serve(self) -> None:
+        while not self._stop.is_set():
+            sock = self._sock
+            if sock is None:
+                break
+            try:
+                data, addr = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if not data:
+                continue
+            threading.Thread(target=self._handle_one, args=(sock, data, addr), daemon=True).start()
+
+    def _handle_one(self, sock: socket.socket, query: bytes, addr) -> None:
+        try:
+            with self.client.request(
+                "POST",
+                "/v1/dns-query",
+                body=query,
+                headers={"Content-Type": "application/dns-message"},
+                timeout=6.0,
+            ) as resp:
+                reply = resp.read()
+            if reply:
+                sock.sendto(reply, addr)
+        except Exception:
+            pass
+
+    def status(self, enabled: bool) -> tuple:
+        """Return (host_dns_active, host_dns_config_stale)."""
+        dropin_present = self.dropin_path.is_file()
+        running = self._sock is not None
+        if enabled:
+            return (dropin_present and running), False
+        return False, dropin_present
+
+    def close(self) -> None:
+        with self._lock:
+            self._stop_locked()
+
+
+def _parse_uri_list_paths(raw: bytes) -> list:
+    paths = []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or not s.startswith("file://"):
+            continue
+        parsed = urllib.parse.urlparse(s)
+        local = urllib.parse.unquote(parsed.path)
+        if local and local != "/" and os.path.exists(local):
+            paths.append(local)
+    return paths
+
+
+def read_drag_files_x11() -> list:
+    """Read file paths from X11 XdndSelection when xclip is available."""
+    if not os.environ.get("DISPLAY") or not shutil.which("xclip"):
+        return []
+    try:
+        r = subprocess.run(
+            ["xclip", "-selection", "XdndSelection", "-t", "text/uri-list", "-o"],
+            capture_output=True,
+            timeout=0.35,
+        )
+        if r.returncode == 0 and r.stdout:
+            return _parse_uri_list_paths(r.stdout)
+    except Exception:
+        pass
+    return []
+
+
+def read_drag_files_wayland_datacontrol() -> list:
+    """Read local file URIs from wl-paste on data-control compositors (KDE/wlroots)."""
+    if not os.environ.get("WAYLAND_DISPLAY") or not shutil.which("wl-paste"):
+        return []
+    try:
+        r = subprocess.run(
+            ["wl-paste", "--no-newline", "--type", "text/uri-list"],
+            capture_output=True,
+            timeout=0.35,
+        )
+        if r.returncode == 0 and r.stdout:
+            return _parse_uri_list_paths(r.stdout)
+    except Exception:
+        pass
+    return []
+
+
+def resolve_drop_target_x11():
+    """Return (wm_class, title, pid, kind) for the X11 window under cursor."""
+    if not os.environ.get("DISPLAY") or not shutil.which("xdotool") or not shutil.which("xprop"):
+        return "", "", 0, "none"
+    try:
+        loc = subprocess.run(["xdotool", "getmouselocation", "--shell"], capture_output=True, text=True, timeout=0.5)
+        if loc.returncode != 0:
+            return "", "", 0, "none"
+        win_id = ""
+        for ln in loc.stdout.splitlines():
+            if ln.startswith("WINDOW="):
+                win_id = ln.split("=", 1)[1].strip()
+                break
+        if not win_id or win_id == "0":
+            return "", "", 0, "desktop"
+        prop = subprocess.run(
+            ["xprop", "-id", win_id, "WM_CLASS", "_NET_WM_PID", "_NET_WM_NAME", "_NET_WM_WINDOW_TYPE"],
+            capture_output=True,
+            text=True,
+            timeout=0.5,
+        )
+        if prop.returncode != 0:
+            return "", "", 0, "none"
+        wm_cls, title, pid, wtype = "", "", 0, ""
+        for ln in prop.stdout.splitlines():
+            if ln.startswith("WM_CLASS"):
+                m = re.findall(r'"([^"]+)"', ln)
+                if m:
+                    wm_cls = m[-1]
+            elif ln.startswith("_NET_WM_PID"):
+                m = re.search(r"=\s*(\d+)", ln)
+                if m:
+                    pid = int(m.group(1))
+            elif ln.startswith("_NET_WM_NAME"):
+                m = re.search(r'=\s*"(.*)"$', ln)
+                if m:
+                    title = m.group(1)
+            elif ln.startswith("_NET_WM_WINDOW_TYPE"):
+                wtype = ln
+        if "DESKTOP" in wtype.upper():
+            return wm_cls, title, pid, "desktop"
+        if wm_cls or pid > 0:
+            return wm_cls, title, pid, "window"
+    except Exception:
+        pass
+    return "", "", 0, "none"
+
+
+def resolve_drop_target_wlroots():
+    """Return (wm_class, title, pid, kind) for focused window on Hyprland or Sway."""
+    if shutil.which("hyprctl"):
+        try:
+            r = subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, timeout=0.4)
+            if r.returncode == 0 and r.stdout.strip():
+                obj = json.loads(r.stdout)
+                cls = str(obj.get("class") or obj.get("initialClass") or "")
+                title = str(obj.get("title") or "")
+                pid = int(obj.get("pid") or 0)
+                if cls or pid > 0:
+                    return cls, title, pid, "window"
+        except Exception:
+            pass
+    if shutil.which("swaymsg"):
+        try:
+            r = subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True, timeout=0.5)
+            if r.returncode == 0 and r.stdout.strip():
+                def walk(node):
+                    if node.get("focused"):
+                        return node
+                    for child in (node.get("nodes") or []) + (node.get("floating_nodes") or []):
+                        hit = walk(child)
+                        if hit is not None:
+                            return hit
+                    return None
+                hit = walk(json.loads(r.stdout))
+                if hit:
+                    cls = str(hit.get("app_id") or (hit.get("window_properties") or {}).get("class") or "")
+                    title = str(hit.get("name") or "")
+                    pid = int(hit.get("pid") or 0)
+                    if cls or pid > 0:
+                        return cls, title, pid, "window"
+        except Exception:
+            pass
+    return "", "", 0, "none"
+
+
+def query_dolphin_dir():
+    """Best-effort query of active KDE Dolphin folder path via session D-Bus."""
+    if not shutil.which("gdbus"):
+        return None
+    try:
+        names = subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"],
+            capture_output=True,
+            text=True,
+            timeout=0.5,
+        )
+        if names.returncode != 0:
+            return None
+        dolphins = re.findall(r"org\.kde\.dolphin-\d+", names.stdout)
+        for dest in dolphins:
+            r = subprocess.run(
+                ["gdbus", "call", "--session", "--dest", dest, "--object-path", "/dolphin/Dolphin_1", "--method", "org.freedesktop.DBus.Properties.Get", "org.qtproject.Qt.QWidget", "windowTitle"],
+                capture_output=True,
+                text=True,
+                timeout=0.5,
+            )
+            if r.returncode == 0 and r.stdout:
+                m = re.search(r"'([^']+)'", r.stdout)
+                if m:
+                    raw = m.group(1).split(" — ")[0].split(" - ")[0].strip()
+                    cand = pathlib.Path(raw).expanduser()
+                    if cand.is_dir():
+                        return cand
+    except Exception:
+        pass
+    return None
+
+
+def resolve_file_manager_dir_by_title(title: str, pid: int):
+    """Resolve folder path from file manager window title or /proc/<pid>/cwd."""
+    t = (title or "").strip()
+    for sep in (" — ", " - "):
+        if sep in t:
+            t = t.split(sep)[0].strip()
+    if t:
+        cand = pathlib.Path(t).expanduser()
+        if cand.is_dir():
+            return cand
+        home_cand = pathlib.Path.home() / t
+        if home_cand.is_dir():
+            return home_cand
+    if pid > 0:
+        return resolve_terminal_cwd(pid)
+    return None
+
+
 class GuestAgent:
     def __init__(self, base_url: str, token: str, vm_name: str) -> None:
         self.client = BridgeClient(base_url, token)
@@ -942,13 +1404,82 @@ class GuestAgent:
         self.last_clip_hash = ""
         self.last_clip_applied_at = 0.0
         self.known_remote_files = {}
+        self.sleep_guard = SleepGuard()
+        self.dns_forwarder = HostDNSForwarder(self.client)
+        self.proxy_syncer = ProxySyncer()
+        self.host_dns_enabled = False
+        self.last_share_sig = None
+
+    def _sync_shares_bookmarks(self, shared_drives: list, folders_count: int) -> None:
+        folders = []
+        if folders_count > 0:
+            try:
+                with self.client.request("GET", "/v1/folders", timeout=5.0) as resp:
+                    folders = parse_folders_list(resp.read().decode("utf-8", "replace"))
+            except Exception:
+                pass
+        sig = (tuple(shared_drives or []), tuple((f["id"], f["name"], f["mode"]) for f in folders))
+        if sig == self.last_share_sig:
+            return
+        self.last_share_sig = sig
+
+        parsed = urllib.parse.urlparse(self.client.base_url)
+        host_port = parsed.netloc or "10.0.2.2:19847"
+        vm_enc = urllib.parse.quote(self.vm_name, safe="")
+        entries = [(f"dav://reims@{host_port}/dav/{vm_enc}/", f"Lemon-Shared ({self.vm_name})")]
+        readme_lines = [
+            f"Lemon-UNR WebDAV Shares (VM: {self.vm_name})",
+            f"Default shared folder: dav://{host_port}/dav/{vm_enc}/  (synced to ~/Lemon-Shared)",
+            "",
+        ]
+        for f in folders:
+            fid_enc = urllib.parse.quote(f["id"], safe="")
+            uri = f"dav://reims@{host_port}/dav-folders/{vm_enc}/{fid_enc}/"
+            label = f"{f['name']} ({f['mode']})"
+            entries.append((uri, label))
+            readme_lines.append(f"Shared folder [{f['mode']}]: {f['name']} -> dav://{host_port}/dav-folders/{vm_enc}/{fid_enc}/")
+        for drv in sorted(shared_drives or []):
+            letter = str(drv).strip().upper()
+            if len(letter) == 1 and letter.isalpha():
+                uri = f"dav://reims@{host_port}/dav/{vm_enc}/drives/{letter}/"
+                entries.append((uri, f"Windows {letter}: (ro)"))
+                readme_lines.append(f"Windows drive [ro]: {letter}: -> dav://{host_port}/dav/{vm_enc}/drives/{letter}/")
+        sync_gtk_bookmarks(GTK_BOOKMARKS_PATH, entries)
+        if folders or shared_drives:
+            try:
+                SHARE_DIR.mkdir(parents=True, exist_ok=True)
+                (SHARE_DIR / "README-Shares.txt").write_text("\n".join(readme_lines) + "\n", encoding="utf-8")
+            except OSError:
+                pass
+
+    def config_sync_loop(self) -> None:
+        while not self.stop_event.is_set():
+            try:
+                with self.client.request("GET", "/v1/config", timeout=6.0) as resp:
+                    cfg = json.loads(resp.read().decode("utf-8", "replace"))
+                if isinstance(cfg, dict):
+                    self.sleep_guard.set_enabled(bool(cfg.get("prevent_sleep", False)))
+                    dns_on = bool(cfg.get("host_dns_enabled", False))
+                    self.host_dns_enabled = dns_on
+                    self.dns_forwarder.set_enabled(dns_on)
+                    self.proxy_syncer.apply(str(cfg.get("proxy_url") or ""))
+                    drives = cfg.get("shared_drives") or []
+                    fcount = int(cfg.get("shared_folders_count") or 0)
+                    self._sync_shares_bookmarks(drives, fcount)
+            except Exception:
+                pass
+            self.stop_event.wait(4.0)
 
     def heartbeat_loop(self) -> None:
         while not self.stop_event.is_set():
             try:
+                dns_active, dns_stale = self.dns_forwarder.status(self.host_dns_enabled)
                 payload = json.dumps({
                     "agent_version": AGENT_VERSION,
                     "mount_mode": "sync",
+                    "sleep_active": self.sleep_guard.active(),
+                    "host_dns_active": dns_active,
+                    "host_dns_config_stale": dns_stale,
                 }).encode("utf-8")
                 with self.client.request(
                     "POST",
@@ -1084,9 +1615,15 @@ class GuestAgent:
                 self.stop_event.wait(2.0)
 
     def _resolve_drop_target_dir(self, rx: float, ry: float):
-        """Resolve where host-dropped files should land based on the window under (rx, ry)."""
+        """Resolve where host-dropped files should land across GNOME, KDE, wlroots, and X11."""
         desktop = resolve_desktop_dir()
         wm_cls, title, gtk_path, pid, kind = self.clip._gnome.resolve_drop_target(rx, ry)
+        if kind == "none":
+            wm_cls, title, pid, kind = resolve_drop_target_x11()
+            gtk_path = ""
+        if kind == "none":
+            wm_cls, title, pid, kind = resolve_drop_target_wlroots()
+            gtk_path = ""
         low_cls = (wm_cls or "").lower()
         if kind == "window":
             if "nautilus" in low_cls or low_cls == "files":
@@ -1094,6 +1631,14 @@ class GuestAgent:
                 ndir = match_nautilus_dir(win_map, gtk_path, title)
                 if ndir is not None:
                     return ndir, ndir.name, False
+            if "dolphin" in low_cls:
+                ddir = query_dolphin_dir() or resolve_file_manager_dir_by_title(title, pid)
+                if ddir is not None:
+                    return ddir, ddir.name, False
+            if any(tok in low_cls for tok in ("thunar", "nemo", "pcmanfm", "caja")):
+                fdir = resolve_file_manager_dir_by_title(title, pid)
+                if fdir is not None:
+                    return fdir, fdir.name, False
             if any(tok in low_cls for tok in TERMINAL_WM_CLASSES):
                 tdir = resolve_terminal_cwd(pid)
                 if tdir is not None:
@@ -1153,9 +1698,19 @@ class GuestAgent:
             except Exception:
                 self.stop_event.wait(2.0)
 
+    def _read_drag_files_fallback(self):
+        """Fallback drag-out file reader for X11 (XdndSelection) and KDE/wlroots data-control."""
+        paths = read_drag_files_x11()
+        if paths:
+            return paths
+        if self.clip._mode() == "wayland-datacontrol":
+            return read_drag_files_wayland_datacontrol()
+        return []
+
     def dnd_out_loop(self) -> None:
         init_serial, _, _ = self.clip._gnome.get_drag_files()
         last_drag_serial = init_serial if init_serial is not None else 0
+        last_fallback_sig = None
         while not self.stop_event.is_set():
             try:
                 with self.client.request("GET", "/v1/dnd/drag-out?wait=15", timeout=22.0) as resp:
@@ -1170,6 +1725,8 @@ class GuestAgent:
                         cur_serial, _, _ = self.clip._gnome.get_drag_files()
                         if cur_serial is not None:
                             last_drag_serial = cur_serial
+                        else:
+                            last_fallback_sig = tuple(self._read_drag_files_fallback())
                         q = urllib.parse.urlencode({"id": drag_id, "status": "baseline"})
                         try:
                             with self.client.request("POST", f"/v1/dnd/drag-out/result?{q}", body=b"", timeout=5.0):
@@ -1178,7 +1735,8 @@ class GuestAgent:
                             pass
                         continue
 
-                    # Wait briefly while Mutter finishes SELECTION_DND transfer_async.
+                    # Wait briefly while Mutter finishes SELECTION_DND transfer_async,
+                    # or fall back to X11 XdndSelection / wlroots-KDE data-control.
                     cur_serial, paths, pending = None, [], False
                     deadline = time.monotonic() + 0.35
                     while True:
@@ -1193,10 +1751,22 @@ class GuestAgent:
                             break
                         self.stop_event.wait(0.035)
 
-                    valid = [p for p in paths if p and p != "/" and os.path.exists(p)]
-                    if cur_serial is None or cur_serial == last_drag_serial or not valid:
-                        if cur_serial is not None and cur_serial != last_drag_serial and not valid:
+                    if cur_serial is None:
+                        fb_paths = self._read_drag_files_fallback()
+                        fb_sig = tuple(fb_paths)
+                        if fb_paths and fb_sig != last_fallback_sig:
+                            valid = fb_paths
+                            last_fallback_sig = fb_sig
+                        else:
+                            valid = []
+                    else:
+                        valid = [p for p in paths if p and p != "/" and os.path.exists(p)]
+                        if cur_serial == last_drag_serial:
+                            valid = []
+                        elif not valid:
                             last_drag_serial = cur_serial
+
+                    if not valid:
                         q = urllib.parse.urlencode({"id": drag_id, "status": "empty"})
                         try:
                             with self.client.request("POST", f"/v1/dnd/drag-out/result?{q}", body=b"", timeout=5.0):
@@ -1355,6 +1925,7 @@ class GuestAgent:
     def run(self) -> None:
         log(f"starting for VM={self.vm_name} host={self.client.base_url} clipboard={self.clip._mode()}")
         threads = [
+            threading.Thread(target=self.config_sync_loop, name="config-sync", daemon=True),
             threading.Thread(target=self.heartbeat_loop, name="heartbeat", daemon=True),
             threading.Thread(target=self.clipboard_h2g_loop, name="clip-h2g", daemon=True),
             threading.Thread(target=self.clipboard_g2h_loop, name="clip-g2h", daemon=True),
@@ -1365,8 +1936,12 @@ class GuestAgent:
         ]
         for th in threads:
             th.start()
-        while not self.stop_event.is_set():
-            self.stop_event.wait(1.0)
+        try:
+            while not self.stop_event.is_set():
+                self.stop_event.wait(1.0)
+        finally:
+            self.sleep_guard.close()
+            self.dns_forwarder.close()
 
 
 def main() -> int:

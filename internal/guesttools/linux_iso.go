@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	LinuxToolsVolumeName = "LEMONTOOLS"
-	LinuxInstallCommand  = `sh -c 'd=$(findmnt -rn -o TARGET LABEL=LEMONTOOLS 2>/dev/null | head -n1); [ -n "$d" ] || { d=/tmp/lemontools; mkdir -p "$d" && sudo mount -o ro LABEL=LEMONTOOLS "$d"; }; sh "$d/install.sh"'`
+	LinuxToolsVolumeName        = "LEMONTOOLS"
+	LinuxInstallCommand         = `sh -c 'd=$(findmnt -rn -o TARGET LABEL=LEMONTOOLS 2>/dev/null | head -n1); [ -n "$d" ] || { d=/tmp/lemontools; mkdir -p "$d" && sudo mount -o ro LABEL=LEMONTOOLS "$d"; }; sh "$d/install.sh"'`
+	LinuxEnableHostDNSCommand   = `sh "$HOME/.local/share/lemon-guest-tools/enable-host-dns.sh"`
+	LinuxDisableHostDNSCommand  = `sh "$HOME/.local/share/lemon-guest-tools/disable-host-dns.sh"`
 )
 
 //go:embed linux_agent.py
@@ -28,6 +30,12 @@ var linuxUninstallSh []byte
 
 //go:embed linux_gnome_ext.js
 var linuxGnomeExtJS []byte
+
+//go:embed linux_host_dns_enable.sh
+var linuxHostDNSEnableSh []byte
+
+//go:embed linux_host_dns_disable.sh
+var linuxHostDNSDisableSh []byte
 
 type linuxISOFile struct {
 	isoName    string
@@ -78,6 +86,16 @@ func BuildLinuxToolsISO(dstPath string, cfg VMConfig) error {
 			isoName:    "GNOMEEXT.JS;1",
 			jolietName: "gnome-clipboard-ext.js",
 			data:       bytes.ReplaceAll(linuxGnomeExtJS, []byte("\r\n"), []byte("\n")),
+		},
+		{
+			isoName:    "ENADNS.SH;1",
+			jolietName: "enable-host-dns.sh",
+			data:       bytes.ReplaceAll(linuxHostDNSEnableSh, []byte("\r\n"), []byte("\n")),
+		},
+		{
+			isoName:    "DISDNS.SH;1",
+			jolietName: "disable-host-dns.sh",
+			data:       bytes.ReplaceAll(linuxHostDNSDisableSh, []byte("\r\n"), []byte("\n")),
 		},
 	}
 

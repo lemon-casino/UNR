@@ -23,10 +23,36 @@ if [ -f "$SRC_DIR/uninstall.sh" ]; then
     cp "$SRC_DIR/uninstall.sh" "$APP_DIR/uninstall.sh"
     chmod 755 "$APP_DIR/uninstall.sh"
 fi
+for helper in enable-host-dns.sh disable-host-dns.sh; do
+    if [ -f "$SRC_DIR/$helper" ]; then
+        cp "$SRC_DIR/$helper" "$APP_DIR/$helper"
+        chmod 755 "$APP_DIR/$helper"
+    fi
+done
 
-# Create a convenient Desktop link to ~/Lemon-Shared when a desktop directory exists.
-if [ -d "$HOME/Desktop" ] && [ ! -e "$HOME/Desktop/Lemon-Shared" ]; then
-    ln -s "$SHARE_DIR" "$HOME/Desktop/Lemon-Shared" 2>/dev/null || true
+# Wire managed shell proxy env sourcing so host proxy sharing applies in new shells.
+PROXY_ENV="$APP_DIR/proxy.env"
+[ -f "$PROXY_ENV" ] || : > "$PROXY_ENV"
+for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
+    if [ "$rc" = "$HOME/.profile" ] || [ -f "$rc" ]; then
+        if ! grep -q ">>> lemon-guest-tools proxy >>>" "$rc" 2>/dev/null; then
+            cat >> "$rc" <<'RCEOF'
+# >>> lemon-guest-tools proxy >>>
+[ -f "$HOME/.local/share/lemon-guest-tools/proxy.env" ] && . "$HOME/.local/share/lemon-guest-tools/proxy.env"
+# <<< lemon-guest-tools proxy <<<
+RCEOF
+        fi
+    fi
+done
+
+# Create a convenient Desktop link to ~/Lemon-Shared (respecting localized XDG desktop dirs).
+DESKTOP_DIR=""
+if command -v xdg-user-dir >/dev/null 2>&1; then
+    DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+fi
+[ -n "$DESKTOP_DIR" ] && [ -d "$DESKTOP_DIR" ] || DESKTOP_DIR="$HOME/Desktop"
+if [ -d "$DESKTOP_DIR" ] && [ ! -e "$DESKTOP_DIR/Lemon-Shared" ]; then
+    ln -s "$SHARE_DIR" "$DESKTOP_DIR/Lemon-Shared" 2>/dev/null || true
 fi
 
 GNOME_EXT_UUID="lemon-clipboard@lemon-unr.local"
