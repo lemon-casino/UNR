@@ -150,6 +150,7 @@ type App struct {
 	fullscreenSyncMu       sync.Mutex
 	fullscreenTargets      fullscreenHotkeyTargetCache
 	fullscreenShuttingDown bool
+	windowIconWatchers     sync.Map
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -509,6 +510,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		a.syncShortcutTargets(macShortcutTargets)
 		a.syncDragDropTargets(imeTargets)
 		a.syncFullscreenHotkeyTargets()
+		a.applyRunningVMWindowIcons(ctx, vms)
 		if tm != nil {
 			effLoc := i18n.EffectiveLocale(loc)
 			if runningCount >= 1 {

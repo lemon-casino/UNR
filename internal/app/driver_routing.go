@@ -15,6 +15,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/osicons"
 	"github.com/lemon-casino/UNR/internal/plugin"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 	"github.com/lemon-casino/UNR/internal/vmstart"
@@ -254,6 +255,11 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		}
 		return err
+	}
+	if osKind := driverOSKind(drv, info); osicons.Has(osKind) {
+		if live, showErr := drv.Show(a.baseCtx(), name); showErr == nil && live.PID != nil && *live.PID > 0 {
+			go a.watchVMWindowIcon(a.baseCtx(), osKind, *live.PID)
+		}
 	}
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStart, plugin.VMEventPayload{

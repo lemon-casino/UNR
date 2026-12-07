@@ -19,6 +19,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/osicons"
 	"github.com/lemon-casino/UNR/internal/plugin"
 	"github.com/lemon-casino/UNR/internal/qmp"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
@@ -557,6 +558,13 @@ func (d *Driver) Start(ctx context.Context, name string, stdout, stderr io.Write
 
 	_ = os.MkdirAll(filepath.Dir(spec.QMPSocket), 0o755)
 	_ = os.Remove(spec.QMPSocket)
+
+	if icoPath, ok, err := osicons.Materialize(cfg.XDGCacheDir(), d.profile.OSKind); err == nil && ok {
+		if spec.Env == nil {
+			spec.Env = map[string]string{}
+		}
+		spec.Env["LEMON_VM_ICON"] = icoPath
+	}
 
 	env := rt.BuildQemuChildEnv(&cfg, inst, spec.Env)
 	logPath := QemuLogPath(dir)
