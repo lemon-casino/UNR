@@ -41,8 +41,14 @@ CONFIG_PATH = APP_DIR / "config"
 SHARE_DIR = pathlib.Path.home() / "Lemon-Shared"
 CLIP_STAGING_DIR = APP_DIR / "clipboard-files"
 CLIP_WRITE_TMP = APP_DIR / ".clip-write.tmp"
+DND_OUT_TMP = APP_DIR / ".dnd-out.tar"
 GNOME_CLIP_BUS = "org.lemonunr.GuestClipboard"
 GNOME_CLIP_PATH = "/org/lemonunr/GuestClipboard"
+TERMINAL_WM_CLASSES = (
+    "ptyxis", "gnome-terminal", "kgx", "org.gnome.console",
+    "konsole", "alacritty", "kitty", "wezterm",
+    "xfce4-terminal", "foot", "tilix", "xterm", "terminator",
+)
 
 
 def log(msg: str) -> None:
@@ -320,6 +326,334 @@ class GnomeClipboardClient:
             return m.group(1) == "true", int(m.group(2))
         except Exception:
             return False, None
+
+    def get_drag_files(self):
+        """Return (serial_or_none, [local_paths], pending) from GNOME Shell SELECTION_DND."""
+        bus = self._ensure_gio()
+        if bus is not None:
+            try:
+                res = bus.call_sync(
+                    GNOME_CLIP_BUS,
+                    GNOME_CLIP_PATH,
+                    GNOME_CLIP_BUS,
+                    "GetDragFiles",
+                    None,
+                    self._glib.VariantType.new("(uasb)"),
+                    self._gio.DBusCallFlags.NO_AUTO_START,
+                    1500,
+                    None,
+                )
+                serial, paths, pending = res.unpack()
+                return int(serial), [str(p) for p in paths if p], bool(pending)
+            except Exception:
+                return None, [], False
+        if not shutil.which("gdbus"):
+            return None, [], False
+        try:
+            r = subprocess.run(
+                [
+                    "gdbus", "call", "--session",
+                    "--dest", GNOME_CLIP_BUS,
+                    "--object-path", GNOME_CLIP_PATH,
+                    "--method", f"{GNOME_CLIP_BUS}.GetDragFiles",
+                ],
+                capture_output=True,
+                timeout=2,
+            )
+            if r.returncode != 0:
+                return None, [], False
+            txt = r.stdout.decode("utf-8", "ignore").strip()
+            m = re.match(r"^\((?:uint32\s+)?(\d+),\s*(?:@as\s+)?\[(.*)\],\s*(true|false)\)$", txt)
+            if not m:
+                return None, [], False
+            serial = int(m.group(1))
+            pending = m.group(3) == "true"
+            paths = re.findall(r"'([^']*)'", m.group(2))
+            return serial, [p for p in paths if p], pending
+        except Exception:
+            return None, [], False
+
+    def resolve_drop_target(self, rx: float, ry: float):
+        """Return (wm_class, title, gtk_path, pid, kind) for the window at (rx, ry)."""
+        bus = self._ensure_gio()
+        if bus is not None:
+            try:
+                res = bus.call_sync(
+                    GNOME_CLIP_BUS,
+                    GNOME_CLIP_PATH,
+                    GNOME_CLIP_BUS,
+                    "ResolveDropTarget",
+                    self._glib.Variant("(dd)", (float(rx), float(ry))),
+                    self._glib.VariantType.new("(sssus)"),
+                    self._gio.DBusCallFlags.NO_AUTO_START,
+                    1500,
+                    None,
+                )
+                wm_cls, title, gtk_path, pid, kind = res.unpack()
+                return str(wm_cls), str(title), str(gtk_path), int(pid), str(kind)
+            except Exception:
+                return "", "", "", 0, ""
+        if not shutil.which("gdbus"):
+            return "", "", "", 0, ""
+        try:
+            r = subprocess.run(
+                [
+                    "gdbus", "call", "--session",
+                    "--dest", GNOME_CLIP_BUS,
+                    "--object-path", GNOME_CLIP_PATH,
+                    "--method", f"{GNOME_CLIP_BUS}.ResolveDropTarget",
+                    f"{rx:.4f}", f"{ry:.4f}",
+                ],
+                capture_output=True,
+                timeout=2,
+            )
+            if r.returncode != 0:
+                return "", "", "", 0, ""
+            txt = r.stdout.decode("utf-8", "ignore").strip()
+            m = re.match(r"^\('([^']*)',\s*'([^']*)',\s*'([^']*)',\s*(?:uint32\s+)?(\d+),\s*'([^']*)'\)$", txt)
+            if not m:
+                return "", "", "", 0, ""
+            return m.group(1), m.group(2), m.group(3), int(m.group(4)), m.group(5)
+        except Exception:
+            return "", "", "", 0, ""
+
+    def query_nautilus_windows(self) -> dict:
+        """Query Nautilus OpenWindowsWithLocations (fallback OpenLocations) via D-Bus.
+
+        Returns {window_key: [local_dir_path, ...]}.
+        """
+        out = {}
+        bus = self._ensure_gio()
+        if bus is not None:
+            for prop in ("OpenWindowsWithLocations", "OpenLocations"):
+                try:
+                    res = bus.call_sync(
+                        "org.freedesktop.FileManager1",
+                        "/org/freedesktop/FileManager1",
+                        "org.freedesktop.DBus.Properties",
+                        "Get",
+                        self._glib.Variant("(ss)", ("org.freedesktop.FileManager1", prop)),
+                        self._glib.VariantType.new("(v)"),
+                        self._gio.DBusCallFlags.NO_AUTO_START,
+                        1500,
+                        None,
+                    )
+                    val = res.unpack()[0]
+                    if isinstance(val, dict):
+                        for k, uris in val.items():
+                            dirs = [p for p in (uri_to_local_dir(u) for u in uris) if p]
+                            if dirs:
+                                out[str(k)] = dirs
+                        if out:
+                            return out
+                    elif isinstance(val, (list, tuple)):
+                        dirs = [p for p in (uri_to_local_dir(u) for u in val) if p]
+                        if dirs:
+                            return {"*": dirs}
+                except Exception:
+                    continue
+            return out
+
+        if not shutil.which("gdbus"):
+            return out
+        for prop in ("OpenWindowsWithLocations", "OpenLocations"):
+            try:
+                r = subprocess.run(
+                    [
+                        "gdbus", "call", "--session",
+                        "--dest", "org.freedesktop.FileManager1",
+                        "--object-path", "/org/freedesktop/FileManager1",
+                        "--method", "org.freedesktop.DBus.Properties.Get",
+                        "org.freedesktop.FileManager1", prop,
+                    ],
+                    capture_output=True,
+                    timeout=2,
+                )
+                if r.returncode != 0:
+                    continue
+                txt = r.stdout.decode("utf-8", "ignore")
+                uris = re.findall(r"file://[^'\"\s,\]]+", txt)
+                dirs = [p for p in (uri_to_local_dir(u) for u in uris) if p]
+                if dirs:
+                    return {"*": dirs}
+            except Exception:
+                continue
+        return out
+
+
+def uri_to_local_dir(uri: str):
+    if not uri or not uri.startswith("file://"):
+        return None
+    parsed = urllib.parse.urlparse(uri)
+    if parsed.netloc and parsed.netloc not in ("", "localhost"):
+        return None
+    p = urllib.parse.unquote(parsed.path)
+    if p and os.path.isdir(p) and os.access(p, os.W_OK):
+        return p
+    return None
+
+
+def resolve_desktop_dir() -> pathlib.Path:
+    """Resolve the user's localized Desktop directory (e.g. ~/桌面 or ~/Desktop)."""
+    home = pathlib.Path.home()
+    if shutil.which("xdg-user-dir"):
+        try:
+            r = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, timeout=2)
+            cand = r.stdout.strip()
+            if r.returncode == 0 and cand and cand != str(home):
+                p = pathlib.Path(cand)
+                if p.is_dir():
+                    return p
+        except Exception:
+            pass
+    user_dirs = home / ".config" / "user-dirs.dirs"
+    if user_dirs.is_file():
+        try:
+            for raw in user_dirs.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw.strip()
+                if line.startswith("XDG_DESKTOP_DIR="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    val = val.replace("$HOME", str(home))
+                    p = pathlib.Path(val)
+                    if p.is_dir() and p != home:
+                        return p
+        except Exception:
+            pass
+    for name in ("Desktop", "桌面"):
+        p = home / name
+        if p.is_dir():
+            return p
+    return SHARE_DIR
+
+
+def match_nautilus_dir(win_map: dict, gtk_path: str, title: str):
+    """Pick the best open Nautilus folder matching gtk_path / window title."""
+    if not win_map:
+        return None
+    if gtk_path and gtk_path in win_map and win_map[gtk_path]:
+        return pathlib.Path(win_map[gtk_path][0])
+    if gtk_path:
+        win_id = gtk_path.rstrip("/").rsplit("/", 1)[-1]
+        for k, dirs in win_map.items():
+            if not dirs:
+                continue
+            if k == win_id or k.rstrip("/").rsplit("/", 1)[-1] == win_id:
+                return pathlib.Path(dirs[0])
+    all_dirs = []
+    for dirs in win_map.values():
+        for d in dirs:
+            if d not in all_dirs:
+                all_dirs.append(d)
+    if not all_dirs:
+        return None
+    low_title = (title or "").strip().lower()
+    home_str = str(pathlib.Path.home())
+    if low_title:
+        for d in all_dirs:
+            base = os.path.basename(d.rstrip("/")).lower()
+            if base and (low_title == base or base in low_title):
+                return pathlib.Path(d)
+            if d == home_str and low_title in ("home", "主目录", "主文件夹", "files", "文件"):
+                return pathlib.Path(d)
+    return pathlib.Path(all_dirs[0])
+
+
+def resolve_terminal_cwd(window_pid: int):
+    """Find the active foreground shell's working directory under a terminal PID."""
+    if window_pid <= 0 or not os.path.isdir("/proc"):
+        return None
+    children = {}
+    try:
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            try:
+                stat = pathlib.Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="ignore")
+                rparen = stat.rfind(")")
+                if rparen < 0:
+                    continue
+                fields = stat[rparen + 2 :].split()
+                if len(fields) >= 2:
+                    ppid = int(fields[1])
+                    children.setdefault(ppid, []).append(pid)
+            except OSError:
+                continue
+    except OSError:
+        return None
+
+    # BFS descendants of window_pid; inspect deepest/newest descendants first.
+    desc = []
+    queue = [window_pid]
+    seen = {window_pid}
+    while queue:
+        cur = queue.pop(0)
+        for ch in children.get(cur, ()):
+            if ch not in seen:
+                seen.add(ch)
+                desc.append(ch)
+                queue.append(ch)
+    home_str = str(pathlib.Path.home())
+    fallback_home = None
+    for pid in reversed(desc):
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+            if cwd and os.path.isdir(cwd) and os.access(cwd, os.W_OK):
+                if cwd != home_str:
+                    return pathlib.Path(cwd)
+                fallback_home = pathlib.Path(cwd)
+        except OSError:
+            continue
+    return fallback_home
+
+
+def notify_desktop(summary: str, body: str) -> None:
+    if not shutil.which("notify-send"):
+        return
+    try:
+        subprocess.Popen(
+            ["notify-send", "-a", "Lemon-UNR", "-t", "3500", summary, body],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        pass
+
+
+def build_drag_out_tar(paths: list, out_path: pathlib.Path) -> int:
+    """Pack existing local files/directories into a POSIX tar at out_path."""
+    used = set()
+    added = 0
+    total_bytes = 0
+    with tarfile.open(out_path, "w") as tf:
+        for raw in paths:
+            if not raw or raw == "/":
+                continue
+            p = pathlib.Path(raw)
+            if not p.exists():
+                continue
+            base = p.name
+            if not base or base in (".", ".."):
+                continue
+            arcname = base
+            idx = 2
+            while arcname.lower() in used:
+                stem = p.stem if p.is_file() else base
+                ext = p.suffix if p.is_file() else ""
+                arcname = f"{stem} ({idx}){ext}"
+                idx += 1
+            used.add(arcname.lower())
+            if p.is_file():
+                sz = p.stat().st_size
+                if total_bytes + sz > MAX_SYNC_BYTES:
+                    continue
+                total_bytes += sz
+                tf.add(p, arcname=arcname, recursive=False)
+                added += 1
+            elif p.is_dir():
+                tf.add(p, arcname=arcname, recursive=True)
+                added += 1
+    return added
 
 
 class ClipboardBackend:
@@ -749,32 +1083,164 @@ class GuestAgent:
             except Exception:
                 self.stop_event.wait(2.0)
 
+    def _resolve_drop_target_dir(self, rx: float, ry: float):
+        """Resolve where host-dropped files should land based on the window under (rx, ry)."""
+        desktop = resolve_desktop_dir()
+        wm_cls, title, gtk_path, pid, kind = self.clip._gnome.resolve_drop_target(rx, ry)
+        low_cls = (wm_cls or "").lower()
+        if kind == "window":
+            if "nautilus" in low_cls or low_cls == "files":
+                win_map = self.clip._gnome.query_nautilus_windows()
+                ndir = match_nautilus_dir(win_map, gtk_path, title)
+                if ndir is not None:
+                    return ndir, ndir.name, False
+            if any(tok in low_cls for tok in TERMINAL_WM_CLASSES):
+                tdir = resolve_terminal_cwd(pid)
+                if tdir is not None:
+                    return tdir, tdir.name, False
+            return desktop, desktop.name, True
+        return desktop, desktop.name, False
+
     def dnd_inbox_loop(self) -> None:
-        desktop = pathlib.Path.home() / "Desktop"
         while not self.stop_event.is_set():
             try:
                 with self.client.request("GET", "/v1/dnd/inbox?wait=15", timeout=22.0) as resp:
                     if resp.status == 204:
                         continue
                     drop_id = resp.headers.get("X-Drop-Id") or ""
+                    rx_raw = resp.headers.get("X-Drop-X")
+                    ry_raw = resp.headers.get("X-Drop-Y")
                     resp.read()
                     if not drop_id:
                         continue
-                    target_dir = desktop if desktop.is_dir() else SHARE_DIR
+                    try:
+                        rx = float(rx_raw) if rx_raw is not None else -1.0
+                        ry = float(ry_raw) if ry_raw is not None else -1.0
+                    except ValueError:
+                        rx, ry = -1.0, -1.0
+
+                    target_dir, dest_label, copy_uri_clip = self._resolve_drop_target_dir(rx, ry)
                     status = "ok"
+                    extracted = []
                     try:
                         q = urllib.parse.urlencode({"id": drop_id})
                         with self.client.request("GET", f"/v1/dnd/inbox/archive?{q}", timeout=180.0) as tar_resp:
-                            safe_extract_tar(tar_resp, target_dir, unique_top=True)
+                            extracted = safe_extract_tar(tar_resp, target_dir, unique_top=True)
                     except Exception as e:
                         log(f"DnD extract failed ({drop_id}): {e}")
                         status = "extract_error"
-                    ack_q = urllib.parse.urlencode({"id": drop_id, "status": status})
+                    if status == "ok" and extracted:
+                        log(f"DnD delivered {len(extracted)} item(s) to {target_dir}")
+                        if copy_uri_clip and self.clip.available():
+                            uris = "\r\n".join(p.resolve().as_uri() for p in extracted) + "\r\n"
+                            with self.clip_lock:
+                                self.last_clip_hash = text_hash(uris.encode("utf-8"))
+                                self.last_clip_applied_at = time.monotonic()
+                            self.clip.write("text/uri-list", uris.encode("utf-8"))
+                        names_preview = ", ".join(p.name for p in extracted[:3])
+                        if len(extracted) > 3:
+                            names_preview += f" (+{len(extracted) - 3})"
+                        notify_desktop(f"已保存到 {dest_label}", names_preview)
+                    ack_q = urllib.parse.urlencode({"id": drop_id, "status": status, "dest": dest_label})
                     try:
                         with self.client.request("POST", f"/v1/dnd/inbox/ack?{ack_q}", body=b"", timeout=10.0):
                             pass
                     except Exception:
                         pass
+            except urllib.error.HTTPError as e:
+                if e.code != 204:
+                    self.stop_event.wait(2.0)
+            except Exception:
+                self.stop_event.wait(2.0)
+
+    def dnd_out_loop(self) -> None:
+        init_serial, _, _ = self.clip._gnome.get_drag_files()
+        last_drag_serial = init_serial if init_serial is not None else 0
+        while not self.stop_event.is_set():
+            try:
+                with self.client.request("GET", "/v1/dnd/drag-out?wait=15", timeout=22.0) as resp:
+                    if resp.status == 204:
+                        continue
+                    drag_id = resp.headers.get("X-Drag-Id") or ""
+                    drag_mode = (resp.headers.get("X-Drag-Mode") or "probe").strip().lower()
+                    resp.read()
+                    if not drag_id:
+                        continue
+                    if drag_mode == "baseline":
+                        cur_serial, _, _ = self.clip._gnome.get_drag_files()
+                        if cur_serial is not None:
+                            last_drag_serial = cur_serial
+                        q = urllib.parse.urlencode({"id": drag_id, "status": "baseline"})
+                        try:
+                            with self.client.request("POST", f"/v1/dnd/drag-out/result?{q}", body=b"", timeout=5.0):
+                                pass
+                        except Exception:
+                            pass
+                        continue
+
+                    # Wait briefly while Mutter finishes SELECTION_DND transfer_async.
+                    cur_serial, paths, pending = None, [], False
+                    deadline = time.monotonic() + 0.35
+                    while True:
+                        cur_serial, paths, pending = self.clip._gnome.get_drag_files()
+                        if cur_serial is None:
+                            break
+                        if not pending and cur_serial != last_drag_serial and paths:
+                            break
+                        if not pending and cur_serial != last_drag_serial and not paths:
+                            break
+                        if time.monotonic() >= deadline:
+                            break
+                        self.stop_event.wait(0.035)
+
+                    valid = [p for p in paths if p and p != "/" and os.path.exists(p)]
+                    if cur_serial is None or cur_serial == last_drag_serial or not valid:
+                        if cur_serial is not None and cur_serial != last_drag_serial and not valid:
+                            last_drag_serial = cur_serial
+                        q = urllib.parse.urlencode({"id": drag_id, "status": "empty"})
+                        try:
+                            with self.client.request("POST", f"/v1/dnd/drag-out/result?{q}", body=b"", timeout=5.0):
+                                pass
+                        except Exception:
+                            pass
+                        continue
+
+                    uploaded = False
+                    try:
+                        APP_DIR.mkdir(parents=True, exist_ok=True)
+                        count = build_drag_out_tar(valid, DND_OUT_TMP)
+                        if count > 0:
+                            size = DND_OUT_TMP.stat().st_size
+                            q = urllib.parse.urlencode({"id": drag_id})
+                            with open(DND_OUT_TMP, "rb") as fh:
+                                with self.client.request(
+                                    "POST",
+                                    f"/v1/dnd/drag-out/upload?{q}",
+                                    body=fh,
+                                    headers={
+                                        "Content-Type": "application/x-tar",
+                                        "Content-Length": str(size),
+                                    },
+                                    timeout=180.0,
+                                ):
+                                    pass
+                            last_drag_serial = cur_serial
+                            uploaded = True
+                            log(f"DnD dragged out {count} item(s) to Windows")
+                    except Exception as e:
+                        log(f"DnD drag-out upload failed ({drag_id}): {e}")
+                    finally:
+                        try:
+                            DND_OUT_TMP.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                    if not uploaded:
+                        q = urllib.parse.urlencode({"id": drag_id, "status": "error"})
+                        try:
+                            with self.client.request("POST", f"/v1/dnd/drag-out/result?{q}", body=b"", timeout=5.0):
+                                pass
+                        except Exception:
+                            pass
             except urllib.error.HTTPError as e:
                 if e.code != 204:
                     self.stop_event.wait(2.0)
@@ -894,6 +1360,7 @@ class GuestAgent:
             threading.Thread(target=self.clipboard_g2h_loop, name="clip-g2h", daemon=True),
             threading.Thread(target=self.text_input_loop, name="text-input", daemon=True),
             threading.Thread(target=self.dnd_inbox_loop, name="dnd-inbox", daemon=True),
+            threading.Thread(target=self.dnd_out_loop, name="dnd-out", daemon=True),
             threading.Thread(target=self.file_sync_loop, name="file-sync", daemon=True),
         ]
         for th in threads:

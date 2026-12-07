@@ -11,11 +11,21 @@ import (
 	"time"
 )
 
+// DropPoint holds normalized [0, 1] client-area drop coordinates inside a VM display window.
+type DropPoint struct {
+	X     float64
+	Y     float64
+	Valid bool
+}
+
 // DragDropCallbacks wires host-side VM window drag-and-drop events to App flows.
 type DragDropCallbacks struct {
 	// OnDropToVM fires asynchronously when Windows files/folders are dropped
 	// directly onto a running VM window.
 	OnDropToVM func(target IMETarget, paths []string)
+	// OnDropToVMAt, when set, takes precedence over OnDropToVM and includes
+	// normalized client-area drop coordinates inside the VM window.
+	OnDropToVMAt func(target IMETarget, paths []string, pt DropPoint)
 	// OnDragFromVM fires asynchronously when a mouse drag started inside a VM
 	// window exits the VM window onto Windows. Returns staged host paths if
 	// macOS was actively dragging files/folders.

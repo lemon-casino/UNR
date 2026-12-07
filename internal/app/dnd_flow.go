@@ -35,7 +35,10 @@ func shouldLogDnDHint(key string) bool {
 func (a *App) initDragDropBridge() {
 	b := host.NewDragDropBridge(host.DragDropCallbacks{
 		OnDropToVM: func(target host.IMETarget, paths []string) {
-			a.handleVMWindowDrop(target.VMName, paths)
+			a.handleVMWindowDropAt(target.VMName, paths, guesttools.DropPoint{})
+		},
+		OnDropToVMAt: func(target host.IMETarget, paths []string, pt host.DropPoint) {
+			a.handleVMWindowDropAt(target.VMName, paths, guesttools.DropPoint{X: pt.X, Y: pt.Y, Valid: pt.Valid})
 		},
 		OnDragFromVM: func(target host.IMETarget) ([]string, bool) {
 			return a.handleGuestDragOut(target.VMName)
@@ -44,7 +47,7 @@ func (a *App) initDragDropBridge() {
 			a.refreshGuestDragBaseline(target.VMName)
 		},
 		OnGuestDropComplete: func(target host.IMETarget, names []string) {
-			a.emitLog(target.VMName, fmt.Sprintf("Dragged %d item(s) out of macOS to Windows: %s", len(names), strings.Join(names, ", ")))
+			a.emitLog(target.VMName, fmt.Sprintf("Dragged %d item(s) out of %s to Windows: %s", len(names), target.VMName, strings.Join(names, ", ")))
 			a.emitDnDNotice(map[string]any{
 				"direction":   "to_host",
 				"destination": "ole",
@@ -53,7 +56,7 @@ func (a *App) initDragDropBridge() {
 			})
 		},
 		OnGuestCopyFallback: func(target host.IMETarget, destDir string, names []string, copiedToClipboard bool) {
-			a.emitLog(target.VMName, fmt.Sprintf("Copied %d item(s) from macOS to %s: %s", len(names), destDir, strings.Join(names, ", ")))
+			a.emitLog(target.VMName, fmt.Sprintf("Copied %d item(s) from %s to %s: %s", len(names), target.VMName, destDir, strings.Join(names, ", ")))
 			a.emitDnDNotice(map[string]any{
 				"direction":   "to_host",
 				"destination": destDir,
@@ -72,12 +75,12 @@ func (a *App) initDragDropBridge() {
 			}
 			if strings.HasPrefix(strings.ToLower(string(loc)), "zh") {
 				if nonMac {
-					return "松开以复制到虚拟机桌面 · " + vmName
+					return "松开以复制到目标目录或桌面 · " + vmName
 				}
 				return "松开以复制到 macOS 桌面 · " + vmName
 			}
 			if nonMac {
-				return "Drop to copy to VM Desktop · " + vmName
+				return "Drop to copy to folder or Desktop · " + vmName
 			}
 			return "Drop to copy to macOS Desktop · " + vmName
 		},
@@ -107,9 +110,14 @@ func (a *App) emitDnDNotice(payload map[string]any) {
 }
 
 // deliverHostPathsToVM sends one or more host files or directories into the VM.
-// When Guest Tools v10+ is active, items stream directly onto macOS ~/Desktop;
-// otherwise they are recursively copied into <DataRoot>/shared/<vmName> (ReimsShare).
+// When Guest Tools is active, items stream directly onto the guest Desktop (or,
+// on Linux with drop coordinates, into the open folder/terminal under the drop
+// point); otherwise they are copied into <DataRoot>/shared/<vmName>.
 func (a *App) deliverHostPathsToVM(name string, paths []string) (names []string, dest string, err error) {
+	return a.deliverHostPathsToVMAt(name, paths, guesttools.DropPoint{})
+}
+
+func (a *App) deliverHostPathsToVMAt(name string, paths []string, pt guesttools.DropPoint) (names []string, dest string, err error) {
 	if len(paths) == 0 {
 		return nil, "", nil
 	}
@@ -119,14 +127,18 @@ func (a *App) deliverHostPathsToVM(name string, paths []string) (names []string,
 
 	if srv != nil && srv.IsDnDReady(name) {
 		ctx, cancel := context.WithTimeout(a.baseCtx(), 5*time.Minute)
-		delivered, dErr := srv.DeliverHostDropToDesktop(ctx, name, paths)
+		delivered, destLabel, dErr := srv.DeliverHostDropWithPoint(ctx, name, paths, pt)
 		cancel()
 		if dErr == nil {
-			a.emitLog(name, fmt.Sprintf("Delivered %d item(s) directly to macOS Desktop: %s", len(delivered), strings.Join(delivered, ", ")))
+			targetLabel := "Desktop"
+			if destLabel != "" {
+				targetLabel = destLabel
+			}
+			a.emitLog(name, fmt.Sprintf("Delivered %d item(s) directly to %s: %s", len(delivered), targetLabel, strings.Join(delivered, ", ")))
 			return delivered, "desktop", nil
 		}
 		if !errors.Is(dErr, guesttools.ErrGuestToolsNotConnected) && !errors.Is(dErr, guesttools.ErrGuestToolsDnDUnavailable) {
-			a.emitLog(name, fmt.Sprintf("Direct Desktop drop failed (%v); falling back to ReimsShare.", dErr))
+			a.emitLog(name, fmt.Sprintf("Direct drop failed (%v); falling back to shared folder.", dErr))
 		}
 	}
 
@@ -142,7 +154,11 @@ func (a *App) deliverHostPathsToVM(name string, paths []string) (names []string,
 }
 
 func (a *App) handleVMWindowDrop(vmName string, paths []string) {
-	names, dest, err := a.deliverHostPathsToVM(vmName, paths)
+	a.handleVMWindowDropAt(vmName, paths, guesttools.DropPoint{})
+}
+
+func (a *App) handleVMWindowDropAt(vmName string, paths []string, pt guesttools.DropPoint) {
+	names, dest, err := a.deliverHostPathsToVMAt(vmName, paths, pt)
 	if err != nil {
 		a.emitLog(vmName, "Drag-and-drop into VM failed: "+err.Error())
 		a.emitDnDNotice(map[string]any{

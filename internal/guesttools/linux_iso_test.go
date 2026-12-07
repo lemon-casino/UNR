@@ -143,6 +143,29 @@ try:
 finally:
     mod.shutil.which = orig_which
     mod.subprocess.run = orig_run
+
+# Verify Nautilus folder matching (gtkPath, numeric ID, title) and drag-out tar builder.
+win_map = {
+    "/org/gnome/Nautilus/window/1": ["/tmp/work"],
+    "/org/gnome/Nautilus/window/2": ["/tmp/downloads"],
+}
+assert str(mod.match_nautilus_dir(win_map, "/org/gnome/Nautilus/window/2", "Downloads")).replace("\\", "/") == "/tmp/downloads"
+assert str(mod.match_nautilus_dir({"2": ["/tmp/downloads"]}, "/org/gnome/Nautilus/window/2", "")).replace("\\", "/") == "/tmp/downloads"
+assert str(mod.match_nautilus_dir({"*": ["/tmp/work", "/tmp/downloads"]}, "", "downloads")).replace("\\", "/") == "/tmp/downloads"
+
+import tempfile, tarfile
+with tempfile.TemporaryDirectory() as td:
+    p1 = pathlib.Path(td) / "a.txt"
+    p1.write_text("hello", encoding="utf-8")
+    sub = pathlib.Path(td) / "dir1"
+    sub.mkdir()
+    (sub / "b.txt").write_text("world", encoding="utf-8")
+    out_tar = pathlib.Path(td) / "out.tar"
+    cnt = mod.build_drag_out_tar([str(p1), str(sub)], out_tar)
+    assert cnt == 2, cnt
+    with tarfile.open(out_tar, "r") as tf:
+        names = tf.getnames()
+        assert "a.txt" in names and "dir1/b.txt" in names, names
 `
 	cmd := exec.Command(py, "-c", script, "linux_agent.py")
 	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")

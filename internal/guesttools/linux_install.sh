@@ -41,9 +41,9 @@ if [ -f "$SRC_DIR/gnome-clipboard-ext.js" ] && { command -v gnome-shell >/dev/nu
     cat > "$GNOME_EXT_DIR/metadata.json" <<'EOF'
 {
   "uuid": "lemon-clipboard@lemon-unr.local",
-  "name": "Lemon-UNR Guest Clipboard",
-  "description": "Zero-popup bidirectional clipboard bridge for Lemon-UNR Linux Guest Tools on GNOME Wayland",
-  "version": 1,
+  "name": "Lemon-UNR Guest Clipboard & DnD",
+  "description": "Zero-popup clipboard and bidirectional drag-and-drop bridge for Lemon-UNR Linux Guest Tools on GNOME Wayland",
+  "version": 2,
   "shell-version": ["45", "46", "47", "48", "49", "50"]
 }
 EOF
@@ -145,11 +145,11 @@ fi
 echo "Shared folder: $SHARE_DIR (and ~/Desktop/Lemon-Shared)"
 echo "WebDAV URL:    dav://10.0.2.2:${REIMS_HOST_PORT:-19847}/dav/${REIMS_VM:-linux}/"
 if [ "$GNOME_EXT_INSTALLED" -eq 1 ]; then
-    if command -v gdbus >/dev/null 2>&1 && gdbus call --session --dest org.lemonunr.GuestClipboard --object-path /org/lemonunr/GuestClipboard --method org.lemonunr.GuestClipboard.Ping >/dev/null 2>&1; then
-        echo "GNOME Wayland clipboard extension is active (zero Dock popups, full two-way sync)."
+    if command -v gdbus >/dev/null 2>&1 && gdbus call --session --dest org.lemonunr.GuestClipboard --object-path /org/lemonunr/GuestClipboard --method org.lemonunr.GuestClipboard.GetDragFiles >/dev/null 2>&1; then
+        echo "GNOME Wayland clipboard & drag-and-drop extension (v2) is active."
     else
-        echo "Note (GNOME Wayland): Installed native clipboard extension ($GNOME_EXT_UUID)."
-        echo "  Log out and back in (or reboot the VM) once to enable zero-popup two-way clipboard sync."
+        echo "Note (GNOME Wayland): Installed/updated native clipboard & drag-and-drop extension ($GNOME_EXT_UUID v2)."
+        echo "  Log out and back in (or reboot the VM) once so GNOME Shell loads the updated extension."
     fi
 fi
 echo "Done! Drag-and-drop to Desktop, file sharing, and clipboard sync are configured."

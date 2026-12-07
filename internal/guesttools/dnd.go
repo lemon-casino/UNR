@@ -36,9 +36,18 @@ type HostDropItem struct {
 	IsDir       bool   `json:"is_dir"`
 }
 
+// DropPoint holds normalized [0, 1] client-area drop coordinates inside a VM display window.
+type DropPoint struct {
+	X     float64
+	Y     float64
+	Valid bool
+}
+
 type pendingHostDrop struct {
 	id        string
 	items     []HostDropItem
+	dropPt    DropPoint
+	destLabel string
 	createdAt time.Time
 	doneCh    chan error
 }
@@ -112,33 +121,42 @@ func (s *Server) IsDnDReady(vmName string) bool {
 }
 
 // DeliverHostDropToDesktop queues one or more host files/folders for direct
-// streaming onto the macOS VM's ~/Desktop via Guest Tools v10, and waits until
-// macOS acknowledges completion (or ctx cancels).
+// streaming onto the guest Desktop via Guest Tools, and waits until the guest
+// acknowledges completion (or ctx cancels).
 func (s *Server) DeliverHostDropToDesktop(ctx context.Context, vmName string, paths []string) ([]string, error) {
+	names, _, err := s.DeliverHostDropWithPoint(ctx, vmName, paths, DropPoint{})
+	return names, err
+}
+
+// DeliverHostDropWithPoint queues one or more host files/folders with optional
+// normalized client-area drop coordinates so guest agents (such as Linux Guest
+// Tools) can deliver directly into an open folder/terminal under the drop point.
+func (s *Server) DeliverHostDropWithPoint(ctx context.Context, vmName string, paths []string, pt DropPoint) ([]string, string, error) {
 	items, err := collectHostDropItems(paths)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if len(items) == 0 {
-		return nil, errors.New("no readable files or folders to send")
+		return nil, "", errors.New("no readable files or folders to send")
 	}
 
 	s.mu.Lock()
 	vm := s.vms[vmName]
 	if vm == nil {
 		s.mu.Unlock()
-		return nil, ErrGuestToolsNotConnected
+		return nil, "", ErrGuestToolsNotConnected
 	}
 	ready := vm.dndInboxWaiters > 0 || time.Since(vm.lastDnDInboxPoll) < dndPollFreshTTL
 	if !ready {
 		s.mu.Unlock()
-		return nil, ErrGuestToolsDnDUnavailable
+		return nil, "", ErrGuestToolsDnDUnavailable
 	}
 	vm.dndSeq++
 	dropID := fmt.Sprintf("drop-%d-%d", time.Now().UnixMilli(), vm.dndSeq)
 	item := &pendingHostDrop{
 		id:        dropID,
 		items:     items,
+		dropPt:    pt,
 		createdAt: time.Now(),
 		doneCh:    make(chan error, 1),
 	}
@@ -159,9 +177,9 @@ func (s *Server) DeliverHostDropToDesktop(ctx context.Context, vmName string, pa
 	select {
 	case dropErr := <-item.doneCh:
 		if dropErr != nil {
-			return nil, dropErr
+			return nil, "", dropErr
 		}
-		return names, nil
+		return names, item.destLabel, nil
 	case <-ctx.Done():
 		s.mu.Lock()
 		delete(vm.dndInboxActive, dropID)
@@ -172,7 +190,7 @@ func (s *Server) DeliverHostDropToDesktop(ctx context.Context, vmName string, pa
 			}
 		}
 		s.mu.Unlock()
-		return nil, ctx.Err()
+		return nil, "", ctx.Err()
 	}
 }
 
@@ -382,11 +400,18 @@ func (s *Server) handleDnDInbox(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Drop-Id", item.id)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	payload := map[string]any{
 		"id":    item.id,
 		"count": len(names),
 		"names": names,
-	})
+	}
+	if item.dropPt.Valid {
+		w.Header().Set("X-Drop-X", fmt.Sprintf("%.4f", item.dropPt.X))
+		w.Header().Set("X-Drop-Y", fmt.Sprintf("%.4f", item.dropPt.Y))
+		payload["drop_x"] = item.dropPt.X
+		payload["drop_y"] = item.dropPt.Y
+	}
+	_ = json.NewEncoder(w).Encode(payload)
 }
 
 func (s *Server) handleDnDInboxArchive(w http.ResponseWriter, r *http.Request) {
@@ -427,9 +452,16 @@ func (s *Server) handleDnDInboxAck(w http.ResponseWriter, r *http.Request) {
 	}
 	dropID := strings.TrimSpace(r.URL.Query().Get("id"))
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	dest := strings.TrimSpace(r.URL.Query().Get("dest"))
+	if len(dest) > 128 {
+		dest = dest[:128]
+	}
 	s.mu.Lock()
 	item := vm.dndInboxActive[dropID]
 	delete(vm.dndInboxActive, dropID)
+	if item != nil && dest != "" {
+		item.destLabel = dest
+	}
 	s.mu.Unlock()
 	if item != nil {
 		var ackErr error

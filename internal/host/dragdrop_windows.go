@@ -789,12 +789,41 @@ func (r *winDragDropRunner) handleOLEDropLeave() {
 	r.hideOverlayOnSTA()
 }
 
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
 func (r *winDragDropRunner) handleOLEDropComplete(paths []string) {
 	r.stateMu.Lock()
 	target := r.armTarget
+	vmHwnd := r.armVMHwnd
 	r.stateMu.Unlock()
+
+	var dropPt DropPoint
+	var pt point
+	if ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ok != 0 {
+		if rc, rcOK := getClientScreenRect(vmHwnd); rcOK && rc.Right > rc.Left && rc.Bottom > rc.Top {
+			rx := float64(pt.X-rc.Left) / float64(rc.Right-rc.Left)
+			ry := float64(pt.Y-rc.Top) / float64(rc.Bottom-rc.Top)
+			dropPt = DropPoint{X: clamp01(rx), Y: clamp01(ry), Valid: true}
+		}
+	}
+
 	r.hideOverlayOnSTA()
-	if len(paths) > 0 && r.bridge.cb.OnDropToVM != nil {
+	if len(paths) == 0 {
+		return
+	}
+	if r.bridge.cb.OnDropToVMAt != nil {
+		go r.bridge.cb.OnDropToVMAt(target, paths, dropPt)
+		return
+	}
+	if r.bridge.cb.OnDropToVM != nil {
 		go r.bridge.cb.OnDropToVM(target, paths)
 	}
 }
