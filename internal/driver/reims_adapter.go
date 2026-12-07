@@ -40,7 +40,7 @@ func NewReimsMacOSDriver(getConfig func() config.Config) *ReimsMacOSDriver {
 func (d *ReimsMacOSDriver) ID() string { return BuiltinReimsMacOSDriverID }
 
 func (d *ReimsMacOSDriver) DisplayName() plugin.LocalizedText {
-	return plugin.LocalizedText{ZhCN: "macOS (Reims vGPU)", EnUS: "macOS (Reims vGPU)"}
+	return plugin.LocalizedText{ZhCN: "macOS (Lemon vGPU)", EnUS: "macOS (Lemon vGPU)"}
 }
 
 func (d *ReimsMacOSDriver) RuntimeKind() string     { return rt.DefaultKind }
@@ -81,7 +81,7 @@ func (d *ReimsMacOSDriver) List(ctx context.Context) ([]VMInfo, error) {
 		out = append(out, VMInfo{
 			Name:         it.Name,
 			DriverID:     d.ID(),
-			DriverName:   "macOS (Reims vGPU)",
+			DriverName:   "macOS (Lemon vGPU)",
 			State:        it.State,
 			PID:          it.PID,
 			Capabilities: d.Capabilities(),
@@ -105,7 +105,7 @@ func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (VMInfo, error
 	return VMInfo{
 		Name:         det.Name,
 		DriverID:     d.ID(),
-		DriverName:   "macOS (Reims vGPU)",
+		DriverName:   "macOS (Lemon vGPU)",
 		State:        det.State,
 		CPUs:         det.CPUs,
 		Memory:       det.Memory,

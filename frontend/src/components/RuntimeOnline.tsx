@@ -25,8 +25,12 @@ interface Props {
 
 const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.ceil(b / 1e6)} MB`)
 
-/** "QEMU emulator version 11.1.90" → "QEMU 11.1.90". */
-const shortQemu = (v: string) => v.replace(/^QEMU emulator version\s*/i, 'QEMU ')
+/** "QEMU emulator version 11.1.90" / "11.1.90" → "QEMU 11.1.90". */
+const shortQemu = (v: string) => {
+  const s = (v || '').trim().replace(/^QEMU emulator version\s*/i, '')
+  if (!s) return ''
+  return /^QEMU\b/i.test(s) ? s : `QEMU ${s}`
+}
 
 /**
  * The runtime rows: the active runtime and whether it is current (or, with

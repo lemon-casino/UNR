@@ -159,7 +159,7 @@
   "guestMemory": "Memory",
   "memRecHint": "{rec} GB recommended · this PC has {n} GB",
   "memOverHint": "Above the recommendation; the VM may fail to start",
-  "graphicsReimsShort": "Reims vGPU",
+  "graphicsReimsShort": "Lemon vGPU",
   "graphicsSvgaShort": "VMware SVGA",
   "graphicsReimsDesc": "Accelerates Metal on the host GPU. Recommended",
   "graphicsSvgaDesc": "No acceleration; for troubleshooting only",

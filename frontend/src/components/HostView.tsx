@@ -5,7 +5,7 @@ import '../i18n/domains/wizard.gen'
 import { I18nKey, t } from '../i18n'
 import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib/format'
 import { describeHostWHPX } from '../lib/hypervisor'
-import { AppState, Locale, StorageBreakdown, Task } from '../types'
+import { AppState, InstalledRuntime, Locale, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Switch } from '../ui/settings'
 import { api } from '../wails'
@@ -40,6 +40,56 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const reimsRuntimes = (runtimes ?? []).filter((r) => (r.kind || 'reims-vgpu') === 'reims-vgpu')
   const virtioRuntimes = (runtimes ?? []).filter((r) => r.kind === 'qemu-virtio')
+  const extraKinds = Array.from(
+    new Set((runtimes ?? []).map((r) => r.kind || 'reims-vgpu').filter((k) => k !== 'reims-vgpu' && k !== 'qemu-virtio')),
+  )
+  const formatQemuVersion = (v: string) => {
+    const s = (v || '').trim().replace(/^QEMU emulator version\s*/i, '')
+    if (!s) return ''
+    return /^QEMU\b/i.test(s) ? s : `QEMU ${s}`
+  }
+  const renderInactiveRuntimes = (items: InstalledRuntime[], latestForKind: string) =>
+    items.filter((rt) => !rt.active).map((rt) => {
+      const rtKind = rt.kind || 'reims-vgpu'
+      const rtKey = `${rtKind}/${rt.commit}`
+      return (
+        <div className="row" key={rtKey}>
+          <div className="row-main">
+            <div className="row-title">
+              <span className="mono">{rt.commit}</span>
+              {latestForKind && sameRuntimeId(rt.commit, latestForKind) && (
+                <span className="badge badge-ok">{tr('runtimeLatestBadge')}</span>
+              )}
+            </div>
+            <div className="row-sub">{formatQemuVersion(rt.manifest.qemu_version)}</div>
+          </div>
+          <div className="row-right">
+            {confirmDelete === rtKey ? (
+              <>
+                <Button variant="ghost" disabled={removing === rtKey} onClick={() => setConfirmDelete('')}>
+                  {tr('cancel')}
+                </Button>
+                <Button variant="danger" busy={removing === rtKey} onClick={() => removeRuntime(rtKind, rt.commit)}>
+                  {tr('runtimeDeleteConfirm')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button disabled={removing === rtKey} onClick={guard(() => api.UseRuntimeForKind(rtKind, rt.commit))}>
+                  {tr('activate')}
+                </Button>
+                <IconButton
+                  label={tr('runtimeDelete')}
+                  icon={<Trash size={15} />}
+                  disabled={removing !== ''}
+                  onClick={() => setConfirmDelete(rtKey)}
+                />
+              </>
+            )}
+          </div>
+        </div>
+      )
+    })
   const isVirtioTask = !!runtimeTask && runtimeTask.subject.startsWith('qemu-virtio/')
   const reimsTask = isVirtioTask ? null : runtimeTask
   const virtioTask = isVirtioTask ? runtimeTask : null
@@ -217,87 +267,104 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             {tr('importRuntime')}
           </Button>
         </div>
-        <div className="list">
-          <RuntimeOnline
-            locale={locale}
-            kind="reims-vgpu"
-            title={tr('runtimeKindReims')}
-            channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
-            installed={reimsRuntimes}
-            task={reimsTask}
-            onChannel={onChannel}
-            onInstall={onInstallRuntime}
-            onCancel={onCancelTask}
-            onLatestCommit={setLatestRuntimeCommit}
-          />
-          <RuntimeOnline
-            locale={locale}
-            kind="qemu-virtio"
-            title={tr('runtimeKindVirtio')}
-            hideAlphaSwitch
-            channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
-            installed={virtioRuntimes}
-            task={virtioTask}
-            onChannel={onChannel}
-            onInstall={(commit) => {
-              if (onInstallRuntimeForKind) onInstallRuntimeForKind('qemu-virtio', commit)
-              else void api.InstallRuntimeOnlineForKind('qemu-virtio', commit)
-            }}
-            onCancel={onCancelTask}
-            onLatestCommit={setLatestVirtioCommit}
-          />
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">{tr('qemuASLR')}</div>
-              <div className="row-sub">{tr('qemuASLRHint')}</div>
+        <div className="runtime-groups">
+          <div className="runtime-group">
+            <div className="runtime-group-head">
+              <span className="badge badge-accent">{tr('runtimeGroupMacTag')}</span>
+              <span className="runtime-group-name">{tr('runtimeGroupMacName')}</span>
             </div>
-            <div className="row-right">
-              <Switch label={tr('qemuASLR')} checked={!!config.qemu_aslr} disabled={savingASLR} onChange={setQEMUASLR} />
+            <div className="list">
+              <RuntimeOnline
+                locale={locale}
+                kind="reims-vgpu"
+                hideAlphaSwitch
+                channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
+                installed={reimsRuntimes}
+                task={reimsTask}
+                onChannel={onChannel}
+                onInstall={onInstallRuntime}
+                onCancel={onCancelTask}
+                onLatestCommit={setLatestRuntimeCommit}
+              />
+              {renderInactiveRuntimes(reimsRuntimes, latestRuntimeCommit)}
+              <div className="row">
+                <div className="row-main">
+                  <div className="row-title">{tr('qemuASLR')}</div>
+                  <div className="row-sub">{tr('qemuASLRHint')}</div>
+                </div>
+                <div className="row-right">
+                  <Switch label={tr('qemuASLR')} checked={!!config.qemu_aslr} disabled={savingASLR} onChange={setQEMUASLR} />
+                </div>
+              </div>
             </div>
           </div>
-          {(runtimes ?? []).filter((rt) => !rt.active).map((rt) => {
-            const rtKind = rt.kind || 'reims-vgpu'
-            const rtKey = `${rtKind}/${rt.commit}`
-            const latestForKind = rtKind === 'qemu-virtio' ? latestVirtioCommit : latestRuntimeCommit
-            return (
-            <div className="row" key={rtKey}>
-              <div className="row-main">
-                <div className="row-title">
-                  <span className="badge">{rtKind}</span>
-                  <span className="mono">{rt.commit}</span>
-                  {latestForKind && sameRuntimeId(rt.commit, latestForKind) && (
-                    <span className="badge badge-ok">{tr('runtimeLatestBadge')}</span>
-                  )}
-                </div>
-                <div className="row-sub">{rt.manifest.qemu_version.replace(/^QEMU emulator version\s*/i, 'QEMU ')}</div>
-              </div>
-              <div className="row-right">
-                {confirmDelete === rtKey ? (
-                  <>
-                    <Button variant="ghost" disabled={removing === rtKey} onClick={() => setConfirmDelete('')}>
-                      {tr('cancel')}
-                    </Button>
-                    <Button variant="danger" busy={removing === rtKey} onClick={() => removeRuntime(rtKind, rt.commit)}>
-                      {tr('runtimeDeleteConfirm')}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button disabled={removing === rtKey} onClick={guard(() => api.UseRuntimeForKind(rtKind, rt.commit))}>
-                      {tr('activate')}
-                    </Button>
-                    <IconButton
-                      label={tr('runtimeDelete')}
-                      icon={<Trash size={15} />}
-                      disabled={removing !== ''}
-                      onClick={() => setConfirmDelete(rtKey)}
-                    />
-                  </>
-                )}
-              </div>
+
+          <div className="runtime-group">
+            <div className="runtime-group-head">
+              <span className="badge badge-ok">{tr('runtimeGroupLinuxTag')}</span>
+              <span className="runtime-group-name">{tr('runtimeGroupLinuxName')}</span>
             </div>
+            <div className="list">
+              <RuntimeOnline
+                locale={locale}
+                kind="qemu-virtio"
+                hideAlphaSwitch
+                channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
+                installed={virtioRuntimes}
+                task={virtioTask}
+                onChannel={onChannel}
+                onInstall={(commit) => {
+                  if (onInstallRuntimeForKind) onInstallRuntimeForKind('qemu-virtio', commit)
+                  else void api.InstallRuntimeOnlineForKind('qemu-virtio', commit)
+                }}
+                onCancel={onCancelTask}
+                onLatestCommit={setLatestVirtioCommit}
+              />
+              {renderInactiveRuntimes(virtioRuntimes, latestVirtioCommit)}
+            </div>
+          </div>
+
+          {extraKinds.map((extraKind) => {
+            const items = (runtimes ?? []).filter((r) => (r.kind || 'reims-vgpu') === extraKind)
+            const activeItem = items.find((r) => r.active)
+            return (
+              <div className="runtime-group" key={extraKind}>
+                <div className="runtime-group-head">
+                  <span className="badge">{extraKind}</span>
+                </div>
+                <div className="list">
+                  {activeItem && (
+                    <div className="row">
+                      <div className="row-main">
+                        <div className="row-title">
+                          {tr('runtimeCurrent')} <span className="mono">{activeItem.commit}</span>
+                        </div>
+                        <div className="row-sub">{formatQemuVersion(activeItem.manifest.qemu_version)}</div>
+                      </div>
+                    </div>
+                  )}
+                  {renderInactiveRuntimes(items, '')}
+                </div>
+              </div>
             )
           })}
+
+          <div className="runtime-group">
+            <div className="runtime-group-head">
+              <span className="runtime-group-name">{tr('runtimeGroupChannel')}</span>
+            </div>
+            <div className="list">
+              <div className="row">
+                <div className="row-main">
+                  <div className="row-title">{tr('runtimeAlpha')}</div>
+                  <div className="row-sub">{tr('runtimeAlphaHint')}</div>
+                </div>
+                <div className="row-right">
+                  <Switch label={tr('runtimeAlpha')} checked={config.runtime_channel === 'alpha'} onChange={onChannel} />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

@@ -71,7 +71,7 @@
   },
   "doctor.gpu.err.vulkan_cpu": "软件渲染 Vulkan 实现不满足 vGPU 硬件加速要求，请改用 VMware SVGA",
   "err.gpu_device_lost": "宿主显卡 Vulkan 设备丢失（ERROR_DEVICE_LOST）。请更新显卡驱动；若为 AMD Vega/Polaris 等受影响显卡，请改用其他独显或在设置中将虚拟显卡切为 VMware SVGA",
-  "err.gpu_vulkan_floor": "宿主显卡不满足 Reims vGPU 的 Vulkan 1.3 硬件要求。请更新显卡驱动，或在设置中将虚拟显卡切为 VMware SVGA（软件渲染）",
+  "err.gpu_vulkan_floor": "宿主显卡不满足 Lemon vGPU 的 Vulkan 1.3 硬件要求。请更新显卡驱动，或在设置中将虚拟显卡切为 VMware SVGA（软件渲染）",
   "compat.gpu_icd_rebound": {
     "message": "显卡 Vulkan ICD 路径已从 {old} 更新为 {new}",
     "$params": [

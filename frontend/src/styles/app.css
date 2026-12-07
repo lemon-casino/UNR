@@ -642,6 +642,14 @@ h1, h2, h3, p { margin: 0; }
 .kv-list dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; user-select: text; font-variant-numeric: tabular-nums; }
 
 /* ── Grouped list (host page, settings) ────────────────── */
+.runtime-groups { display: flex; flex-direction: column; gap: 14px; }
+.runtime-group { display: flex; flex-direction: column; gap: 6px; }
+.runtime-group-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 4px;
+  font-size: var(--fs-12); font-weight: var(--fw-strong); color: var(--text-2);
+}
+.runtime-group-name { color: var(--text-2); font-weight: var(--fw-medium); }
 .list { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-card); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding: 11px 16px; position: relative; }
 .row.row-stack { flex-direction: column; align-items: stretch; gap: var(--sp-2); }

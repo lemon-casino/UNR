@@ -594,7 +594,7 @@ func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
 			for i := range vms {
 				if vms[i].DriverID == "" {
 					vms[i].DriverID = driver.BuiltinReimsMacOSDriverID
-					vms[i].DriverName = "macOS (Reims vGPU)"
+					vms[i].DriverName = "macOS (Lemon vGPU)"
 					vms[i].OSKind = "macos"
 					vms[i].Capabilities = driver.ReimsMacOSCapabilities
 				}
@@ -867,7 +867,7 @@ func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	}
 	if d.DriverID == "" {
 		d.DriverID = driver.BuiltinReimsMacOSDriverID
-		d.DriverName = "macOS (Reims vGPU)"
+		d.DriverName = "macOS (Lemon vGPU)"
 		d.OSKind = "macos"
 		d.Capabilities = driver.ReimsMacOSCapabilities
 	}

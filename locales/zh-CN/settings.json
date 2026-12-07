@@ -159,7 +159,7 @@
   "guestMemory": "分配内存",
   "memRecHint": "推荐 {rec} GB · 本机共 {n} GB",
   "memOverHint": "超过推荐值，启动时可能分配失败",
-  "graphicsReimsShort": "Reims vGPU",
+  "graphicsReimsShort": "Lemon vGPU",
   "graphicsSvgaShort": "VMware SVGA",
   "graphicsReimsDesc": "用宿主显卡加速 Metal，推荐",
   "graphicsSvgaDesc": "没有硬件加速，只用于排障",

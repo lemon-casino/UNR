@@ -54,9 +54,9 @@ func NewKindRegistry() *KindRegistry {
 	}
 	kr.kinds[DefaultKind] = KindSpec{
 		Kind:              DefaultKind,
-		Name:              plugin.LocalizedText{ZhCN: "Reims vGPU 运行时", EnUS: "Reims vGPU Runtime"},
-		NameZh:            "Reims vGPU 运行时",
-		NameEn:            "Reims vGPU Runtime",
+		Name:              plugin.LocalizedText{ZhCN: "Lemon vGPU 运行时（macOS）", EnUS: "Lemon vGPU Runtime (macOS)"},
+		NameZh:            "Lemon vGPU 运行时（macOS）",
+		NameEn:            "Lemon vGPU Runtime (macOS)",
 		RequiredFiles:     []string{"bin/reims-ctl.exe", "qemu/bin/qemu-system-x86_64.exe"},
 		DefaultAPIVersion: DefaultRuntimeAPI,
 		Builtin:           true,

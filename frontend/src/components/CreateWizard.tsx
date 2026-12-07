@@ -662,12 +662,18 @@ export const CreateWizard: React.FC<Props> = ({
     if (f) setLin({ [field]: f } as Partial<LinuxWizardOpts>)
   }
 
+  const driverRuntimeLabel = driverRuntimeKind === 'qemu-virtio'
+    ? tr('runtimeKindVirtio')
+    : driverRuntimeKind === 'reims-vgpu'
+      ? tr('runtimeKindReims')
+      : driverRuntimeKind
+
   const renderRuntimeMissingBanner = () => !driverRuntimeReady && (
     <div className="notice notice-info">
       <span className="notice-main">
         <CircleAlert size={15} className="notice-icon" aria-hidden="true" />
         <span className="notice-text">
-          <span className="notice-title">{tr('runtimeKindMissingNotice', { kind: driverRuntimeKind })}</span>
+          <span className="notice-title">{tr('runtimeKindMissingNotice', { kind: driverRuntimeLabel })}</span>
           {driverRemoteRuntime?.channel === 'alpha' && (
             <span className="notice-sub">{tr('runtimeKindAlphaHint')}</span>
           )}
