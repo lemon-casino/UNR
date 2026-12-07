@@ -1,13 +1,18 @@
 import * as Ctx from '@radix-ui/react-context-menu'
 import {
   AppWindow,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Camera,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   CopyPlus,
   Cpu,
   Download,
   FolderOpen,
+  GripVertical,
   LayoutGrid,
   Maximize2,
   Monitor,
@@ -18,12 +23,13 @@ import {
   Plus,
   Power,
   Puzzle,
+  RotateCcw,
   RotateCw,
   Settings,
   Square,
   Trash,
 } from 'lucide-react'
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, localeDir, t } from '../i18n'
 import { hasVisibleDialog } from '../lib/dialogState'
 import { Locale, VMListItem } from '../types'
@@ -49,6 +55,60 @@ export const PAGE_IDS: readonly string[] = [
   SETTINGS_ID,
   ABOUT_ID,
 ]
+
+export const DEFAULT_WORKSPACE_ORDER: readonly string[] = [
+  OVERVIEW_ID,
+  FLEET_ID,
+  INSTALLERS_ID,
+  HOST_ID,
+  PLUGINS_ID,
+  SETTINGS_ID,
+]
+
+const WORKSPACE_ORDER_KEY = 'lemon-unr-workspace-order'
+
+export function normalizeWorkspaceOrder(saved: unknown): string[] {
+  const valid = new Set(DEFAULT_WORKSPACE_ORDER)
+  const out: string[] = []
+  if (Array.isArray(saved)) {
+    for (const item of saved) {
+      if (typeof item === 'string' && valid.has(item) && !out.includes(item)) {
+        out.push(item)
+      }
+    }
+  }
+  for (const id of DEFAULT_WORKSPACE_ORDER) {
+    if (!out.includes(id)) out.push(id)
+  }
+  return out
+}
+
+export function reorderWorkspaceOrder(order: readonly string[], fromId: string, toIndex: number): string[] {
+  const list = [...order]
+  const fromIdx = list.indexOf(fromId)
+  if (fromIdx < 0) return list
+  const clamped = Math.max(0, Math.min(list.length - 1, toIndex))
+  if (fromIdx === clamped) return list
+  const [moved] = list.splice(fromIdx, 1)
+  list.splice(clamped, 0, moved)
+  return list
+}
+
+export function moveWorkspaceItem(order: readonly string[], id: string, delta: -1 | 1): string[] {
+  const idx = order.indexOf(id)
+  if (idx < 0) return [...order]
+  return reorderWorkspaceOrder(order, id, idx + delta)
+}
+
+function loadWorkspaceOrder(): string[] {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_ORDER_KEY)
+    if (!raw) return [...DEFAULT_WORKSPACE_ORDER]
+    return normalizeWorkspaceOrder(JSON.parse(raw))
+  } catch {
+    return [...DEFAULT_WORKSPACE_ORDER]
+  }
+}
 
 interface Props {
   locale: Locale
@@ -111,8 +171,116 @@ export const Sidebar: React.FC<Props> = ({
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
   const ctxOpenedByPointerRef = useRef(false)
+  const suppressClickRef = useRef(false)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
   const [quickOpen, setQuickOpen] = useState(true)
+  const [sortMode, setSortMode] = useState(false)
+  const [workspaceOrder, setWorkspaceOrder] = useState<string[]>(loadWorkspaceOrder)
+  const [dragState, setDragState] = useState<{
+    dragId: string
+    overId: string
+    pos: 'before' | 'after'
+  } | null>(null)
+
+  const workspaceOrderRef = useRef(workspaceOrder)
+  workspaceOrderRef.current = workspaceOrder
+
+  useEffect(() => () => {
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = null
+  }, [])
+
+  const applyWorkspaceOrder = (next: string[]) => {
+    const clean = normalizeWorkspaceOrder(next)
+    setWorkspaceOrder(clean)
+    try {
+      localStorage.setItem(WORKSPACE_ORDER_KEY, JSON.stringify(clean))
+    } catch {
+      // Ignore storage quota / private mode failures.
+    }
+  }
+
+  const moveWorkspace = (id: string, delta: -1 | 1) => {
+    applyWorkspaceOrder(moveWorkspaceItem(workspaceOrderRef.current, id, delta))
+  }
+
+  const resetWorkspaceOrder = () => {
+    applyWorkspaceOrder([...DEFAULT_WORKSPACE_ORDER])
+  }
+
+  const isCustomOrder = workspaceOrder.some((id, i) => id !== DEFAULT_WORKSPACE_ORDER[i])
+
+  const startWorkspaceDrag = (id: string, e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return
+    dragCleanupRef.current?.()
+    const startY = e.clientY
+    let dragging = false
+    let insertSlot = workspaceOrderRef.current.indexOf(id)
+
+    const computeDropTarget = (clientY: number) => {
+      const container = workspaceRef.current
+      if (!container) return null
+      const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-ws-item]'))
+      if (rows.length === 0) return null
+      for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect()
+        const mid = rect.top + rect.height / 2
+        if (clientY < mid) {
+          return { slot: i, overId: rows[i].dataset.wsItem ?? '', pos: 'before' as const }
+        }
+      }
+      const last = rows[rows.length - 1]
+      return { slot: rows.length, overId: last.dataset.wsItem ?? '', pos: 'after' as const }
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      if (!dragging) {
+        if (Math.abs(ev.clientY - startY) < 5) return
+        dragging = true
+        document.body.style.userSelect = 'none'
+      }
+      const target = computeDropTarget(ev.clientY)
+      if (target) {
+        insertSlot = target.slot
+        setDragState({ dragId: id, overId: target.overId, pos: target.pos })
+      }
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onCancel)
+      document.body.style.userSelect = ''
+      dragCleanupRef.current = null
+    }
+
+    const onCancel = () => {
+      cleanup()
+      setDragState(null)
+    }
+
+    const onEnd = () => {
+      cleanup()
+      setDragState(null)
+      if (!dragging) return
+      suppressClickRef.current = true
+      window.setTimeout(() => { suppressClickRef.current = false }, 80)
+      const cur = workspaceOrderRef.current
+      const fromIdx = cur.indexOf(id)
+      if (fromIdx < 0) return
+      const nextIdx = insertSlot > fromIdx ? insertSlot - 1 : insertSlot
+      if (nextIdx !== fromIdx) {
+        applyWorkspaceOrder(reorderWorkspaceOrder(cur, id, nextIdx))
+      }
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onCancel)
+    dragCleanupRef.current = cleanup
+  }
 
   const pinnedSet = new Set(pinnedVMs)
   const runningCount = vms.filter((v) => (transitions[v.name] ?? v.state) === 'running').length
@@ -128,14 +296,23 @@ export const Sidebar: React.FC<Props> = ({
     )
   })
 
-  const workspaceIds = [OVERVIEW_ID, FLEET_ID, INSTALLERS_ID, HOST_ID, PLUGINS_ID, SETTINGS_ID]
   const ids = [
     ...(quickOpen ? [...quickVMs.map((v) => v.name), ...creatingVMs.map((v) => v.name)] : []),
-    ...workspaceIds,
+    ...workspaceOrder,
   ]
 
-  // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
+  // Listbox keyboard model: ↑/↓/Home/End move selection and focus together;
+  // Alt+↑ / Alt+↓ reorders the focused Workspace item.
   const onKeyDown = (e: React.KeyboardEvent) => {
+    const focusedId = (document.activeElement as HTMLElement | null)?.dataset?.id ?? selected
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && workspaceOrder.includes(focusedId)) {
+      e.preventDefault()
+      moveWorkspace(focusedId, e.key === 'ArrowUp' ? -1 : 1)
+      window.requestAnimationFrame(() => {
+        listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(focusedId)}"]`)?.focus()
+      })
+      return
+    }
     const idx = ids.indexOf(selected)
     let next = -1
     if (e.key === 'ArrowDown') next = Math.min(ids.length - 1, idx + 1)
@@ -363,62 +540,189 @@ export const Sidebar: React.FC<Props> = ({
 
           <div className="sidebar-head rg-p-sidebar-head">
             <span>{tr('navWorkspace')}</span>
+            <div className="sidebar-ws-tools">
+              {sortMode && isCustomOrder && (
+                <Tip label={tr('navResetOrder')} side="top">
+                  <button
+                    type="button"
+                    className="sidebar-sort-btn"
+                    aria-label={tr('navResetOrder')}
+                    onClick={resetWorkspaceOrder}
+                  >
+                    <RotateCcw size={11} aria-hidden="true" />
+                  </button>
+                </Tip>
+              )}
+              <Tip label={tr(sortMode ? 'navSortDone' : 'navDragHint')} side="top">
+                <button
+                  type="button"
+                  className={`sidebar-sort-toggle${sortMode ? ' is-active' : ''}`}
+                  aria-pressed={sortMode}
+                  onClick={() => setSortMode((v) => !v)}
+                >
+                  <ArrowUpDown size={11} aria-hidden="true" />
+                  <span>{tr(sortMode ? 'navSortDone' : 'navSortToggle')}</span>
+                </button>
+              </Tip>
+            </div>
           </div>
 
-          <div className="nav-group nav-workspace" role="group" aria-label={tr('navWorkspace')}>
-            {navBtn(
-              OVERVIEW_ID,
-              tr('navOverview'),
-              <LayoutGrid size={14} />,
-              'nav-icon-overview',
-              '',
-              null,
-            )}
-            {navBtn(
-              FLEET_ID,
-              tr('navFleet'),
-              <Monitor size={14} />,
-              'nav-icon-fleet',
-              runningCount > 0 ? t(locale, 'footerRunningVMs', { n: runningCount }) : '',
-              runningCount > 0 ? 'running' : null,
-              undefined,
-              false,
-              String(vms.length),
-            )}
-            {navBtn(
-              INSTALLERS_ID,
-              tr('navInstallers'),
-              <Download size={14} />,
-              'nav-icon-installers',
-              downloading ? tr('installersDownloading') : '',
-              downloading ? 'busy' : null,
-            )}
-            {navBtn(
-              HOST_ID,
-              tr('navRuntimes'),
-              <Cpu size={14} />,
-              'nav-icon-host',
-              tr(hostReady ? 'hostReady' : 'hostNeedsAction'),
-              hostReady ? 'running' : 'warn',
-            )}
-            {navBtn(
-              PLUGINS_ID,
-              tr('navPlugins'),
-              <Puzzle size={14} />,
-              'nav-icon-plugins',
-              safeMode ? tr('pluginSafeModeShort') : '',
-              safeMode ? 'warn' : null,
-            )}
-            {navBtn(
-              SETTINGS_ID,
-              tr('navSettings'),
-              <Settings size={14} />,
-              'nav-icon-settings',
-              '',
-              null,
-              undefined,
-              updateDot,
-            )}
+          <div
+            className={`nav-group nav-workspace${dragState ? ' is-dragging-list' : ''}`}
+            role="group"
+            aria-label={tr('navWorkspace')}
+            ref={workspaceRef}
+          >
+            {(() => {
+              const items: Record<string, {
+                label: string
+                icon: React.ReactNode
+                badgeClass: string
+                stateLabel: string
+                kind: ReturnType<typeof statusKind> | null
+                dot?: boolean
+                badge?: string
+              }> = {
+                [OVERVIEW_ID]: {
+                  label: tr('navOverview'),
+                  icon: <LayoutGrid size={14} />,
+                  badgeClass: 'nav-icon-overview',
+                  stateLabel: '',
+                  kind: null,
+                },
+                [FLEET_ID]: {
+                  label: tr('navFleet'),
+                  icon: <Monitor size={14} />,
+                  badgeClass: 'nav-icon-fleet',
+                  stateLabel: runningCount > 0 ? t(locale, 'footerRunningVMs', { n: runningCount }) : '',
+                  kind: runningCount > 0 ? 'running' : null,
+                  badge: String(vms.length),
+                },
+                [INSTALLERS_ID]: {
+                  label: tr('navInstallers'),
+                  icon: <Download size={14} />,
+                  badgeClass: 'nav-icon-installers',
+                  stateLabel: downloading ? tr('installersDownloading') : '',
+                  kind: downloading ? 'busy' : null,
+                },
+                [HOST_ID]: {
+                  label: tr('navRuntimes'),
+                  icon: <Cpu size={14} />,
+                  badgeClass: 'nav-icon-host',
+                  stateLabel: tr(hostReady ? 'hostReady' : 'hostNeedsAction'),
+                  kind: hostReady ? 'running' : 'warn',
+                },
+                [PLUGINS_ID]: {
+                  label: tr('navPlugins'),
+                  icon: <Puzzle size={14} />,
+                  badgeClass: 'nav-icon-plugins',
+                  stateLabel: safeMode ? tr('pluginSafeModeShort') : '',
+                  kind: safeMode ? 'warn' : null,
+                },
+                [SETTINGS_ID]: {
+                  label: tr('navSettings'),
+                  icon: <Settings size={14} />,
+                  badgeClass: 'nav-icon-settings',
+                  stateLabel: '',
+                  kind: null,
+                  dot: updateDot,
+                },
+              }
+
+              return workspaceOrder.map((id, idx) => {
+                const item = items[id]
+                if (!item) return null
+                const isSel = effectiveSelected === id
+                const isDragging = dragState?.dragId === id
+                const dropBefore = dragState !== null && dragState.overId === id && dragState.pos === 'before' && dragState.dragId !== id
+                const dropAfter = dragState !== null && dragState.overId === id && dragState.pos === 'after' && dragState.dragId !== id
+                const isFirst = idx === 0
+                const isLast = idx === workspaceOrder.length - 1
+
+                return (
+                  <Ctx.Root key={id} dir={localeDir(locale)}>
+                    <div
+                      data-ws-item={id}
+                      className={`nav-ws-row${sortMode ? ' is-sorting' : ''}${isDragging ? ' is-dragging' : ''}${dropBefore ? ' is-drop-before' : ''}${dropAfter ? ' is-drop-after' : ''}`}
+                    >
+                      <Ctx.Trigger asChild>
+                        <button
+                          type="button"
+                          role="option"
+                          data-id={id}
+                          className="nav-item nav-ws-item"
+                          aria-selected={isSel}
+                          aria-label={item.stateLabel ? t(locale, 'sidebarItemAria', { label: item.label, state: item.stateLabel }) : item.label}
+                          tabIndex={isSel || (!hasSelectedInList && id === ids[0]) ? 0 : -1}
+                          onPointerDown={(e) => startWorkspaceDrag(id, e)}
+                          onClick={() => {
+                            if (suppressClickRef.current) return
+                            onSelect(id)
+                          }}
+                        >
+                          {sortMode && <GripVertical size={12} className="nav-drag-grip" aria-hidden="true" />}
+                          <span className={`nav-icon-badge ${item.badgeClass}`} aria-hidden="true">{item.icon}</span>
+                          <span className="nav-label">{item.label}</span>
+                          {!sortMode && item.badge && <span className="nav-badge mono">{item.badge}</span>}
+                          {!sortMode && item.dot && <span className="nav-dot" aria-hidden="true" />}
+                          {!sortMode && item.kind && (
+                            <Tip label={item.stateLabel} side="right">
+                              <span className="hstack"><StatusShape kind={item.kind} /></span>
+                            </Tip>
+                          )}
+                        </button>
+                      </Ctx.Trigger>
+                      {sortMode && (
+                        <div className="nav-sort-btns">
+                          <button
+                            type="button"
+                            className="nav-sort-arrow"
+                            disabled={isFirst}
+                            aria-label={`${tr('navMoveUp')} ${item.label}`}
+                            title={tr('navMoveUp')}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              moveWorkspace(id, -1)
+                            }}
+                          >
+                            <ChevronUp size={13} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="nav-sort-arrow"
+                            disabled={isLast}
+                            aria-label={`${tr('navMoveDown')} ${item.label}`}
+                            title={tr('navMoveDown')}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              moveWorkspace(id, 1)
+                            }}
+                          >
+                            <ChevronDown size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <Ctx.Portal>
+                      <Ctx.Content className="menu" collisionPadding={8}>
+                        <Ctx.Item className="menu-item" disabled={isFirst} onSelect={() => moveWorkspace(id, -1)}>
+                          <ArrowUp size={14} /> {tr('navMoveUp')}
+                        </Ctx.Item>
+                        <Ctx.Item className="menu-item" disabled={isLast} onSelect={() => moveWorkspace(id, 1)}>
+                          <ArrowDown size={14} /> {tr('navMoveDown')}
+                        </Ctx.Item>
+                        <Ctx.Separator className="menu-sep" />
+                        <Ctx.Item className="menu-item" disabled={!isCustomOrder} onSelect={resetWorkspaceOrder}>
+                          <RotateCcw size={14} /> {tr('navResetOrder')}
+                        </Ctx.Item>
+                      </Ctx.Content>
+                    </Ctx.Portal>
+                  </Ctx.Root>
+                )
+              })
+            })()}
           </div>
         </div>
 

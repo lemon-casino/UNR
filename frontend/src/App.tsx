@@ -125,7 +125,9 @@ export const App: React.FC = () => {
   const [showWizard, setShowWizard] = useState(false)
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [pendingCreates, setPendingCreates] = useState<string[]>([])
-  const [showSettings, setShowSettings] = useState(false)
+  const [settingsDetail, setSettingsDetail] = useState<VMDetail | null>(null)
+  const settingsLoadSeq = useRef(0)
+  const showSettings = settingsDetail !== null
   const [affinityTarget, setAffinityTarget] = useState<string | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
@@ -907,13 +909,34 @@ export const App: React.FC = () => {
     }
   }
 
+  const openVMSettings = (name: string, prefetched?: VMDetail | null) => {
+    const seq = ++settingsLoadSeq.current
+    if (prefetched && prefetched.name === name) {
+      setSettingsDetail(prefetched)
+      return
+    }
+    api.GetVMDetail(name)
+      .then((d) => {
+        if (settingsLoadSeq.current === seq) setSettingsDetail(d)
+      })
+      .catch((e) => fail(tr('failGeneric'), e))
+  }
+
+  const refreshSettingsDetail = () => {
+    refresh()
+    if (!settingsDetail) return
+    const targetName = settingsDetail.name
+    api.GetVMDetail(targetName)
+      .then((d) => setSettingsDetail((prev) => (prev?.name === targetName ? d : prev)))
+      .catch(() => {})
+  }
+
   const onSidebarContextAction = (name: string, action: VMAction | 'settings') => {
     const vm = vms.find((v) => v.name === name)
     const st = state?.transitions[name] ?? vm?.state ?? 'stopped'
     if (action === 'settings') {
       if (st === 'suspended' || st === 'suspending' || st === 'resuming') return
-      setSelected(name)
-      api.GetVMDetail(name).then((d) => { setDetail(d); setShowSettings(true) }).catch((e) => fail(tr('failGeneric'), e))
+      openVMSettings(name, detail?.name === name ? detail : null)
       return
     }
     onVMActionFor(name, action, st === 'running')
@@ -1143,7 +1166,7 @@ export const App: React.FC = () => {
     const k = e.key.toLowerCase()
     if (k === 'k' && !showSetup) { e.preventDefault(); setCmdOpen((o) => !o) }
     else if (k === 'n') { e.preventDefault(); openWizard() }
-    else if (k === ',' && detail && effectiveState !== 'suspended' && effectiveState !== 'suspending' && effectiveState !== 'resuming') { e.preventDefault(); setShowSettings(true) }
+    else if (k === ',' && detail && effectiveState !== 'suspended' && effectiveState !== 'suspending' && effectiveState !== 'resuming') { e.preventDefault(); openVMSettings(detail.name, detail) }
     else if (k === 'l') { e.preventDefault(); toggleLogs() }
     else if (k === 'b' && !showSetup) { e.preventDefault(); toggleSidebar() }
     else if (k === 'enter' && selectedVM && !e.shiftKey) { e.preventDefault(); primaryAction(selectedVM.name) }
@@ -1277,7 +1300,7 @@ export const App: React.FC = () => {
               fullscreenHotkey={fullscreenHotkey}
               onNewVM={openWizard}
               onVMAction={onVMAction}
-              onVMSettings={() => { if (detail && effectiveState !== 'suspended') setShowSettings(true) }}
+              onVMSettings={() => { if (detail && effectiveState !== 'suspended') openVMSettings(detail.name, detail) }}
               onVMDelete={() => { if (selectedVM) setDeleteTarget(selectedVM.name) }}
               onNavigate={setSelected}
               onOpenURL={(url) => { api.OpenURL(url).catch((e) => fail(tr('failGeneric'), e)) }}
@@ -1494,7 +1517,7 @@ export const App: React.FC = () => {
                   busyAction={Object.prototype.hasOwnProperty.call(busy, selectedVM.name) ? busy[selectedVM.name] : undefined}
                   exportingDiagnostics={diagExporting}
                   onAction={onVMAction}
-                  onSettings={() => setShowSettings(true)}
+                  onSettings={() => { if (detail) openVMSettings(detail.name, detail) }}
                   onOpenAffinity={() => setAffinityTarget(selectedVM.name)}
                   onDelete={() => setDeleteTarget(selectedVM.name)}
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
@@ -1671,65 +1694,70 @@ export const App: React.FC = () => {
           </Suspense>
         )}
 
-        {showSettings && state && detail && (
+        {settingsDetail && state && (() => {
+          const targetVM = vms.find((v) => v.name === settingsDetail.name)
+          const targetState = state.transitions[settingsDetail.name] ?? targetVM?.state ?? 'stopped'
+          const targetRunning = targetState === 'running'
+          return (
           <Suspense fallback={null}>
-          {detail.driver_id && detail.driver_id !== 'builtin.driver.reims-macos' ? (
+          {settingsDetail.driver_id && settingsDetail.driver_id !== 'builtin.driver.reims-macos' ? (
             <DriverSettingsModal
-              key={detail.name}
+              key={settingsDetail.name}
               locale={locale}
               host={state.host}
-              detail={detail}
-              running={effectiveState === 'running'}
+              detail={settingsDetail}
+              running={targetRunning}
               onCopy={copy}
-              onTypeText={(text) => typeInto(detail.name, () => api.TypeText(detail.name, text))}
-              typingBusy={Object.prototype.hasOwnProperty.call(busy, detail.name) && busy[detail.name] === 'type'}
-              onOpenAffinity={() => setAffinityTarget(detail.name)}
+              onTypeText={(text) => typeInto(settingsDetail.name, () => api.TypeText(settingsDetail.name, text))}
+              typingBusy={Object.prototype.hasOwnProperty.call(busy, settingsDetail.name) && busy[settingsDetail.name] === 'type'}
+              onOpenAffinity={() => setAffinityTarget(settingsDetail.name)}
               affinityVersion={affinityVersion}
-              onDiskChanged={refresh}
+              onDiskChanged={refreshSettingsDetail}
               onToast={toasts.push}
-              onClose={() => setShowSettings(false)}
+              onClose={() => setSettingsDetail(null)}
               onSaved={() => {
-                setShowSettings(false)
-                toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastSavedNextStart' : 'toastSaved') })
+                setSettingsDetail(null)
+                toasts.push({ kind: 'ok', title: tr(targetRunning ? 'toastSavedNextStart' : 'toastSaved') })
                 refresh()
               }}
             />
           ) : (
             <SettingsModal
-              key={detail.name}
+              key={settingsDetail.name}
               locale={locale}
-              detail={detail}
-              stats={latestVMStats(detail.name)}
+              detail={settingsDetail}
+              stats={latestVMStats(settingsDetail.name)}
               host={state.host}
               fixedModeSupported={fixedModeSupported}
               diskCacheSupported={diskCacheSupported}
               optimizations={state.optimizations}
-              running={effectiveState === 'running'}
+              running={targetRunning}
               onCopy={copy}
-              onTypeText={(text) => typeInto(detail.name, () => api.TypeText(detail.name, text))}
-              typingBusy={Object.prototype.hasOwnProperty.call(busy, detail.name) && busy[detail.name] === 'type'}
-              onDiskChanged={refresh}
-              onOpenAffinity={() => setAffinityTarget(detail.name)}
+              onTypeText={(text) => typeInto(settingsDetail.name, () => api.TypeText(settingsDetail.name, text))}
+              typingBusy={Object.prototype.hasOwnProperty.call(busy, settingsDetail.name) && busy[settingsDetail.name] === 'type'}
+              onDiskChanged={refreshSettingsDetail}
+              onOpenAffinity={() => setAffinityTarget(settingsDetail.name)}
               affinityVersion={affinityVersion}
-              onHostChanged={refresh}
+              onHostChanged={refreshSettingsDetail}
               onToast={toasts.push}
-              onClose={() => setShowSettings(false)}
+              onClose={() => setSettingsDetail(null)}
               onSaved={() => {
-                setShowSettings(false)
-                toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastSavedNextStart' : 'toastSaved') })
+                setSettingsDetail(null)
+                toasts.push({ kind: 'ok', title: tr(targetRunning ? 'toastSavedNextStart' : 'toastSaved') })
                 refresh()
               }}
             />
           )}
           </Suspense>
-        )}
+          )
+        })()}
 
         {affinityTarget && state && (
           <Suspense fallback={null}>
           <AffinityDialog
             locale={locale}
             vmName={affinityTarget}
-            vcpus={detail?.name === affinityTarget ? detail.cpus : 4}
+            vcpus={settingsDetail?.name === affinityTarget ? settingsDetail.cpus : detail?.name === affinityTarget ? detail.cpus : 4}
             host={state.host}
             globalAutoPin={state.config.auto_pin_pcores}
             onClose={() => setAffinityTarget(null)}

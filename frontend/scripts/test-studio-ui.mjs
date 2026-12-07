@@ -77,6 +77,11 @@ test('Liquid Glass styling uses zero backdrop-filter rules (WebView2 software co
 test('VMFleetPage derives OS tabs dynamically without hardcoding an unintegrated Windows tab', () => {
   assert.ok(fleetTsx.includes('availableOS'), 'VMFleetPage should compute dynamic availableOS tabs')
   assert.doesNotMatch(fleetTsx, /['"]windows['"]\s*[,:]/i, 'VMFleetPage must not hardcode an unintegrated Windows OS tab')
+  const appTsx = readFileSync(path.join(srcDir, 'App.tsx'), 'utf8')
+  const ctxActionMatch = /const onSidebarContextAction[\s\S]*?return\s*\n\s*\}/.exec(appTsx)
+  assert.ok(ctxActionMatch, 'App.tsx must define onSidebarContextAction')
+  assert.ok(!ctxActionMatch[0].includes('setSelected(name)'), 'Opening VM settings from Fleet/Sidebar must open modal in place without navigating to detail view')
+  assert.ok(ctxActionMatch[0].includes('openVMSettings'), 'onSidebarContextAction must delegate settings action to openVMSettings')
 })
 
 test('Sidebar preserves UI Contract v1 required empty-state and footer hooks', () => {
@@ -87,6 +92,9 @@ test('Sidebar preserves UI Contract v1 required empty-state and footer hooks', (
     sidebarTsx.indexOf('sidebar-quick-head') < sidebarTsx.indexOf('nav-workspace'),
     'Sidebar must place Running & Pinned quick access above Workspace navigation',
   )
+  assert.ok(sidebarTsx.includes('startWorkspaceDrag'), 'Sidebar must support pointer drag-and-drop reordering for Workspace items')
+  assert.ok(sidebarTsx.includes('moveWorkspace'), 'Sidebar must support click up/down reordering for Workspace items')
+  assert.ok(sidebarTsx.includes('nav-sort-arrow'), 'Sidebar must render inline up/down sort buttons in sort mode')
 })
 
 test('VMPage uses full-width Studio Bento Liquid Glass layout without legacy monitor pedestal', () => {
