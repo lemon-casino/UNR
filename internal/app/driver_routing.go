@@ -172,7 +172,11 @@ func vmInfoToDetail(drv driver.Driver, info driver.VMInfo) reims.VMDetail {
 	if len(caps) == 0 && drv != nil {
 		caps = drv.Capabilities()
 	}
-	return reims.VMDetail{
+	displays := intVal("displays")
+	if displays < 1 {
+		displays = 1
+	}
+	det := reims.VMDetail{
 		Name:           info.Name,
 		State:          info.State,
 		Kind:           osKind,
@@ -180,9 +184,12 @@ func vmInfoToDetail(drv driver.Driver, info driver.VMInfo) reims.VMDetail {
 		CPUs:           info.CPUs,
 		Memory:         info.Memory,
 		Disk:           diskPath,
+		DiskCache:      strVal("disk_cache"),
 		Graphics:       gfx,
 		Display:        "sdl",
-		Displays:       1,
+		Resolution:     strVal("resolution"),
+		Displays:       displays,
+		Borderless:     boolVal("borderless"),
 		HasInstaller:   isoPath != "",
 		InstallerPath:  isoPath,
 		Audio:          boolVal("audio"),
@@ -199,6 +206,13 @@ func vmInfoToDetail(drv driver.Driver, info driver.VMInfo) reims.VMDetail {
 		Capabilities:   caps,
 		DriverData:     data,
 	}
+	if det.State == "stopped" && reims.HasSuspendState(det.Directory) {
+		det.State = "suspended"
+		if sinfo, err := reims.ReadSuspendInfo(det.Directory); err == nil {
+			det.SuspendInfo = sinfo
+		}
+	}
+	return det
 }
 
 func (a *App) checkHostForDriverStart(loc i18n.Locale, rep host.Report, memory string) error {
@@ -223,6 +237,11 @@ func (a *App) checkHostForDriverStart(loc i18n.Locale, rep host.Report, memory s
 
 func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 	name := info.Name
+	if info.State == "stopped" && reims.HasSuspendState(info.Directory) {
+		if qdrv, ok := drv.(*qemu.Driver); ok {
+			return a.resumeDriverVM(qdrv, info)
+		}
+	}
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	loc := i18n.EffectiveLocale(a.cfg.Locale)

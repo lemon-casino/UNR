@@ -40,6 +40,7 @@ const (
 	CapUEFIISO    = "uefi_iso"
 	CapVirtioGPU  = "virtio_gpu"
 	CapClipboard  = "clipboard"
+	CapSuspend    = "suspend"
 	CapADB        = "adb"
 	CapRDP        = "rdp"
 	CapVirtioWin  = "virtio_win"

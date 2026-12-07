@@ -392,7 +392,7 @@ func TestBuildLaunchSpecISOAndCloudInitUseDistinctIDEBuses(t *testing.T) {
 	}
 	joined := strings.Join(spec.Args, " ")
 	for _, want := range []string{
-		"-device ide-cd,bus=ide.0,drive=cd0,bootindex=1",
+		"-device ide-cd,bus=ide.0,id=cd0-dev,drive=cd0,bootindex=1",
 		"-device ide-cd,bus=ide.1,drive=cidata",
 	} {
 		if !strings.Contains(joined, want) {
@@ -526,5 +526,64 @@ func TestInspectAndImportExternalLinuxVMFolder(t *testing.T) {
 	list, _ = drv.List(context.Background())
 	if len(list) != 0 {
 		t.Fatalf("expected 0 VMs after unregister, got %d", len(list))
+	}
+}
+
+func TestBuildLaunchSpecDiskCacheDisplayOptionsAndEmptyTray(t *testing.T) {
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "win32-native-aio", "ovmf-x64"}, true)
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "fedora-tuned")
+	_ = os.MkdirAll(vmDir, 0o755)
+	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644)
+
+	spec, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, VMConfig{
+		Name: "fedora-tuned", OSKind: "linux", DriverID: driver.BuiltinQemuLinuxDriverID,
+		CPUs: 4, Memory: "8G", DiskFile: defaultDisk, DiskCache: "none",
+		Firmware: "uefi", Graphics: "venus", HostMem: "4G",
+		Resolution: "2560x1440", Displays: 2, Borderless: true, Network: true,
+	}, host.Report{})
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec: %v", err)
+	}
+	joined := strings.Join(spec.Args, " ")
+	for _, want := range []string{
+		"cache=none,aio=native",
+		"virtio-vga-gl,blob=on,hostmem=4G,venus=on,xres=2560,yres=1440,max_outputs=2",
+		"-full-screen",
+		"-device ide-cd,bus=ide.0,id=cd0-dev",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args missing %q\nfull args: %s", want, joined)
+		}
+	}
+}
+
+func TestSafe2DAdvertisesSuspendCapabilityAndVenusDoesNot(t *testing.T) {
+	root := t.TempDir()
+	cfg, _ := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus"}, false)
+	drv := NewLinuxDriver(func() config.Config { return *cfg })
+	for _, tc := range []struct {
+		name        string
+		gfx         string
+		wantSuspend bool
+	}{
+		{"venus-vm", "venus", false},
+		{"safe2d-vm", "safe2d", true},
+	} {
+		dir := filepath.Join(cfg.QemuVMsDir(), tc.name)
+		_ = os.MkdirAll(dir, 0o755)
+		_ = os.WriteFile(filepath.Join(dir, defaultDisk), []byte("qcow2"), 0o644)
+		_ = WriteVMConfig(dir, VMConfig{
+			SchemaVersion: 1, Name: tc.name, OSKind: "linux", DriverID: drv.ID(),
+			CPUs: 2, Memory: "4G", DiskFile: defaultDisk, Firmware: "uefi", Graphics: tc.gfx,
+		})
+		info, err := drv.Show(context.Background(), tc.name)
+		if err != nil {
+			t.Fatalf("Show %s: %v", tc.name, err)
+		}
+		got := slices.Contains(info.Capabilities, driver.CapSuspend)
+		if got != tc.wantSuspend {
+			t.Fatalf("%s CapSuspend = %v, want %v (caps=%v)", tc.name, got, tc.wantSuspend, info.Capabilities)
+		}
 	}
 }

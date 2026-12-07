@@ -18,6 +18,7 @@ import (
 
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/osicons"
 	"github.com/lemon-casino/UNR/internal/plugin"
@@ -142,6 +143,10 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 		"graphics":           vmCfg.Graphics,
 		"effective_graphics": effectiveGfx,
 		"hostmem":            vmCfg.HostMem,
+		"resolution":         vmCfg.Resolution,
+		"displays":           max(vmCfg.Displays, 1),
+		"borderless":         vmCfg.Borderless,
+		"disk_cache":         vmCfg.DiskCache,
 		"iso_path":           vmCfg.ISOPath,
 		"cloud_init_iso":     vmCfg.CloudInitISO,
 		"guest_tools_iso":    vmCfg.GuestToolsISO,
@@ -157,6 +162,10 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 		"runtime_commit":     rtState.RuntimeCommit,
 		"created_at":         vmCfg.CreatedAt,
 	}
+	caps := d.Capabilities()
+	if strings.EqualFold(effectiveGfx, "safe2d") || reims.HasSuspendState(vmDir) {
+		caps = append(caps, driver.CapSuspend)
+	}
 	return driver.VMInfo{
 		Name:         vmCfg.Name,
 		DriverID:     d.ID(),
@@ -167,7 +176,7 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 		Memory:       vmCfg.Memory,
 		DiskSummary:  diskSummary,
 		Directory:    vmDir,
-		Capabilities: d.Capabilities(),
+		Capabilities: caps,
 		DriverData:   data,
 	}
 }
@@ -284,6 +293,22 @@ func (d *Driver) ValidateCreate(_ context.Context, req driver.CreateRequest) []d
 	if gfx != "venus" && gfx != "virgl" && gfx != "safe2d" {
 		issues = append(issues, driver.ValidationIssue{Field: "graphics", Message: "Graphics must be venus, virgl, or safe2d"})
 	}
+	if dc := strings.TrimSpace(optString(opts, "disk_cache", "")); dc != "" {
+		if _, err := NormalizeDiskCache(dc); err != nil {
+			issues = append(issues, driver.ValidationIssue{Field: "disk_cache", Message: err.Error()})
+		}
+	}
+	if res := strings.TrimSpace(optString(opts, "resolution", "")); res != "" {
+		if _, _, _, err := ParseResolution(res); err != nil {
+			issues = append(issues, driver.ValidationIssue{Field: "resolution", Message: err.Error()})
+		}
+	}
+	if _, ok := opts["displays"]; ok {
+		disp := optInt(opts, "displays", 1)
+		if disp < 1 || disp > 4 {
+			issues = append(issues, driver.ValidationIssue{Field: "displays", Message: "Displays must be between 1 and 4"})
+		}
+	}
 	if iso := strings.TrimSpace(optString(opts, "iso_path", "")); iso != "" {
 		if st, err := os.Stat(iso); err != nil || st.IsDir() {
 			issues = append(issues, driver.ValidationIssue{Field: "iso_path", Message: fmt.Sprintf("ISO file not found: %s", iso)})
@@ -349,6 +374,22 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 	if hostmem == "" {
 		hostmem = d.profile.DefaultHostMem
 	}
+	diskCache, err := NormalizeDiskCache(optString(opts, "disk_cache", "default"))
+	if err != nil {
+		return err
+	}
+	_, _, resolution, err := ParseResolution(optString(opts, "resolution", ""))
+	if err != nil {
+		return err
+	}
+	displays := optInt(opts, "displays", 1)
+	if displays < 1 {
+		displays = 1
+	}
+	if displays > 4 {
+		displays = 4
+	}
+	borderless := optBool(opts, "borderless", false)
 	isoPath := strings.TrimSpace(optString(opts, "iso_path", ""))
 	cloudImage := strings.TrimSpace(optString(opts, "cloud_image", ""))
 	existingDisk := strings.TrimSpace(optString(opts, "disk_path", ""))
@@ -431,9 +472,13 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 		Memory:        memNorm,
 		DiskFile:      diskFile,
 		DiskSize:      diskNorm,
+		DiskCache:     diskCache,
 		Firmware:      fw,
 		Graphics:      gfx,
 		HostMem:       hostmem,
+		Resolution:    resolution,
+		Displays:      displays,
+		Borderless:    borderless,
 		ISOPath:       isoPath,
 		CloudInitISO:  ciFile,
 		Network:       network,
@@ -486,6 +531,22 @@ func (d *Driver) ValidateSet(_ context.Context, req driver.SetRequest) []driver.
 			issues = append(issues, driver.ValidationIssue{Field: "graphics", Message: "Graphics must be venus, virgl, or safe2d"})
 		}
 	}
+	if v, ok := ch["disk_cache"]; ok {
+		if _, err := NormalizeDiskCache(fmt.Sprint(v)); err != nil {
+			issues = append(issues, driver.ValidationIssue{Field: "disk_cache", Message: err.Error()})
+		}
+	}
+	if v, ok := ch["resolution"]; ok {
+		if _, _, _, err := ParseResolution(fmt.Sprint(v)); err != nil {
+			issues = append(issues, driver.ValidationIssue{Field: "resolution", Message: err.Error()})
+		}
+	}
+	if _, ok := ch["displays"]; ok {
+		disp := optInt(ch, "displays", 0)
+		if disp < 1 || disp > 4 {
+			issues = append(issues, driver.ValidationIssue{Field: "displays", Message: "Displays must be between 1 and 4"})
+		}
+	}
 	if v, ok := ch["iso_path"]; ok {
 		iso := strings.TrimSpace(fmt.Sprint(v))
 		if iso != "" {
@@ -534,8 +595,32 @@ func (d *Driver) Set(ctx context.Context, req driver.SetRequest, stdout, _ io.Wr
 			vmCfg.HostMem = norm
 		}
 	}
+	if v, ok := ch["disk_cache"]; ok {
+		if norm, err := NormalizeDiskCache(fmt.Sprint(v)); err == nil {
+			vmCfg.DiskCache = norm
+		}
+	}
+	if v, ok := ch["resolution"]; ok {
+		if _, _, norm, err := ParseResolution(fmt.Sprint(v)); err == nil {
+			vmCfg.Resolution = norm
+		}
+	}
+	if _, ok := ch["displays"]; ok {
+		disp := optInt(ch, "displays", vmCfg.Displays)
+		if disp >= 1 && disp <= 4 {
+			vmCfg.Displays = disp
+		}
+	}
+	if _, ok := ch["borderless"]; ok {
+		vmCfg.Borderless = optBool(ch, "borderless", vmCfg.Borderless)
+	}
+	isoChanged := false
 	if v, ok := ch["iso_path"]; ok {
-		vmCfg.ISOPath = strings.TrimSpace(fmt.Sprint(v))
+		nextISO := strings.TrimSpace(fmt.Sprint(v))
+		if nextISO != vmCfg.ISOPath {
+			isoChanged = true
+		}
+		vmCfg.ISOPath = nextISO
 	}
 	if _, ok := ch["network"]; ok {
 		vmCfg.Network = optBool(ch, "network", vmCfg.Network)
@@ -554,6 +639,15 @@ func (d *Driver) Set(ctx context.Context, req driver.SetRequest, stdout, _ io.Wr
 	}
 	if err := WriteVMConfig(dir, vmCfg); err != nil {
 		return err
+	}
+	if isoChanged {
+		if st, _, rtState := d.liveState(dir); st == "running" && rtState.QMPSocket != "" {
+			if vmCfg.ISOPath == "" {
+				_ = tryHotEjectISO(ctx, rtState.QMPSocket)
+			} else {
+				_ = tryHotSwapISO(ctx, rtState.QMPSocket, vmCfg.ISOPath)
+			}
+		}
 	}
 	writeLine(stdout, fmt.Sprintf("Updated settings for VM %q", req.Name))
 	return nil
@@ -741,7 +835,11 @@ func (d *Driver) InvokeAction(ctx context.Context, vmName, action string, params
 		if err := WriteVMConfig(dir, vmCfg); err != nil {
 			return nil, err
 		}
-		return map[string]any{"ejected": true}, nil
+		hotEjected := false
+		if st, _, rtState := d.liveState(dir); st == "running" && rtState.QMPSocket != "" {
+			hotEjected = tryHotEjectISO(ctx, rtState.QMPSocket)
+		}
+		return map[string]any{"ejected": true, "hot_ejected": hotEjected}, nil
 
 	case "attach_iso":
 		iso := strings.TrimSpace(optString(params, "iso_path", ""))
@@ -754,7 +852,15 @@ func (d *Driver) InvokeAction(ctx context.Context, vmName, action string, params
 		if err := WriteVMConfig(dir, vmCfg); err != nil {
 			return nil, err
 		}
-		return map[string]any{"iso_path": iso}, nil
+		hotSwapped := false
+		if st, _, rtState := d.liveState(dir); st == "running" && rtState.QMPSocket != "" {
+			if iso == "" {
+				hotSwapped = tryHotEjectISO(ctx, rtState.QMPSocket)
+			} else {
+				hotSwapped = tryHotSwapISO(ctx, rtState.QMPSocket, iso)
+			}
+		}
+		return map[string]any{"iso_path": iso, "hotplugged": hotSwapped}, nil
 
 	case "attach_guest_tools":
 		iso := strings.TrimSpace(optString(params, "iso_path", ""))

@@ -34,9 +34,13 @@ type VMConfig struct {
 	Memory        string `json:"memory"`
 	DiskFile      string `json:"disk_file"`
 	DiskSize      string `json:"disk_size"`
-	Firmware      string `json:"firmware"` // "uefi" | "bios"
-	Graphics      string `json:"graphics"` // "venus" | "virgl" | "safe2d"
+	DiskCache     string `json:"disk_cache,omitempty"` // "" | "default" | "writeback" | "none" | "unsafe"
+	Firmware      string `json:"firmware"`             // "uefi" | "bios"
+	Graphics      string `json:"graphics"`             // "venus" | "virgl" | "safe2d"
 	HostMem       string `json:"hostmem,omitempty"`
+	Resolution    string `json:"resolution,omitempty"` // "" (default 1280x800) | "WxH"
+	Displays      int    `json:"displays,omitempty"`   // 0/1..4
+	Borderless    bool   `json:"borderless,omitempty"` // fullscreen launch
 	ISOPath       string `json:"iso_path,omitempty"`
 	CloudInitISO  string `json:"cloud_init_iso,omitempty"`
 	GuestToolsISO string `json:"guest_tools_iso,omitempty"`
@@ -142,6 +146,44 @@ func NormalizeQemuSize(raw string) (string, error) {
 		return "", err
 	}
 	return FormatMiB(mib), nil
+}
+
+// NormalizeDiskCache validates and normalizes a QEMU disk cache policy.
+func NormalizeDiskCache(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "default":
+		return "default", nil
+	case "writeback":
+		return "writeback", nil
+	case "none":
+		return "none", nil
+	case "unsafe":
+		return "unsafe", nil
+	default:
+		return "", fmt.Errorf("invalid disk_cache %q (expected default, writeback, none, or unsafe)", raw)
+	}
+}
+
+// ParseResolution validates an optional display resolution ("WxH" or empty for default).
+func ParseResolution(raw string) (w, h int, norm string, err error) {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.EqualFold(s, "auto") || strings.EqualFold(s, "default") {
+		return 0, 0, "", nil
+	}
+	s = strings.ReplaceAll(strings.ToLower(s), "×", "x")
+	parts := strings.Split(s, "x")
+	if len(parts) != 2 {
+		return 0, 0, "", fmt.Errorf("invalid resolution %q (expected WxH, e.g. 1920x1080)", raw)
+	}
+	w, err = strconv.Atoi(strings.TrimSpace(parts[0]))
+	if err != nil || w < 640 || w > 5120 {
+		return 0, 0, "", fmt.Errorf("resolution width must be between 640 and 5120 (got %q)", raw)
+	}
+	h, err = strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil || h < 480 || h > 2880 {
+		return 0, 0, "", fmt.Errorf("resolution height must be between 480 and 2880 (got %q)", raw)
+	}
+	return w, h, fmt.Sprintf("%dx%d", w, h), nil
 }
 
 func ReadVMConfig(vmDir string) (VMConfig, error) {

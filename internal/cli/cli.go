@@ -559,6 +559,43 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return err
 		}
 		return prep.Client.Delete(ctx, target, *keepFiles, os.Stdout, os.Stderr)
+	case "suspend":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm suspend <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			qdrv, ok := drv.(*qemu.Driver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support suspend", drv.ID())
+			}
+			_, err := qdrv.Suspend(ctx, args[1], nil)
+			return err
+		}
+	case "resume":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm resume <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			qdrv, ok := drv.(*qemu.Driver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support resume", drv.ID())
+			}
+			return qdrv.Resume(ctx, args[1], nil)
+		}
+	case "discard-suspend":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm discard-suspend <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			qdrv, ok := drv.(*qemu.Driver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support suspend", drv.ID())
+			}
+			return qdrv.DiscardSuspend(ctx, args[1])
+		}
 	case "eject":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: lemon-unr vm eject <name>")
@@ -791,6 +828,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		firmware := fs.String("firmware", "uefi", "Firmware mode: uefi | bios (non-macOS drivers)")
 		graphics := fs.String("graphics", "venus", "Graphics mode: venus | virgl | safe2d (non-macOS drivers)")
 		hostmem := fs.String("hostmem", "4G", "Venus hostmem window size (e.g. 4G)")
+		resolution := fs.String("resolution", "", "Initial display resolution (e.g. 1920x1080)")
+		displays := fs.Int("displays", 1, "Display output count (1-4)")
+		borderless := fs.Bool("borderless", false, "Launch fullscreen")
 		ciUser := fs.String("cloud-init-user", "", "Cloud-Init username")
 		ciPass := fs.String("cloud-init-password", "", "Cloud-Init password")
 		ciKey := fs.String("cloud-init-ssh-key", "", "Cloud-Init SSH public key")
@@ -829,6 +869,15 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			}
 			if strings.TrimSpace(*diskCache) != "" {
 				optsMap["disk_cache"] = strings.TrimSpace(*diskCache)
+			}
+			if strings.TrimSpace(*resolution) != "" {
+				optsMap["resolution"] = strings.TrimSpace(*resolution)
+			}
+			if visited["displays"] {
+				optsMap["displays"] = *displays
+			}
+			if visited["borderless"] {
+				optsMap["borderless"] = *borderless
 			}
 			if visited["cpus"] {
 				optsMap["cpus"] = *cpus

@@ -5,6 +5,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/qemu"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -38,6 +40,13 @@ func (a *App) isVMSuspended(d reims.VMDetail) bool {
 
 // SuspendVM saves a VM's running state and closes its QEMU process.
 func (a *App) SuspendVM(name string) error {
+	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		qdrv, ok := drv.(*qemu.Driver)
+		if !ok {
+			return fmt.Errorf("driver %s does not support suspend", drv.ID())
+		}
+		return a.suspendDriverVM(qdrv, info)
+	}
 	prep, err := a.prep(name)
 	if err != nil {
 		return err
@@ -93,6 +102,13 @@ func (a *App) ResumeVM(name string) error {
 		return err
 	}
 	defer a.vmStarts.Done()
+	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		qdrv, ok := drv.(*qemu.Driver)
+		if !ok {
+			return fmt.Errorf("driver %s does not support resume", drv.ID())
+		}
+		return a.resumeDriverVM(qdrv, info)
+	}
 	epoch := a.vmDeleteEpoch(name)
 	prep, err := a.prep(name)
 	if err != nil {
@@ -179,6 +195,19 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail, epoch uint64) e
 
 // DiscardSuspend deletes a stopped VM's saved execution state.
 func (a *App) DiscardSuspend(name string) error {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		qdrv, ok := drv.(*qemu.Driver)
+		if !ok {
+			return fmt.Errorf("driver %s does not support suspend", drv.ID())
+		}
+		if err := qdrv.DiscardSuspend(a.baseCtx(), name); err != nil {
+			return err
+		}
+		a.emitLog(name, "Discarded suspend state for "+name)
+		a.wakePoll()
+		a.emitStateChanged()
+		return nil
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -243,4 +272,89 @@ func (a *App) emitStateChanged() {
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
+}
+
+func (a *App) suspendDriverVM(qdrv *qemu.Driver, info driver.VMInfo) error {
+	name := info.Name
+	end, err := a.beginSuspendTransition(name, "suspending")
+	if err != nil {
+		return err
+	}
+	defer end()
+
+	a.mu.Lock()
+	mgr, gt := a.pluginMgr, a.guestTools
+	a.mu.Unlock()
+	event := plugin.VMEventPayload{VMName: name, VMDir: info.Directory, DriverID: qdrv.ID()}
+	if mgr != nil {
+		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMBeforeStop, event)
+	}
+	lastPct := -1
+	sinfo, err := qdrv.Suspend(a.baseCtx(), name, func(p qmp.MigrateProgress) {
+		if pct, ok := suspendProgressPercent(p); ok {
+			if pct >= lastPct+25 || p.Status == "completed" {
+				lastPct = pct
+				a.emitLog(name, fmt.Sprintf("Suspend progress: %s (%d%%)", p.Status, pct))
+			}
+		}
+	})
+	if err != nil {
+		a.emitLog(name, "Suspend error: "+err.Error())
+		return err
+	}
+	a.cancelRebootWatcher(name)
+	a.stopPacketBridge(name)
+	a.stopVMProxyRelay(name)
+	stopVMMonitor(name)
+	if gt != nil {
+		gt.UnregisterVM(name)
+	}
+	if mgr != nil {
+		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStop, event)
+	}
+	a.emitLog(name, fmt.Sprintf("Suspended %s (%.2f GiB saved)", name, float64(sinfo.VMStateSize)/float64(1<<30)))
+	return nil
+}
+
+func (a *App) resumeDriverVM(qdrv *qemu.Driver, info driver.VMInfo) error {
+	name := info.Name
+	a.mu.Lock()
+	root := a.cfg.DataRoot
+	loc := i18n.EffectiveLocale(a.cfg.Locale)
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	rep := host.Inspect(root)
+	if err := a.checkHostForDriverStart(loc, rep, info.Memory); err != nil {
+		a.emitLog(name, "Resume refused: "+err.Error())
+		return err
+	}
+	end, err := a.beginSuspendTransition(name, "resuming")
+	if err != nil {
+		return err
+	}
+	defer end()
+	a.cancelRebootWatcher(name)
+	a.syncDriverGuestTools(qdrv, info)
+	startAt := time.Now()
+	if err := qdrv.Resume(a.baseCtx(), name, nil); err != nil {
+		a.emitLog(name, "Resume error: "+err.Error())
+		return err
+	}
+	if live, showErr := qdrv.Show(a.baseCtx(), name); showErr == nil {
+		if live.PID != nil && *live.PID > 0 {
+			a.applySavedVMAffinity(name, live.Directory, rep, *live.PID, live.CPUs)
+		}
+		if live.DriverData != nil {
+			if rs, ok := live.DriverData["reboot_qmp_socket"].(string); ok && rs != "" {
+				a.watchWin10ColdReboot(name, "unix:"+rs)
+			}
+		}
+	}
+	if mgr != nil {
+		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStart, plugin.VMEventPayload{
+			VMName: name, VMDir: info.Directory, DriverID: qdrv.ID(),
+		})
+	}
+	a.emitLog(name, fmt.Sprintf("Resumed %s in %.1fs", name, time.Since(startAt).Seconds()))
+	return nil
 }

@@ -132,10 +132,21 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	spec.EffectiveGraphics = effectiveGfx
 
 	args = append(args, "-vga", "none")
+	vgaExtra := ""
+	if w, h, _, rerr := ParseResolution(vmCfg.Resolution); rerr == nil && w > 0 && h > 0 {
+		vgaExtra += fmt.Sprintf(",xres=%d,yres=%d", w, h)
+	}
+	if vmCfg.Displays > 1 {
+		n := vmCfg.Displays
+		if n > 4 {
+			n = 4
+		}
+		vgaExtra += fmt.Sprintf(",max_outputs=%d", n)
+	}
 	switch effectiveGfx {
 	case "venus":
 		args = append(args,
-			"-device", fmt.Sprintf("virtio-vga-gl,blob=on,hostmem=%s,venus=on", hostmem),
+			"-device", fmt.Sprintf("virtio-vga-gl,blob=on,hostmem=%s,venus=on%s", hostmem, vgaExtra),
 			"-display", "sdl,gl=on",
 		)
 		// Phase 0 real-host verified NVIDIA Wayland fix: disable winq-emu's
@@ -146,14 +157,17 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		}
 	case "virgl":
 		args = append(args,
-			"-device", "virtio-vga-gl",
+			"-device", "virtio-vga-gl"+vgaExtra,
 			"-display", "sdl,gl=on",
 		)
 	default:
 		args = append(args,
-			"-device", "virtio-vga",
+			"-device", "virtio-vga"+vgaExtra,
 			"-display", "sdl",
 		)
+	}
+	if vmCfg.Borderless {
+		args = append(args, "-full-screen")
 	}
 
 	// Input devices on a multi-port USB 3.0 xHCI controller (leaves free ports
@@ -204,15 +218,31 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		hdBootIndex = 2
 	}
 	diskFmt := inferDiskFormat(diskPath)
+	diskDrive := fmt.Sprintf("if=none,id=hd0,format=%s,file=%s", diskFmt, escapeQemuValue(diskPath))
+	switch strings.ToLower(strings.TrimSpace(vmCfg.DiskCache)) {
+	case "writeback":
+		diskDrive += ",cache=writeback"
+	case "none":
+		if rtInstalled.Manifest.HasCapability("win32-native-aio") {
+			diskDrive += ",cache=none,aio=native"
+		} else {
+			diskDrive += ",cache=none"
+		}
+	case "unsafe":
+		diskDrive += ",cache=unsafe"
+	}
 	args = append(args,
-		"-drive", fmt.Sprintf("if=none,id=hd0,format=%s,file=%s", diskFmt, escapeQemuValue(diskPath)),
+		"-drive", diskDrive,
 		"-device", fmt.Sprintf("virtio-blk-pci,drive=hd0,bootindex=%d", hdBootIndex),
 	)
 	if hasISO {
 		args = append(args,
 			"-drive", fmt.Sprintf("if=none,id=cd0,media=cdrom,readonly=on,file=%s", escapeQemuValue(isoPath)),
-			"-device", "ide-cd,bus=ide.0,drive=cd0,bootindex=1",
+			"-device", "ide-cd,bus=ide.0,id=cd0-dev,drive=cd0,bootindex=1",
 		)
+	} else {
+		// Keep an empty Q35 AHCI tray ready for live QMP ISO hot-insert.
+		args = append(args, "-device", "ide-cd,bus=ide.0,id=cd0-dev")
 	}
 
 	if ciPath := vmCfg.CloudInitPath(vmDir); ciPath != "" {

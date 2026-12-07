@@ -78,8 +78,8 @@ func linuxCreateSchema() *plugin.SettingsSchema {
 		Title: plugin.LocalizedText{ZhCN: "新建 Linux 虚拟机", EnUS: "New Linux VM"},
 		Scope: "vm",
 		Order: []string{
-			"cpus", "memory", "disk_size",
-			"firmware", "graphics", "hostmem",
+			"cpus", "memory", "disk_size", "disk_cache",
+			"firmware", "graphics", "hostmem", "resolution", "displays", "borderless",
 			"iso_path", "cloud_image",
 			"ssh_port", "cloud_init_user", "cloud_init_password", "cloud_init_ssh_key",
 			"extra_args",
@@ -109,6 +109,38 @@ func linuxCreateSchema() *plugin.SettingsSchema {
 					ZhCN: "精简配置 qcow2 磁盘，按实际写入占用宿主空间（例如 40G、80G）",
 					EnUS: "Thin-provisioned qcow2 disk; grows on demand (e.g. 40G, 80G)",
 				},
+			},
+			"disk_cache": {
+				Type:    "string",
+				Title:   plugin.LocalizedText{ZhCN: "磁盘缓存策略", EnUS: "Disk cache mode"},
+				Default: "default",
+				Enum:    []string{"default", "writeback", "none", "unsafe"},
+				EnumLabels: []plugin.LocalizedText{
+					{ZhCN: "默认（推荐）", EnUS: "Default (recommended)"},
+					{ZhCN: "回写缓存（writeback）", EnUS: "Writeback"},
+					{ZhCN: "直通 I/O（none + native AIO）", EnUS: "Direct I/O (none + native AIO)"},
+					{ZhCN: "高性能非安全（unsafe，仅装机/临时）", EnUS: "Unsafe (fastest, scratch only)"},
+				},
+			},
+			"resolution": {
+				Type:  "string",
+				Title: plugin.LocalizedText{ZhCN: "初始分辨率（可选）", EnUS: "Initial resolution (optional)"},
+				Description: plugin.LocalizedText{
+					ZhCN: "留空使用默认 1280×800，或填 1920x1080 / 2560x1440",
+					EnUS: "Leave empty for 1280x800, or specify e.g. 1920x1080 / 2560x1440",
+				},
+			},
+			"displays": {
+				Type:    "integer",
+				Title:   plugin.LocalizedText{ZhCN: "显示器数量", EnUS: "Display outputs"},
+				Default: 1,
+				Minimum: ptrFloat(1),
+				Maximum: ptrFloat(4),
+			},
+			"borderless": {
+				Type:    "boolean",
+				Title:   plugin.LocalizedText{ZhCN: "全屏启动", EnUS: "Launch fullscreen"},
+				Default: false,
 			},
 			"firmware": {
 				Type:    "string",
@@ -200,7 +232,8 @@ func linuxSettingsSchema() *plugin.SettingsSchema {
 		Scope: "vm",
 		Group: "hardware",
 		Order: []string{
-			"cpus", "memory", "firmware", "graphics", "hostmem",
+			"cpus", "memory", "disk_cache", "firmware", "graphics", "hostmem",
+			"resolution", "displays", "borderless",
 			"iso_path", "network", "ssh_port", "audio", "clipboard", "extra_args",
 		},
 		Properties: map[string]plugin.SettingProperty{
@@ -253,10 +286,42 @@ func linuxSettingsSchema() *plugin.SettingsSchema {
 				},
 				Effect: "next_start",
 			},
+			"disk_cache": {
+				Type:    "string",
+				Title:   plugin.LocalizedText{ZhCN: "磁盘缓存策略", EnUS: "Disk cache mode"},
+				Default: "default",
+				Enum:    []string{"default", "writeback", "none", "unsafe"},
+				EnumLabels: []plugin.LocalizedText{
+					{ZhCN: "默认", EnUS: "Default"},
+					{ZhCN: "回写缓存（writeback）", EnUS: "Writeback"},
+					{ZhCN: "直通 I/O（none + native AIO）", EnUS: "Direct I/O (none + native AIO)"},
+					{ZhCN: "非安全缓存（unsafe）", EnUS: "Unsafe"},
+				},
+				Effect: "next_start",
+			},
+			"resolution": {
+				Type:   "string",
+				Title:  plugin.LocalizedText{ZhCN: "初始分辨率（留空默认）", EnUS: "Initial resolution (empty = default)"},
+				Effect: "next_start",
+			},
+			"displays": {
+				Type:    "integer",
+				Title:   plugin.LocalizedText{ZhCN: "显示器数量", EnUS: "Display outputs"},
+				Default: 1,
+				Minimum: ptrFloat(1),
+				Maximum: ptrFloat(4),
+				Effect:  "next_start",
+			},
+			"borderless": {
+				Type:    "boolean",
+				Title:   plugin.LocalizedText{ZhCN: "全屏启动", EnUS: "Launch fullscreen"},
+				Default: false,
+				Effect:  "next_start",
+			},
 			"iso_path": {
 				Type:   "string",
-				Title:  plugin.LocalizedText{ZhCN: "挂载安装 ISO（留空即弹出）", EnUS: "Attached ISO (empty to eject)"},
-				Effect: "next_start",
+				Title:  plugin.LocalizedText{ZhCN: "挂载安装 ISO（留空即弹出，运行中支持热换）", EnUS: "Attached ISO (empty to eject; live swap supported)"},
+				Effect: "live",
 			},
 			"network": {
 				Type:    "boolean",
