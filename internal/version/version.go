@@ -16,8 +16,8 @@ import (
 // Version is the current Lemon-UNR release version. Release builds may override
 // it at link time with:
 //
-//	-ldflags "-X github.com/lemon-casino/UNR/internal/version.Version=v0.3.0"
-var Version = "v0.3.0"
+//	-ldflags "-X github.com/lemon-casino/UNR/internal/version.Version=v0.4.0"
+var Version = "v0.4.0"
 
 const (
 	DefaultReleasesRepo = "lemon-casino/UNR"

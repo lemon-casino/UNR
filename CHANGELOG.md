@@ -2,12 +2,12 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
 
-## 未发布
+## v0.4.0 — 2026-12-08
 
 ### 新功能
 
-- **多系统「镜像市场」与可配置分层镜像存储目录**：将侧栏「安装镜像」升级为「**镜像市场**」，除保留 Apple 官方 macOS 离线/恢复安装器下载外，新增 **Linux（Ubuntu、Debian、Fedora、openSUSE）** 与 **Android（Bliss OS、Android-x86）** 官方源在线目录实时拉取、HTTP Range 断点续传、SHA-256 / MD5 完整性校验、占用保护删除与一键「新建虚拟机」联动（新建 Linux/Android 向导亦支持直接下拉选用已下载 ISO）；在「偏好设置」新增「**默认镜像存储位置**」（默认 `<DataRoot>/images`，支持随时更改与恢复默认），所有下载镜像统一按 `macos/`、`linux/<发行版>/<版本>/`、`android/<系统>/<版本>/` 分层存放并向后兼容历史 macOS 缓存。
-- **多系统桌面工作台重构（Studio Bento × Liquid Glass 风格与 6 套双模式配色）**：全面重构多系统导航与页面架构，采用纯 CSS 高光微网格液态玻璃卡片与胶囊控件（零 `backdrop-filter`，保持 WebView2 稳定软件合成），内置 **晴空钴蓝（Cobalt）**、**青柠活力（Lemon）**、**极光紫韵（Aurora）**、**翡翠清透（Emerald）**、**日落暖橙（Sunset）** 与 **石板墨灰（Graphite）** 6 套双模式配色（12 种亮/暗视觉方案，支持顶栏一键切换与设置页预览，兼容第三方主题插件）；新增宽屏「**虚拟机管理**」舰队页（按已接入驱动动态展示 `全部系统` / `macOS` / `Linux` / `Android` 分组、卡片/表格双视图、可视区域节流实时缩略图、竖屏手机适配、置顶快捷访问与右键操作菜单）与「**工作站总览**」仪表盘（4 维纯 SVG 环形仪表与折线趋势 KPI、双运行时与运行中实例状态面板、实时本地活动与后台任务流）；新增全局 `Ctrl+K` 命令面板与重构后的分组工作区侧栏（工作区导航 + 置顶/运行中快捷区 + 底部实时宿主机 CPU/内存条），并同步新增 `GetVMSummaries` / `GetHostLiveMetrics` / `GetRecentActivities` 零子进程后端摘要与遥测接口。
+- **多系统「镜像市场」、多版本并发下载与可配置分层镜像存储目录**：将侧栏「安装镜像」升级为「**镜像市场**」，支持 macOS（Apple 官方完整/恢复包）、**Linux（Ubuntu、Debian、Fedora、openSUSE）** 与 **Android（Bliss OS、Android-x86）** 官方源在线目录实时拉取、HTTP Range 断点续传与 SHA-256 / MD5 校验；为不同 macOS 版本引入独立目标锁与隔离缓存目录，支持多系统与多版本真正并发下载；顶栏刷新按钮前新增点击式「**正在下载**」实时进度浮层，并增设「**市场 / 本地**」液态玻璃切换与一键「新建虚拟机」联动（新建向导将「安装镜像」置于首位并优先自动选中已下载镜像）；在「偏好设置」新增「**默认镜像存储位置**」（默认 `<DataRoot>/images`，按 `macos/`、`linux/<发行版>/<版本>/`、`android/<系统>/<版本>/` 分层存放并向后兼容历史 macOS 缓存）。
+- **多系统桌面工作台与虚拟机详情页全面重构（Studio Bento × Liquid Glass 风格与 6 套双模式配色）**：全面重构工作台导航、首页、舰队页与虚拟机详情页，采用纯 CSS 高光微网格液态玻璃卡片与胶囊控件（零 `backdrop-filter`，保持 WebView2 稳定软件合成），内置 **晴空钴蓝（Cobalt）**、**青柠活力（Lemon）**、**极光紫韵（Aurora）**、**翡翠清透（Emerald）**、**日落暖橙（Sunset）** 与 **石板墨灰（Graphite）** 6 套双模式配色（12 种亮/暗视觉方案，支持顶栏一键切换与设置页预览，兼容第三方主题插件）；新增宽屏「**虚机管理**」舰队页（按已接入驱动动态展示系统分组、卡片/表格双视图、可视区域节流实时缩略图、竖屏手机适配与右键菜单）与「**主机总览**」仪表盘；虚拟机详情页重构为全宽 Bento 舞台卡（按系统着色的网格预览视口 + 硬件 KPI 指标条 + 连接/恢复点/技术信息双栏 Bento 工作区）；侧栏调整为「运行中与置顶」置顶 + 统一四字「工作区」导航（`主机总览` / `虚机管理` / `镜像市场` / `硬件内核` / `插件扩展` / `偏好设置`）并新增全局 `Ctrl+K` 命令面板。
 - **Lemon-UNR MCP 服务完整支持 Linux 与 Android（47 项工具）**：在 Linux / Android 设置弹窗补齐「允许 AI 操作此虚拟机」协作授权与 DPAPI 解锁密码设置；为 VirtIO-GPU 3D（Venus/VirGL）虚拟机接入 DPI 感知的 DWM 实时抓屏回退，统一 `qmp.SocketPath` 读取 `state.json` 兼容深目录与中文路径；`vm_list` / `vm_get` / `vm_clone` / `guest_status` / `host_info` 完整透出多系统 `driver_id`、`os_kind`、`capabilities`、`adb_port`、`iso_path` 与 `qemu-virtio` 运行时信息；新增 `vm_attach_iso` / `vm_eject_iso` 支持 Linux/Android 装机 ISO 持久化挂载、运行中 QMP 热换与装机完成后弹出（macOS 仍维持人工确认红线）；并新增 Android 原生 ADB MCP 工具集（`adb_status`、`adb_shell`、`adb_push`、`adb_pull`、`adb_install`）。
 - **Android（x86-64）虚拟机支持（Phase 2）**：新增 `builtin.driver.qemu-android` 内置驱动档案（复用 `qemu-virtio` 运行时，面向 Bliss OS / Android-x86 / AOSP x86-64），默认启用 VirGL OpenGL ES 3.2 硬件加速（可选实验性 Venus 与安全 2D）、`virtio-tablet-pci` 触控与独立多分辨率 Android 窗口/任务栏图标（`android.ico`）；创建向导与设置弹窗支持横屏平板（`1280×720` / `1920×1080`）与竖屏手机（`720×1280` / `1080×1920` / `540×960`）预设，自动分配并转发宿主机回环 ADB 端口（`127.0.0.1:<port> → 5555`，纳入全应用端口冲突检测），提供免本机 `adb` 依赖的原生 ADB `CNXN`/`AUTH` 实时连通探测、一键打开 ADB 终端、CoW 克隆自动隔离 MAC/ADB 端口以及 CLI `--driver android` / `--adb-port` 参数支持。
 - **Linux 虚拟机宿主能力全量对齐**：接通 CPU 亲和（大小核绑核）与 EcoQoS 设置、排障支持包自动采集 Linux `qemu.log` 与 `qemu-virtio` 运行时信息、Windows 10 `-no-reboot` 冷重启补偿机制、既有 Linux 虚拟机目录就地导入（`vms-registry.json`），以及全套 CLI 子命令（`vm create --disk/--disk-mode/--disk-cache`、`vm snapshot`、`vm clone`、`vm logs`、`vm import`、`vm suspend`/`resume`/`discard-suspend`）。
@@ -17,6 +17,7 @@
 
 ### 优化与修复
 
+- **硬件内核默认更新通道开启「接收 Alpha 版」**：新安装与未显式锁定稳定通道的配置默认开启 Alpha 运行时更新通道，方便开箱拉取最新 `reims-vgpu` 与 `qemu-virtio` 构建（仍可在「硬件内核 → 更新通道」手动切回稳定版）。
 - 对齐 Linux / Android「图形与显示器」设置及新建向导分辨率选择样式与 macOS 一致：改用带屏幕比例示意图（支持横屏与竖屏手机轮廓）、自动匹配像素预览与原生标识的 `OptionCards` 卡片选择器（设置弹窗支持自定义 `宽 × 高` 输入与校验）；将 Android 默认分辨率改为自动适配宿主高分屏，并在虚拟机页新增基于 ADB 的实时界面缩放（DPI：`默认` / `200` / `240` / `320`）快捷切换。
 - 修复 Windows 150% 等非 100% DPI 缩放下虚拟机预览缩略图画面未铺满（仅覆盖左上角区域）的问题：捕获目标窗口时在锁定 OS 线程中匹配其 DPI 感知上下文，按物理客户区尺寸完整截取。
 - 修复 Linux 虚拟机在无边框全屏启动与高 DPI 窗口模式下初始分辨率偏低、边缘被裁切的问题：向 QEMU 子进程注入 `SDL_WINDOWS_DPI_AWARENESS=permonitorv2`，默认分辨率在全屏下自动匹配主屏原生像素，在高 DPI 窗口模式下自动按宿主缩放倍率适配工作区。
