@@ -102,3 +102,29 @@ func TestSuggestFreeADBPortOddConvention(t *testing.T) {
 		t.Fatalf("suggestFreeADBPort = %d, want 5559", got)
 	}
 }
+
+func TestParseWMDisplayOutputAndValidateDensity(t *testing.T) {
+	raw := "Physical size: 1920x1200\r\nPhysical density: 160\r\nOverride density: 240\r\n"
+	info := parseWMDisplayOutput(raw)
+	if info.PhysicalSize != "1920x1200" || info.PhysicalDensity != 160 || info.OverrideDensity != 240 || info.EffectiveDPI != 240 {
+		t.Fatalf("parseWMDisplayOutput(override) = %+v", info)
+	}
+
+	rawBase := "Physical size: 2560x1440\nPhysical density: 160\n"
+	base := parseWMDisplayOutput(rawBase)
+	if base.PhysicalSize != "2560x1440" || base.OverrideDensity != 0 || base.EffectiveDPI != 160 {
+		t.Fatalf("parseWMDisplayOutput(base) = %+v", base)
+	}
+
+	if err := validateADBDensity(0); err != nil {
+		t.Fatalf("validateADBDensity(0) unexpected err: %v", err)
+	}
+	if err := validateADBDensity(240); err != nil {
+		t.Fatalf("validateADBDensity(240) unexpected err: %v", err)
+	}
+	for _, bad := range []int{-1, 80, 119, 641, 1000} {
+		if err := validateADBDensity(bad); err == nil {
+			t.Fatalf("validateADBDensity(%d) should fail", bad)
+		}
+	}
+}

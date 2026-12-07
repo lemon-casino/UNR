@@ -1,5 +1,25 @@
 export namespace app {
 	
+	export class ADBDisplayInfo {
+	    physical_size: string;
+	    override_size?: string;
+	    physical_density: number;
+	    override_density?: number;
+	    effective_dpi: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ADBDisplayInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.physical_size = source["physical_size"];
+	        this.override_size = source["override_size"];
+	        this.physical_density = source["physical_density"];
+	        this.override_density = source["override_density"];
+	        this.effective_dpi = source["effective_dpi"];
+	    }
+	}
 	export class ADBProbeResult {
 	    status: string;
 	    port: number;

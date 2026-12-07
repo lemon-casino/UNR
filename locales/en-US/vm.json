@@ -363,5 +363,9 @@
   "adbStatusPortClosedTip": "Host port {port} is not listening; restart the VM to apply",
   "adbStatusIdleTip": "Click Test to probe Android port 5555 (works with adb connect, scrcpy, and Android Studio)",
   "adbInstallCliHint": "Host adb CLI not found on PATH; install with: winget install Google.PlatformTools",
-  "failADB": "Failed to open ADB terminal"
+  "adbDisplayTitle": "UI Scaling (DPI)",
+  "adbDisplayMeta": "Live display {size} · {dpi} DPI (raise DPI on 1080p/2K for crisp, larger text & icons; applies immediately)",
+  "adbDensityDefault": "Default",
+  "failADB": "Failed to open ADB terminal",
+  "failADBDensity": "Failed to update Android display DPI"
 }

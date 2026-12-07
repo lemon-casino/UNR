@@ -230,6 +230,10 @@ export function GetTasks() {
   return window['go']['app']['App']['GetTasks']();
 }
 
+export function GetVMADBDisplay(arg1) {
+  return window['go']['app']['App']['GetVMADBDisplay'](arg1);
+}
+
 export function GetVMAffinity(arg1) {
   return window['go']['app']['App']['GetVMAffinity'](arg1);
 }
@@ -604,6 +608,10 @@ export function SetShortcutRemap(arg1) {
 
 export function SetSyncHostMemorySMBIOS(arg1) {
   return window['go']['app']['App']['SetSyncHostMemorySMBIOS'](arg1);
+}
+
+export function SetVMADBDensity(arg1, arg2) {
+  return window['go']['app']['App']['SetVMADBDensity'](arg1, arg2);
 }
 
 export function SetVMAffinity(arg1, arg2) {

@@ -127,6 +127,8 @@ export function GetStorageBreakdown():Promise<app.StorageBreakdown>;
 
 export function GetTasks():Promise<Array<app.Task>>;
 
+export function GetVMADBDisplay(arg1:string):Promise<app.ADBDisplayInfo>;
+
 export function GetVMAffinity(arg1:string):Promise<app.VMAffinityStatus>;
 
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
@@ -314,6 +316,8 @@ export function SetRuntimeChannel(arg1:string):Promise<void>;
 export function SetShortcutRemap(arg1:config.ShortcutRemapConfig):Promise<config.ShortcutRemapConfig>;
 
 export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;
+
+export function SetVMADBDensity(arg1:string,arg2:number):Promise<app.ADBDisplayInfo>;
 
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 

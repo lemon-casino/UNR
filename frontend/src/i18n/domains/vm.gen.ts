@@ -2,6 +2,9 @@
 
 export const vmZh: Record<string, string> = {
   "adbCheckBtn": "检测",
+  "adbDensityDefault": "默认",
+  "adbDisplayMeta": "实时画面 {size} · {dpi} DPI（高分辨率下提高 DPI 可让字体与图标更清晰舒适，即时生效）",
+  "adbDisplayTitle": "界面缩放 (DPI)",
   "adbInstallCliHint": "未检测到本机 adb 命令，可执行 winget install Google.PlatformTools 安装",
   "adbOpenTerminal": "ADB 终端",
   "adbStatusAuth": "待授权",
@@ -59,6 +62,7 @@ export const vmZh: Record<string, string> = {
   "factGraphics": "图形",
   "factMemory": "内存",
   "failADB": "打开 ADB 终端失败",
+  "failADBDensity": "调整 Android 缩放 DPI 失败",
   "failAttachInstaller": "挂载镜像失败",
   "failCloneVM": "派生 CoW 副本失败",
   "failDelete": "删除失败",
@@ -351,6 +355,9 @@ export const vmZh: Record<string, string> = {
 
 export const vmEn: Record<string, string> = {
   "adbCheckBtn": "Test",
+  "adbDensityDefault": "Default",
+  "adbDisplayMeta": "Live display {size} · {dpi} DPI (raise DPI on 1080p/2K for crisp, larger text \u0026 icons; applies immediately)",
+  "adbDisplayTitle": "UI Scaling (DPI)",
   "adbInstallCliHint": "Host adb CLI not found on PATH; install with: winget install Google.PlatformTools",
   "adbOpenTerminal": "ADB Terminal",
   "adbStatusAuth": "Auth Required",
@@ -408,6 +415,7 @@ export const vmEn: Record<string, string> = {
   "factGraphics": "Graphics",
   "factMemory": "Memory",
   "failADB": "Failed to open ADB terminal",
+  "failADBDensity": "Failed to update Android display DPI",
   "failAttachInstaller": "Couldn’t attach the image",
   "failCloneVM": "Couldn’t create CoW clone",
   "failDelete": "Couldn’t delete",

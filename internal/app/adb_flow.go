@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -226,4 +229,134 @@ func (a *App) OpenADBTerminal(name string) error {
 	}
 	a.emitLog(name, fmt.Sprintf("Opened ADB terminal (adb connect %s)", endpoint))
 	return nil
+}
+
+// ADBDisplayInfo reports Android's live WindowManager size and DPI density via ADB.
+type ADBDisplayInfo struct {
+	PhysicalSize    string `json:"physical_size"`
+	OverrideSize    string `json:"override_size,omitempty"`
+	PhysicalDensity int    `json:"physical_density"`
+	OverrideDensity int    `json:"override_density,omitempty"`
+	EffectiveDPI    int    `json:"effective_dpi"`
+}
+
+func resolveHostADBBinary() (string, error) {
+	if p, err := exec.LookPath("adb.exe"); err == nil {
+		return p, nil
+	}
+	if p, err := exec.LookPath("adb"); err == nil {
+		return p, nil
+	}
+	return "", errors.New("adb CLI not found on PATH (install with: winget install Google.PlatformTools)")
+}
+
+func runHostADB(ctx context.Context, bin string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	hideADBProcWindow(cmd)
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func parseWMDisplayOutput(raw string) ADBDisplayInfo {
+	var info ADBDisplayInfo
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "Physical size:"):
+			info.PhysicalSize = strings.TrimSpace(strings.TrimPrefix(line, "Physical size:"))
+		case strings.HasPrefix(line, "Override size:"):
+			info.OverrideSize = strings.TrimSpace(strings.TrimPrefix(line, "Override size:"))
+		case strings.HasPrefix(line, "Physical density:"):
+			if v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "Physical density:"))); err == nil && v > 0 {
+				info.PhysicalDensity = v
+			}
+		case strings.HasPrefix(line, "Override density:"):
+			if v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "Override density:"))); err == nil && v > 0 {
+				info.OverrideDensity = v
+			}
+		}
+	}
+	if info.OverrideDensity > 0 {
+		info.EffectiveDPI = info.OverrideDensity
+	} else {
+		info.EffectiveDPI = info.PhysicalDensity
+	}
+	return info
+}
+
+func validateADBDensity(dpi int) error {
+	if dpi == 0 {
+		return nil
+	}
+	if dpi < 120 || dpi > 640 {
+		return fmt.Errorf("DPI must be 0 (reset) or between 120 and 640, got %d", dpi)
+	}
+	return nil
+}
+
+func (a *App) resolveRunningADBEndpoint(name string) (string, string, error) {
+	d, err := a.GetVMDetail(name)
+	if err != nil {
+		return "", "", err
+	}
+	if !d.Network || d.NetworkMode == "bridge" || d.ADBPort <= 0 {
+		return "", "", fmt.Errorf("ADB port forwarding is not enabled for %s", name)
+	}
+	if d.State != "running" {
+		return "", "", fmt.Errorf("VM %q is not running", name)
+	}
+	bin, err := resolveHostADBBinary()
+	if err != nil {
+		return "", "", err
+	}
+	return bin, fmt.Sprintf("127.0.0.1:%d", d.ADBPort), nil
+}
+
+// GetVMADBDisplay reads Android's live display resolution and DPI density via `adb shell wm size; wm density`.
+func (a *App) GetVMADBDisplay(name string) (ADBDisplayInfo, error) {
+	bin, endpoint, err := a.resolveRunningADBEndpoint(name)
+	if err != nil {
+		return ADBDisplayInfo{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 5*time.Second)
+	defer cancel()
+	_, _ = runHostADB(ctx, bin, "connect", endpoint)
+	out, err := runHostADB(ctx, bin, "-s", endpoint, "shell", "wm size; wm density")
+	if err != nil {
+		if out != "" {
+			return ADBDisplayInfo{}, fmt.Errorf("adb display query failed: %s", out)
+		}
+		return ADBDisplayInfo{}, fmt.Errorf("adb display query failed: %w", err)
+	}
+	return parseWMDisplayOutput(out), nil
+}
+
+// SetVMADBDensity adjusts Android's live UI scaling DPI via `adb shell wm density <dpi|reset>`.
+// Passing dpi=0 resets to the physical display density; non-zero values must be within 120..640.
+// Android persists the override automatically across reboots and applies it immediately.
+func (a *App) SetVMADBDensity(name string, dpi int) (ADBDisplayInfo, error) {
+	if err := validateADBDensity(dpi); err != nil {
+		return ADBDisplayInfo{}, err
+	}
+	bin, endpoint, err := a.resolveRunningADBEndpoint(name)
+	if err != nil {
+		return ADBDisplayInfo{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 6*time.Second)
+	defer cancel()
+	_, _ = runHostADB(ctx, bin, "connect", endpoint)
+	arg := "reset"
+	if dpi > 0 {
+		arg = strconv.Itoa(dpi)
+	}
+	out, err := runHostADB(ctx, bin, "-s", endpoint, "shell", "wm density "+arg+"; wm size; wm density")
+	if err != nil {
+		if out != "" {
+			return ADBDisplayInfo{}, fmt.Errorf("adb set density failed: %s", out)
+		}
+		return ADBDisplayInfo{}, fmt.Errorf("adb set density failed: %w", err)
+	}
+	info := parseWMDisplayOutput(out)
+	a.emitLog(name, fmt.Sprintf("[adb] display density -> %s (size=%s, effective=%d dpi)", arg, info.PhysicalSize, info.EffectiveDPI))
+	return info, nil
 }

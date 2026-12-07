@@ -52,10 +52,10 @@ import {
 } from '../lib/format'
 import { hasVisibleDialog } from '../lib/dialogState'
 import { useVMStats } from '../lib/vmStats'
-import { ADBProbeResult, DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
+import { ADBDisplayInfo, ADBProbeResult, DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
-import { Switch } from '../ui/settings'
+import { Segmented, Switch } from '../ui/settings'
 import { GUEST_TOOLS_INSTALL_CMD, GUEST_TOOLS_TARGET_VERSION, GuestToolsDialog, LINUX_GUEST_TOOLS_INSTALL_CMD, LINUX_GUEST_TOOLS_TARGET_VERSION } from './GuestToolsDialog'
 import { SSHGuideDialog } from './SSHGuideDialog'
 import { VersionArt } from './VersionArt'
@@ -348,6 +348,8 @@ export const VMPage: React.FC<Props> = ({
   const [adbProbe, setAdbProbe] = useState<ADBProbeResult | null>(null)
   const [adbProbeBusy, setAdbProbeBusy] = useState(false)
   const adbProbeSeq = useRef(0)
+  const [adbDisplay, setAdbDisplay] = useState<ADBDisplayInfo | null>(null)
+  const [adbDensityBusy, setAdbDensityBusy] = useState(false)
   useEffect(() => {
     setEditingName(false)
     setMoreMenuOpen(false)
@@ -356,6 +358,7 @@ export const VMPage: React.FC<Props> = ({
     setSshGuideDialogOpen(false)
     setSshProbe(null)
     setAdbProbe(null)
+    setAdbDisplay(null)
   }, [name])
   useEffect(() => {
     let live = true
@@ -513,6 +516,32 @@ export const VMPage: React.FC<Props> = ({
       clearTimers()
     }
   }, [name, running, adbNetOn, adbPort])
+
+  const adbCanQueryDisplay = running && adbNetOn && adbPort > 0 && adbProbe?.status === 'ready' && !!adbProbe.adb_available
+  useEffect(() => {
+    if (!adbCanQueryDisplay) {
+      setAdbDisplay(null)
+      return
+    }
+    let live = true
+    api.GetVMADBDisplay(name)
+      .then((info) => { if (live) setAdbDisplay(info) })
+      .catch(() => { if (live) setAdbDisplay(null) })
+    return () => { live = false }
+  }, [name, adbCanQueryDisplay])
+
+  const applyADBDensity = async (dpi: number) => {
+    if (adbDensityBusy || !adbCanQueryDisplay) return
+    setAdbDensityBusy(true)
+    try {
+      const info = await api.SetVMADBDensity(name, dpi)
+      setAdbDisplay(info)
+    } catch (e) {
+      onError(tr('failADBDensity'), e)
+    } finally {
+      setAdbDensityBusy(false)
+    }
+  }
 
   const checkADB = async (quiet = false) => {
     if (!running || (!quiet && adbProbeBusy)) return
@@ -1427,6 +1456,32 @@ export const VMPage: React.FC<Props> = ({
                     <div className="conn-row conn-sub">
                       <div className="conn-main">
                         <span className="conn-meta">{tr('adbInstallCliHint')}</span>
+                      </div>
+                    </div>
+                  )}
+                  {adbCanQueryDisplay && adbDisplay && (
+                    <div className="conn-row conn-sub">
+                      <div className="conn-main">
+                        <span className="conn-title">{tr('adbDisplayTitle')}</span>
+                        <span className="conn-meta">
+                          {tr('adbDisplayMeta', {
+                            size: (adbDisplay.override_size || adbDisplay.physical_size || '—').replace('x', ' × '),
+                            dpi: adbDisplay.effective_dpi || adbDisplay.physical_density || 160,
+                          })}
+                        </span>
+                      </div>
+                      <div className="conn-ctrl">
+                        <Segmented<number>
+                          label={tr('adbDisplayTitle')}
+                          value={adbDisplay.override_density || 0}
+                          onChange={(dpi) => void applyADBDensity(dpi)}
+                          options={[
+                            { value: 0, label: tr('adbDensityDefault'), disabled: adbDensityBusy },
+                            { value: 200, label: '200', disabled: adbDensityBusy },
+                            { value: 240, label: '240', disabled: adbDensityBusy },
+                            { value: 320, label: '320', disabled: adbDensityBusy },
+                          ]}
+                        />
                       </div>
                     </div>
                   )}

@@ -156,10 +156,23 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	if strings.TrimSpace(os.Getenv("SDL_WINDOWS_DPI_AWARENESS")) == "" {
 		spec.Env["SDL_WINDOWS_DPI_AWARENESS"] = "permonitorv2"
 	}
+	// On UEFI (OVMF), bind pure VirtIO-GPU PCI (`virtio-gpu-gl-pci` / `virtio-gpu-pci`)
+	// instead of legacy-VGA-wrapping `virtio-vga*`: OVMF's QemuVideoDxe otherwise claims
+	// the Bochs VGA BAR (capped at 8 MiB, skipping >=2560x1440 and all portrait modes),
+	// forces 1280x800, and triggers SDL_WINDOWEVENT_RESIZED(1280, 800) under sdl2-compat
+	// which overwrites VirtIO-GPU's EDID preferred resolution back to 1280x800 before
+	// Android/Linux boots. OVMF's VirtioGpuDxe binds `virtio-gpu*-pci` natively at the
+	// exact configured xres x yres. Legacy BIOS (SeaBIOS) keeps `virtio-vga*` for VGA ROM.
+	gpuDevGL := "virtio-vga-gl"
+	gpuDev2D := "virtio-vga"
+	if fw == "uefi" {
+		gpuDevGL = "virtio-gpu-gl-pci"
+		gpuDev2D = "virtio-gpu-pci"
+	}
 	switch effectiveGfx {
 	case "venus":
 		args = append(args,
-			"-device", fmt.Sprintf("virtio-vga-gl,blob=on,hostmem=%s,venus=on%s", hostmem, vgaExtra),
+			"-device", fmt.Sprintf("%s,blob=on,hostmem=%s,venus=on%s", gpuDevGL, hostmem, vgaExtra),
 			"-display", "sdl,gl=on",
 		)
 		// Phase 0 real-host verified NVIDIA Wayland fix: disable winq-emu's
@@ -170,12 +183,12 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		}
 	case "virgl":
 		args = append(args,
-			"-device", "virtio-vga-gl"+vgaExtra,
+			"-device", gpuDevGL+vgaExtra,
 			"-display", "sdl,gl=on",
 		)
 	default:
 		args = append(args,
-			"-device", "virtio-vga"+vgaExtra,
+			"-device", gpuDev2D+vgaExtra,
 			"-display", "sdl",
 		)
 	}

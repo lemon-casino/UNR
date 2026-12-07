@@ -363,5 +363,9 @@
   "adbStatusPortClosedTip": "宿主机端口 {port} 未监听，重启虚拟机后生效",
   "adbStatusIdleTip": "点击检测以探测 Android 5555 端口（支持 adb connect / scrcpy / Android Studio）",
   "adbInstallCliHint": "未检测到本机 adb 命令，可执行 winget install Google.PlatformTools 安装",
-  "failADB": "打开 ADB 终端失败"
+  "adbDisplayTitle": "界面缩放 (DPI)",
+  "adbDisplayMeta": "实时画面 {size} · {dpi} DPI（高分辨率下提高 DPI 可让字体与图标更清晰舒适，即时生效）",
+  "adbDensityDefault": "默认",
+  "failADB": "打开 ADB 终端失败",
+  "failADBDensity": "调整 Android 缩放 DPI 失败"
 }

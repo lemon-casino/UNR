@@ -67,10 +67,12 @@ type LinuxSourceMode = 'iso' | 'cloud' | 'disk' | 'blank'
 
 const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '2560x1440', '2560x1600', '3840x2160'] as const
 const ANDROID_RES_PRESETS: { value: string; label: I18nKey }[] = [
-  { value: '1280x720', label: 'androidResTablet1280' },
   { value: '1920x1080', label: 'androidResTablet1920' },
-  { value: '720x1280', label: 'androidResPhone720' },
+  { value: '1920x1200', label: 'androidResTablet1920x1200' },
+  { value: '2560x1440', label: 'androidResTablet2560' },
+  { value: '1280x720', label: 'androidResTablet1280' },
   { value: '1080x1920', label: 'androidResPhone1080' },
+  { value: '720x1280', label: 'androidResPhone720' },
   { value: '540x960', label: 'androidResPhone540' },
 ]
 
@@ -956,7 +958,7 @@ export const CreateWizard: React.FC<Props> = ({
                             memory: '4G',
                             disk_size: '32G',
                             graphics: hasRealHostGPU ? 'virgl' : 'safe2d',
-                            resolution: '1280x720',
+                            resolution: '',
                             ssh_port: 0,
                             adb_port: 5555,
                             cloud_init_enabled: false,

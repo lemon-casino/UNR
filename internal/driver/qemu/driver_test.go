@@ -120,7 +120,7 @@ func TestBuildLaunchSpecLinuxVenusUEFIAndNVIDIAWorkaround(t *testing.T) {
 		"-m 6G",
 		"if=pflash,format=raw,readonly=on,file=",
 		"efivars.fd",
-		"-device virtio-vga-gl,blob=on,hostmem=4G,venus=on",
+		"-device virtio-gpu-gl-pci,blob=on,hostmem=4G,venus=on",
 		"-display sdl,gl=on",
 		"-chardev qemu-vdagent,id=ch1,name=vdagent,clipboard=on",
 		"-device virtio-sound-pci",
@@ -163,6 +163,9 @@ func TestBuildLaunchSpecFallbackWhenVenusUnsupportedAndBIOS(t *testing.T) {
 	}
 	if spec.EffectiveGraphics != "virgl" {
 		t.Fatalf("EffectiveGraphics = %q, want virgl fallback", spec.EffectiveGraphics)
+	}
+	if joined := strings.Join(spec.Args, " "); !strings.Contains(joined, "-device virtio-vga-gl") {
+		t.Fatalf("Legacy BIOS should keep virtio-vga-gl for SeaBIOS VGA ROM:\n%s", joined)
 	}
 	if len(spec.Warnings) == 0 {
 		t.Fatal("expected fallback warning")
@@ -549,7 +552,7 @@ func TestBuildLaunchSpecDiskCacheDisplayOptionsAndEmptyTray(t *testing.T) {
 	joined := strings.Join(spec.Args, " ")
 	for _, want := range []string{
 		"cache=none,aio=native",
-		"virtio-vga-gl,blob=on,hostmem=4G,venus=on,xres=2560,yres=1440,max_outputs=2",
+		"virtio-gpu-gl-pci,blob=on,hostmem=4G,venus=on,xres=2560,yres=1440,max_outputs=2",
 		"-full-screen",
 		"-device ide-cd,bus=ide.0,id=cd0-dev",
 	} {
@@ -716,7 +719,7 @@ func TestAndroidProfileLaunchSpecPortraitAndADB(t *testing.T) {
 	}
 	joined := strings.Join(spec.Args, " ")
 	for _, want := range []string{
-		"-device virtio-vga-gl,xres=720,yres=1280",
+		"-device virtio-gpu-gl-pci,xres=720,yres=1280",
 		"-display sdl,gl=on",
 		"-device virtio-tablet-pci",
 		"hostfwd=tcp:127.0.0.1:5555-:5555",
