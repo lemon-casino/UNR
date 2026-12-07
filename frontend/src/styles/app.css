@@ -3109,6 +3109,15 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .market-distro-tile.distro-bliss {
   background: linear-gradient(135deg, #06b6d4 0%, #0284c7 100%);
 }
+.market-distro-tile.distro-bass {
+  background: linear-gradient(135deg, #6366f1 0%, #4338ca 100%);
+}
+.market-distro-tile.distro-lineageos {
+  background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%);
+}
+.market-distro-tile.distro-primeos {
+  background: linear-gradient(135deg, #a855f7 0%, #7e22ce 100%);
+}
 .market-distro-tile.distro-androidx86 {
   background: linear-gradient(135deg, #10b981 0%, #059669 100%);
 }

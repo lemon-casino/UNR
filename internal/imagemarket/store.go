@@ -196,7 +196,7 @@ func Download(ctx context.Context, client *http.Client, imageRoot string, item C
 	// Resolve strongest available expected checksum (prefer SHA-256, fallback MD5).
 	algo := strings.ToLower(strings.TrimSpace(item.ChecksumAlgo))
 	want := strings.ToLower(strings.TrimSpace(item.Checksum))
-	if algo != "sha256" && strings.TrimSpace(item.ChecksumURL) != "" {
+	if (algo != "sha256" || want == "") && strings.TrimSpace(item.ChecksumURL) != "" {
 		if sha, serr := fetchRemoteSHA256(ctx, client, item.ChecksumURL, item.FileName); serr == nil && sha != "" {
 			algo = "sha256"
 			want = sha

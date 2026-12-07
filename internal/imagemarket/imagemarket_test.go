@@ -55,6 +55,36 @@ func TestCatalogClientParsesAllDistros(t *testing.T) {
 		  <item><title><![CDATA[/Official/BlissOS16/Gapps/Generic/Bliss-v16.9.7-x86_64-OFFICIAL-gapps-20241011.iso]]></title><link>https://example.invalid/bliss16.iso</link><pubDate>Fri, 11 Oct 2024 10:00:00 UT</pubDate><media:content url="https://example.invalid/bliss16.iso" filesize="2429550592"><media:hash algo="md5">45ecc770456a72d00b0ba7c29d481e18</media:hash></media:content></item>
 		</channel></rss>`)
 	})
+	mux.HandleFunc("/sf/bliss20", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<?xml version="1.0"?><rss xmlns:media="http://video.search.yahoo.com/mrss/"><channel>
+		  <item><title><![CDATA[/Official/BlissOS20/Vanilla/BlissOS-v20.2-x86_64_tablet-OFFICIAL-vanilla-DesktopAlpha-2026120418/BlissOS-v20.2-x86_64_tablet-OFFICIAL-vanilla-DesktopAlpha-2026120418.iso.sha256sum]]></title><link>https://example.invalid/bliss20.iso.sha256sum</link></item>
+		  <item><title><![CDATA[/Official/BlissOS20/Vanilla/BlissOS-v20.2-x86_64_tablet-OFFICIAL-vanilla-DesktopAlpha-2026120418/BlissOS-v20.2-x86_64_tablet-OFFICIAL-vanilla-DesktopAlpha-2026120418.iso]]></title><link>https://example.invalid/bliss20.iso</link><pubDate>Fri, 04 Dec 2026 19:47:02 UT</pubDate><media:content url="https://example.invalid/bliss20.iso" filesize="2150000000"><media:hash algo="md5">aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</media:hash></media:content></item>
+		</channel></rss>`)
+	})
+	mux.HandleFunc("/gh/bass", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[
+		  {"tag_name":"BassOS_AIO-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025081414","draft":false,"published_at":"2025-08-15T10:00:00Z","assets":[
+		    {"name":"BassOS_AIO-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025081414.iso","size":1823473664,"browser_download_url":"https://example.invalid/bass-aio.iso"},
+		    {"name":"BassOS_AIO-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025081414.iso.sha256","size":134,"browser_download_url":"https://example.invalid/bass-aio.iso.sha256"}
+		  ]},
+		  {"tag_name":"BassOS_DESK-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025080514","draft":false,"published_at":"2025-08-06T14:45:53Z","assets":[
+		    {"name":"BassOS_DESK-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025080514.iso","size":1810890752,"browser_download_url":"https://example.invalid/bass-desk.iso"},
+		    {"name":"BassOS_DESK-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025080514.iso.sha256","size":135,"browser_download_url":"https://example.invalid/bass-desk.iso.sha256"}
+		  ]}
+		]`)
+	})
+	mux.HandleFunc("/sf/lineageos", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<?xml version="1.0"?><rss xmlns:media="http://video.search.yahoo.com/mrss/"><channel>
+		  <item><title><![CDATA[/lineage-21.0/x86_64_tv/lineage-21.0-20260331-UNOFFICIAL-x86_64_tv-signed.iso.sha256sum]]></title><link>https://example.invalid/los.iso.sha256sum</link></item>
+		  <item><title><![CDATA[/lineage-21.0/x86_64_tv/lineage-21.0-20260331-UNOFFICIAL-x86_64_tv-signed.iso]]></title><link>https://example.invalid/los.iso</link><pubDate>Tue, 31 Mar 2026 12:00:00 UT</pubDate><media:content url="https://example.invalid/los.iso" filesize="1280000000"><media:hash algo="md5">bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</media:hash></media:content></item>
+		</channel></rss>`)
+	})
+	mux.HandleFunc("/sf/primeos", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<?xml version="1.0"?><rss xmlns:media="http://video.search.yahoo.com/mrss/"><channel>
+		  <item><title><![CDATA[/64-bit/PrimeOS-2.1.3-64-bit-20220719-BETA.iso]]></title><link>https://example.invalid/prime213.iso</link><pubDate>Tue, 19 Jul 2022 10:00:00 UT</pubDate><media:content url="https://example.invalid/prime213.iso" filesize="2100000000"><media:hash algo="md5">cccccccccccccccccccccccccccccccc</media:hash></media:content></item>
+		  <item><title><![CDATA[/Mainline/primeOS-mainline_0.6.1-20211206.iso]]></title><link>https://example.invalid/prime061.iso</link><pubDate>Mon, 06 Dec 2021 10:00:00 UT</pubDate><media:content url="https://example.invalid/prime061.iso" filesize="1500000000"><media:hash algo="md5">dddddddddddddddddddddddddddddddd</media:hash></media:content></item>
+		</channel></rss>`)
+	})
 	mux.HandleFunc("/sf/android9", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<?xml version="1.0"?><rss xmlns:media="http://video.search.yahoo.com/mrss/"><channel>
 		  <item><title><![CDATA[/Release 9.0/android-x86_64-9.0-r2.iso]]></title><link>https://example.invalid/a9.iso</link><pubDate>Fri, 25 Mar 2022 10:44:25 UT</pubDate><media:content url="https://example.invalid/a9.iso" filesize="965738496"><media:hash algo="md5">024d05fea10cdbc896e72d53f259a367</media:hash></media:content></item>
@@ -76,7 +106,11 @@ func TestCatalogClientParsesAllDistros(t *testing.T) {
 			OpenSUSETWSums:    srv.URL + "/opensuse/tw/openSUSE-Tumbleweed-DVD-x86_64-Current.iso.sha256",
 			OpenSUSELeap156:   srv.URL + "/opensuse/156/openSUSE-Leap-15.6-DVD-x86_64-Current.iso.sha256",
 			OpenSUSELeap16Dir: srv.URL + "/opensuse/160/",
+			BlissOS20RSS:      srv.URL + "/sf/bliss20",
 			BlissOS16RSS:      srv.URL + "/sf/bliss16",
+			BassOSReleasesAPI: srv.URL + "/gh/bass",
+			LineageOSTVX86RSS: srv.URL + "/sf/lineageos",
+			PrimeOSRSS:        srv.URL + "/sf/primeos",
 			AndroidX86RSS:     srv.URL + "/sf/android9",
 		},
 	}
@@ -94,7 +128,7 @@ func TestCatalogClientParsesAllDistros(t *testing.T) {
 		}
 	}
 
-	for _, want := range []string{"debian", "ubuntu", "fedora", "opensuse", "bliss-os", "android-x86"} {
+	for _, want := range []string{"debian", "ubuntu", "fedora", "opensuse", "bliss-os", "bass-os", "lineageos-x86", "primeos", "android-x86"} {
 		if len(byDistro[want]) == 0 {
 			t.Fatalf("missing distro %q in result", want)
 		}
@@ -103,9 +137,25 @@ func TestCatalogClientParsesAllDistros(t *testing.T) {
 	if byDistro["ubuntu"][0].Version != "24.04.5.1" || byDistro["ubuntu"][0].RelPath != "linux/ubuntu/24.04/ubuntu-24.04.5.1-desktop-amd64.iso" {
 		t.Fatalf("unexpected ubuntu item: %+v", byDistro["ubuntu"][0])
 	}
-	// Bliss OS excludes Surface builds and binds sibling sha256 URL.
-	if len(byDistro["bliss-os"]) != 1 || byDistro["bliss-os"][0].ChecksumURL == "" || !strings.HasPrefix(byDistro["bliss-os"][0].RelPath, "android/bliss-os/16.9.7/") {
-		t.Fatalf("unexpected bliss-os items: %+v", byDistro["bliss-os"])
+	// Bliss OS excludes Surface builds, includes BlissOS 16 + BlissOS 20, and binds sibling sha256 URLs.
+	if len(byDistro["bliss-os"]) != 2 {
+		t.Fatalf("expected 2 bliss-os items (16 + 20), got %+v", byDistro["bliss-os"])
+	}
+	for _, b := range byDistro["bliss-os"] {
+		if b.ChecksumURL == "" || !strings.HasPrefix(b.RelPath, "android/bliss-os/") {
+			t.Fatalf("unexpected bliss-os item: %+v", b)
+		}
+	}
+	// Bass OS binds GitHub Releases SHA-256 assets and layered paths.
+	if len(byDistro["bass-os"]) != 2 || byDistro["bass-os"][0].ChecksumURL == "" || !strings.HasPrefix(byDistro["bass-os"][0].RelPath, "android/bass-os/15.9.3/") {
+		t.Fatalf("unexpected bass-os items: %+v", byDistro["bass-os"])
+	}
+	// LineageOS x86 binds sha256sum and PrimeOS picks 64-bit + Mainline tracks.
+	if len(byDistro["lineageos-x86"]) != 1 || byDistro["lineageos-x86"][0].ChecksumURL == "" {
+		t.Fatalf("unexpected lineageos-x86 items: %+v", byDistro["lineageos-x86"])
+	}
+	if len(byDistro["primeos"]) != 2 {
+		t.Fatalf("expected 2 primeos items (2.1.3 + 0.6.1 mainline), got %+v", byDistro["primeos"])
 	}
 }
 
@@ -121,6 +171,10 @@ func TestDownloadResumeVerifyScanAndDelete(t *testing.T) {
 		case "/bad.html":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprint(w, "<html>mirror error</html>")
+		case "/bass.iso.sha256":
+			fmt.Fprintf(w, "%s  BassOS_AIO-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025081414.iso\n", hex256)
+		case "/bass-bad.iso.sha256":
+			fmt.Fprintf(w, "%s  BassOS_AIO-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025081414.iso\n", strings.Repeat("0", 64))
 		default:
 			w.Header().Set("Content-Type", "application/octet-stream")
 			if rng := r.Header.Get("Range"); strings.HasPrefix(rng, "bytes=") {
@@ -184,6 +238,28 @@ func TestDownloadResumeVerifyScanAndDelete(t *testing.T) {
 	}
 	if _, err := Download(context.Background(), srv.Client(), root, androidItem, nil); err != nil {
 		t.Fatalf("Download(md5) failed: %v", err)
+	}
+
+	// Verify remote .iso.sha256 fetch when ChecksumAlgo="sha256" and Checksum="" (e.g. Bass OS).
+	bassItem := CatalogItem{
+		ID:           "android/bass-os/15.9.3/aio",
+		OSKind:       OSAndroid,
+		Distro:       "bass-os",
+		FileName:     "BassOS_AIO-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025081414.iso",
+		RelPath:      "android/bass-os/15.9.3/BassOS_AIO-Android_12.1-v15.9.3-x86_64-OFFICIAL-foss-2025081414.iso",
+		DownloadURL:  srv.URL + "/bass.iso",
+		ChecksumAlgo: "sha256",
+		ChecksumURL:  srv.URL + "/bass-bad.iso.sha256",
+	}
+	if _, err := Download(context.Background(), srv.Client(), root, bassItem, nil); err == nil || !strings.Contains(err.Error(), "SHA256 mismatch") {
+		t.Fatalf("expected remote SHA256 mismatch error, got %v", err)
+	}
+	bassItem.ChecksumURL = srv.URL + "/bass.iso.sha256"
+	if _, err := Download(context.Background(), srv.Client(), root, bassItem, nil); err != nil {
+		t.Fatalf("Download(remote sha256) failed: %v", err)
+	}
+	if err := DeleteCached(root, bassItem.RelPath); err != nil {
+		t.Fatalf("DeleteCached(bass) failed: %v", err)
 	}
 
 	// Verify HTML rejection.

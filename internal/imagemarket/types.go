@@ -1,7 +1,8 @@
 // Package imagemarket fetches live official Linux (Debian, Ubuntu, Fedora,
-// openSUSE) and Android (Bliss OS, Android-x86) x86-64 installation image
-// catalogs, downloads images with HTTP Range resume and checksum verification,
-// and stores them in a layered OS/distro/version directory tree under ImageRoot.
+// openSUSE) and Android (Bliss OS, Bass OS, LineageOS x86, PrimeOS, Android-x86)
+// x86-64 installation image catalogs, downloads images with HTTP Range resume
+// and checksum verification, and stores them in a layered OS/distro/version
+// directory tree under ImageRoot.
 package imagemarket
 
 import (
@@ -81,6 +82,12 @@ func DistroDisplayName(distro string) string {
 		return "openSUSE"
 	case "bliss-os", "blissos":
 		return "Bliss OS"
+	case "bass-os", "bassos", "bliss-bass":
+		return "Bass OS"
+	case "lineageos-x86", "lineageos-tv-x86", "lineageos":
+		return "LineageOS x86"
+	case "primeos":
+		return "PrimeOS"
 	case "android-x86":
 		return "Android-x86"
 	default:

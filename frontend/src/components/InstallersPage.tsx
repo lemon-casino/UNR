@@ -121,6 +121,9 @@ const LINUX_DISTROS = [
 const ANDROID_DISTROS = [
   { id: 'all', label: '' },
   { id: 'bliss-os', label: 'Bliss OS' },
+  { id: 'bass-os', label: 'Bass OS' },
+  { id: 'lineageos-x86', label: 'LineageOS x86' },
+  { id: 'primeos', label: 'PrimeOS' },
   { id: 'android-x86', label: 'Android-x86' },
 ] as const
 
@@ -137,6 +140,9 @@ function distroColorClass(distro: string): string {
     case 'fedora': return 'distro-fedora'
     case 'opensuse': return 'distro-opensuse'
     case 'bliss-os': return 'distro-bliss'
+    case 'bass-os': return 'distro-bass'
+    case 'lineageos-x86': return 'distro-lineageos'
+    case 'primeos': return 'distro-primeos'
     case 'android-x86': return 'distro-androidx86'
     default: return 'distro-default'
   }
@@ -149,6 +155,9 @@ function distroMonogram(distro: string): string {
     case 'fedora': return 'Fe'
     case 'opensuse': return 'Su'
     case 'bliss-os': return 'Bl'
+    case 'bass-os': return 'Bs'
+    case 'lineageos-x86': return 'Lo'
+    case 'primeos': return 'Pr'
     case 'android-x86': return 'Ax'
     default: return 'OS'
   }
@@ -573,7 +582,7 @@ export const InstallersPage: React.FC<Props> = ({
     if (!catalog?.errors || activeOS === 'macos') return []
     const wanted = activeOS === 'linux'
       ? new Set(['ubuntu', 'debian', 'fedora', 'opensuse'])
-      : new Set(['bliss-os', 'android-x86'])
+      : new Set(['bliss-os', 'bass-os', 'lineageos-x86', 'primeos', 'android-x86'])
     return Object.keys(catalog.errors).filter((d) => wanted.has(d))
   }, [catalog, activeOS])
 

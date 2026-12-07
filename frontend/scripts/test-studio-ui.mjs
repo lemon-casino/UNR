@@ -123,7 +123,7 @@ test('Workspace sidebar navigation labels have uniform 4-character length in zh-
 test('Image Market covers macOS, Linux (Debian/Ubuntu/Fedora/openSUSE), Android and custom image root', () => {
   const marketTsx = readFileSync(path.join(srcDir, 'components', 'InstallersPage.tsx'), 'utf8')
   const settingsTsx = readFileSync(path.join(srcDir, 'components', 'AppSettingsPage.tsx'), 'utf8')
-  for (const token of ['macos', 'linux', 'android', 'ubuntu', 'debian', 'fedora', 'opensuse', 'bliss-os', 'android-x86']) {
+  for (const token of ['macos', 'linux', 'android', 'ubuntu', 'debian', 'fedora', 'opensuse', 'bliss-os', 'bass-os', 'lineageos-x86', 'primeos', 'android-x86']) {
     assert.ok(marketTsx.includes(`'${token}'`), `InstallersPage.tsx missing support for ${token}`)
   }
   assert.ok(marketTsx.includes('className="release-history"'), 'InstallersPage.tsx must use release-history disclosure styling')
