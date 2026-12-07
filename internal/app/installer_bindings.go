@@ -104,12 +104,22 @@ func (a *App) ListInstallers() ([]installer.Cached, error) {
 	return c.ListCached()
 }
 
-// DeleteInstaller deletes a downloaded installer through reims-ctl, which
-// refuses one a VM boots from or one being downloaded.
+// DeleteInstaller deletes a downloaded macOS installer, refusing one currently
+// attached to a VM or being downloaded.
 func (a *App) DeleteInstaller(name string) error {
 	c, err := a.installerClient()
 	if err != nil {
 		return err
+	}
+	if cached, lerr := c.ListCached(); lerr == nil {
+		for _, item := range cached {
+			if strings.EqualFold(item.Name, name) && item.Path != "" {
+				if vmName := a.findVMUsingImagePath(item.Path); vmName != "" {
+					return fmt.Errorf("%s is currently attached to VM %q: eject it first or delete the VM", name, vmName)
+				}
+				break
+			}
+		}
 	}
 	if err := c.DeleteCached(context.Background(), name, nil); err != nil {
 		return err

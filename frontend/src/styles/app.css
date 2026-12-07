@@ -2901,6 +2901,166 @@ button.status-issue + .status-metric { margin-left: 6px; }
   .kbd-mod-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* ── Multi-OS Image Market (镜像市场) ─────────────────────────────────────── */
+.market-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.market-head-row {
+  margin-bottom: 0;
+}
+.market-storage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 16px;
+  flex-wrap: wrap;
+}
+.market-storage-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.market-storage-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  border: 1px solid var(--border);
+  box-shadow: var(--highlight-top);
+}
+.market-storage-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.market-storage-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+}
+.market-storage-meta {
+  font-size: var(--fs-12);
+  font-weight: 500;
+  color: var(--text-3);
+}
+.market-storage-path {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.market-storage-layers {
+  color: var(--text-3);
+}
+.market-storage-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.market-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.market-toolbar {
+  justify-content: space-between;
+}
+.market-distro-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.market-distro-pill {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--glass-pill-border);
+  background: var(--glass-pill-bg);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--glass-pill-shadow);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.market-distro-pill:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.market-distro-pill.is-active {
+  background: var(--glass-btn-primary-bg);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: var(--glass-btn-primary-shadow);
+}
+.market-search-box {
+  max-width: 300px;
+}
+.market-distro-tile {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+.market-distro-tile.distro-ubuntu {
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+}
+.market-distro-tile.distro-debian {
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+}
+.market-distro-tile.distro-fedora {
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+}
+.market-distro-tile.distro-opensuse {
+  background: linear-gradient(135deg, #22c55e 0%, #15803d 100%);
+}
+.market-distro-tile.distro-bliss {
+  background: linear-gradient(135deg, #06b6d4 0%, #0284c7 100%);
+}
+.market-distro-tile.distro-androidx86 {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
+.market-distro-tile.distro-default {
+  background: linear-gradient(135deg, #64748b 0%, #475569 100%);
+}
+.market-verify-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.market-relpath {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+.market-warn-card {
+  margin-bottom: 0;
+}
+
 }
 
 /* Host usability invariants locked with !important in earliest layer so themes

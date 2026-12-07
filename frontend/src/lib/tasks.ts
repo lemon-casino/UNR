@@ -45,6 +45,7 @@ export function taskTitle(locale: Locale, task: Task): string {
   switch (task.kind) {
     case 'installer-download': return t(locale, 'taskDownload', { v: task.subject })
     case 'recovery-download': return t(locale, 'taskRecoveryDownload', { name: task.subject })
+    case 'image-download': return t(locale, 'taskImageDownload', { title: task.subject })
     case 'vm-create': return t(locale, 'taskCreate', { name: task.subject })
     case 'runtime-install': return t(locale, 'taskRuntime', { v: task.subject })
     case 'app-update': return t(locale, 'taskAppUpdate', { v: task.subject })
@@ -61,8 +62,13 @@ export function taskDetail(task: Task): string {
   return parts.join(' · ')
 }
 
+export function isMarketImageTask(task: Task): boolean {
+  return task.kind === 'image-download'
+}
+
 export function isInstallerTask(task: Task): boolean {
-  return task.kind === 'installer-download' || task.kind === 'recovery-download' || !!task.installer_kind
+  if (task.kind === 'image-download') return false
+  return task.kind === 'installer-download' || task.kind === 'recovery-download' || task.installer_kind === 'offline' || task.installer_kind === 'online'
 }
 
 export function taskInstallerKind(task: Task): InstallerKind | '' {

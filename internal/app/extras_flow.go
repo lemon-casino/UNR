@@ -86,13 +86,68 @@ func sanitizeVMNote(note string) string {
 	return note
 }
 
-// GetStorageBreakdown computes disk usage across DataRoot subdirectories.
+// GetStorageBreakdown computes disk usage across DataRoot subdirectories and
+// the configured layered image storage root.
 func (a *App) GetStorageBreakdown() StorageBreakdown {
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
-	vmsDir := filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms")
-	return computeStorageBreakdown(cfgCopy.DataRoot, vmsDir, installer.Dir(&cfgCopy), cfgCopy.ImagesDir())
+	macVMsDir := filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms")
+	qemuVMsDir := cfgCopy.QemuVMsDir()
+	imageRoot := cfgCopy.EffectiveImageRoot()
+	legacyInst := installer.LegacyDir(&cfgCopy)
+
+	var out StorageBreakdown
+	addVMs := func(dir string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			sz := dirSizeBytes(filepath.Join(dir, e.Name()))
+			out.VMs = append(out.VMs, VMStorageItem{Name: e.Name(), Bytes: sz})
+			out.VMsBytes += sz
+		}
+	}
+	addVMs(macVMsDir)
+	addVMs(qemuVMsDir)
+	sort.Slice(out.VMs, func(i, j int) bool {
+		return out.VMs[i].Bytes > out.VMs[j].Bytes
+	})
+
+	imgRootBytes := dirSizeBytes(imageRoot)
+	legacyBytes := int64(0)
+	if !pathWithinOrEqual(legacyInst, imageRoot) && !pathWithinOrEqual(imageRoot, legacyInst) {
+		legacyBytes = dirSizeBytes(legacyInst)
+	}
+	out.InstallersBytes = imgRootBytes + legacyBytes
+
+	// Only subtract image storage that actually lives inside DataRoot so a
+	// custom ImageRoot on another drive never depresses RuntimesBytes.
+	inDataRootImages := legacyBytes
+	if pathWithinOrEqual(imageRoot, cfgCopy.DataRoot) {
+		inDataRootImages += imgRootBytes
+	}
+	out.RuntimesBytes = dirSizeBytes(cfgCopy.DataRoot) - out.VMsBytes - inDataRootImages
+	if out.RuntimesBytes < 0 {
+		out.RuntimesBytes = 0
+	}
+	out.TotalBytes = out.VMsBytes + out.InstallersBytes + out.RuntimesBytes
+	return out
+}
+
+func pathWithinOrEqual(child, parent string) bool {
+	if child == "" || parent == "" {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 func computeStorageBreakdown(dataRoot, vmsDir, installersDir, imagesDir string) StorageBreakdown {

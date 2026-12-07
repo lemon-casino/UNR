@@ -94,4 +94,15 @@ test('Workspace sidebar navigation labels have uniform 4-character length in zh-
     const val = typeof zhCore[key] === 'string' ? zhCore[key] : zhCore[key]?.message
     assert.equal([...(val ?? '')].length, 4, `${key} ("${val}") should be exactly 4 Chinese characters`)
   }
+  assert.equal(zhCore.navInstallers, '镜像市场')
+})
+
+test('Image Market covers macOS, Linux (Debian/Ubuntu/Fedora/openSUSE), Android and custom image root', () => {
+  const marketTsx = readFileSync(path.join(srcDir, 'components', 'InstallersPage.tsx'), 'utf8')
+  const settingsTsx = readFileSync(path.join(srcDir, 'components', 'AppSettingsPage.tsx'), 'utf8')
+  for (const token of ['macos', 'linux', 'android', 'ubuntu', 'debian', 'fedora', 'opensuse', 'bliss-os', 'android-x86']) {
+    assert.ok(marketTsx.includes(`'${token}'`), `InstallersPage.tsx missing support for ${token}`)
+  }
+  assert.ok(settingsTsx.includes('SetImageRoot'), 'AppSettingsPage.tsx must wire SetImageRoot')
+  assert.ok(settingsTsx.includes('OpenImageRoot'), 'AppSettingsPage.tsx must wire OpenImageRoot')
 })

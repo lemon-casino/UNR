@@ -22,11 +22,11 @@ import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
 import { loadSavedPalette, savePalette } from './lib/palettes'
-import { creatingVMTasks, currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
+import { creatingVMTasks, currentTask, finishedTaskTTL, isActiveInstallerTask, isMarketImageTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { hasVisibleDialog } from './lib/dialogState'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
-import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, ColorPaletteId, CreateOpts, DiagnosticsExportResult, DriverSummary, Locale, PluginUIContributions, ProvisionRequest, Task, VMDetail, VMSummary } from './types'
+import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CachedOSImage, ColorPaletteId, CreateOpts, DiagnosticsExportResult, DriverSummary, Locale, PluginUIContributions, ProvisionRequest, Task, VMDetail, VMSummary } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { ConfirmDialog, Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
@@ -1016,6 +1016,48 @@ export const App: React.FC = () => {
     setShowWizard(true)
   }
 
+  const openWizardWithMarketImage = (item: CachedOSImage) => {
+    if (!state) return
+    const isAndroid = item.os_kind === 'android'
+    const slug = `${item.distro || item.os_kind}${item.version ? `-${item.version}` : ''}`
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || (isAndroid ? 'android-vm' : 'linux-vm')
+    const graphics = state.host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
+    setWizardDraft({
+      step: 1,
+      driverID: isAndroid ? 'builtin.driver.qemu-android' : 'builtin.driver.qemu-linux',
+      linuxISOPath: item.path,
+      suggestedName: slug,
+      opts: {
+        name: slug,
+        dir: '',
+        source_mode: 'installer',
+        macos: '',
+        offline: false,
+        installer: '',
+        cpus: 4,
+        memory: '4G',
+        disk_size: isAndroid ? '32G' : '40G',
+        disk_mode: 'copy',
+        disk_controller: 'nvme',
+        graphics,
+        gpu: state.host.recommended_gpu?.vulkan_icd ?? 'auto',
+        ...initialWizardResolution(state.host, fixedModeSupported, graphics),
+        displays: 1,
+        borderless: false,
+        capture: false,
+        audio: true,
+        network: true,
+        ssh_port: 0,
+        logs: true,
+        guest_lang: defaultGuestLang(locale),
+        start: true,
+      },
+    })
+    setShowWizard(true)
+  }
+
   // The wizard closes as soon as the create starts; progress shows in the sidebar,
   // main view, and status bar. On failure or cancel the toast offers returning to the wizard.
   const submitCreate = (payload: CreateOpts, draft: WizardDraft, provision?: ProvisionRequest) => {
@@ -1315,7 +1357,7 @@ export const App: React.FC = () => {
             onActivate={primaryAction}
             onNew={openWizard}
             onVMContextAction={onSidebarContextAction}
-            downloading={Object.values(taskMap).some(isActiveInstallerTask)}
+            downloading={Object.values(taskMap).some((tk) => isActiveInstallerTask(tk) || (isMarketImageTask(tk) && tk.status === 'running'))}
             safeMode={state?.safe_mode}
             updateDot={!!appUpdate?.has_update}
             creatingVMs={creatingItems.map((item) => ({ name: item.name, percent: item.task?.percent ?? -1 }))}
@@ -1412,6 +1454,7 @@ export const App: React.FC = () => {
                   host={state.host}
                   tasks={Object.values(taskMap)}
                   onCreateWithInstaller={openWizardWithInstaller}
+                  onCreateWithMarketImage={openWizardWithMarketImage}
                   onError={fail}
                   onToast={(title) => toasts.push({ kind: 'ok', title })}
                 />

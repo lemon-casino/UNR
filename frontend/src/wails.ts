@@ -15,8 +15,8 @@ import {
   WindowToggleMaximise as RawWindowToggleMaximise,
 } from '../wailsjs/runtime/runtime'
 import type {
-  ActiveThemePayload, ActivityItem, ADBProbeResult, AppState, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
-  HostLiveMetrics, LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
+  ActiveThemePayload, ActivityItem, ADBProbeResult, AppState, CachedInstaller, CachedOSImage, DataRootChoice, DiagnosticsExportResult, DriverSummary,
+  HostLiveMetrics, ImageCatalogItem, ImageCatalogResult, ImageRootInfo, LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
   PortForwardRule, ProvisionRequest, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
   ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkPlan, VMNetworkSettings, VMNetworkStatus, VMSummary,
 } from './types'
@@ -201,6 +201,13 @@ export const api = {
   GetVMSummaries: boundGo.GetVMSummaries as () => Promise<VMSummary[] | null>,
   GetHostLiveMetrics: boundGo.GetHostLiveMetrics as () => Promise<HostLiveMetrics>,
   GetRecentActivities: boundGo.GetRecentActivities as () => Promise<ActivityItem[] | null>,
+  GetImageRootInfo: boundGo.GetImageRootInfo as () => Promise<ImageRootInfo>,
+  SetImageRoot: boundGo.SetImageRoot as (dir: string) => Promise<void>,
+  OpenImageRoot: boundGo.OpenImageRoot as () => Promise<void>,
+  ListImageCatalog: boundGo.ListImageCatalog as (osKind: string, refresh: boolean) => Promise<ImageCatalogResult>,
+  ListCachedImages: boundGo.ListCachedImages as (osKind: string) => Promise<CachedOSImage[] | null>,
+  DownloadMarketImage: boundGo.DownloadMarketImage as unknown as (item: ImageCatalogItem) => Promise<string>,
+  DeleteCachedImage: boundGo.DeleteCachedImage as (relPath: string) => Promise<void>,
 }
 
 export interface MarketInstallProgress {

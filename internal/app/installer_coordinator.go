@@ -237,27 +237,32 @@ func (a *App) ensureInstallerForTask(
 }
 
 func hasCompleteCachedInstaller(items []installer.Cached, kind, version string) bool {
+	return findCompleteCachedInstaller(items, kind, version) != nil
+}
+
+func findCompleteCachedInstaller(items []installer.Cached, kind, version string) *installer.Cached {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	version = strings.TrimSpace(version)
 	if version == "" {
-		return false
+		return nil
 	}
-	for _, c := range items {
+	for i := range items {
+		c := items[i]
 		if c.Partial || !strings.EqualFold(c.Kind, kind) {
 			continue
 		}
 		switch kind {
 		case "offline":
 			if c.Version != "" && strings.EqualFold(c.Version, version) {
-				return true
+				return &items[i]
 			}
 		case "online":
 			if !strings.EqualFold(version, "latest") && matchesOnlineInstallerTitle(c.Title, version) {
-				return true
+				return &items[i]
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 func matchesOnlineInstallerTitle(title, target string) bool {

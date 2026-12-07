@@ -422,6 +422,34 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class ImageRootInfo {
+	    path: string;
+	    default_path: string;
+	    is_custom: boolean;
+	    free_gb: number;
+	    macos_bytes: number;
+	    linux_bytes: number;
+	    android_bytes: number;
+	    total_bytes: number;
+	    legacy_macos_dir?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImageRootInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.default_path = source["default_path"];
+	        this.is_custom = source["is_custom"];
+	        this.free_gb = source["free_gb"];
+	        this.macos_bytes = source["macos_bytes"];
+	        this.linux_bytes = source["linux_bytes"];
+	        this.android_bytes = source["android_bytes"];
+	        this.total_bytes = source["total_bytes"];
+	        this.legacy_macos_dir = source["legacy_macos_dir"];
+	    }
+	}
 	export class LicenseTexts {
 	    license: string;
 	    notice: string;
@@ -1312,6 +1340,7 @@ export namespace config {
 	}
 	export class Config {
 	    data_root: string;
+	    image_root?: string;
 	    locale: string;
 	    active_runtime?: string;
 	    active_runtimes?: Record<string, string>;
@@ -1336,6 +1365,7 @@ export namespace config {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.data_root = source["data_root"];
+	        this.image_root = source["image_root"];
 	        this.locale = source["locale"];
 	        this.active_runtime = source["active_runtime"];
 	        this.active_runtimes = source["active_runtimes"];
@@ -1810,6 +1840,127 @@ export namespace host {
 	        this.fullscreen_hidpi = source["fullscreen_hidpi"];
 	        this.processor_scheduling = source["processor_scheduling"];
 	        this.audio = this.convertValues(source["audio"], AudioInfo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace imagemarket {
+	
+	export class CachedImage {
+	    id: string;
+	    os_kind: string;
+	    distro: string;
+	    distro_name: string;
+	    version?: string;
+	    title: string;
+	    file_name: string;
+	    rel_path: string;
+	    path: string;
+	    bytes: number;
+	    partial: boolean;
+	    mod_time: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CachedImage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.os_kind = source["os_kind"];
+	        this.distro = source["distro"];
+	        this.distro_name = source["distro_name"];
+	        this.version = source["version"];
+	        this.title = source["title"];
+	        this.file_name = source["file_name"];
+	        this.rel_path = source["rel_path"];
+	        this.path = source["path"];
+	        this.bytes = source["bytes"];
+	        this.partial = source["partial"];
+	        this.mod_time = source["mod_time"];
+	    }
+	}
+	export class CatalogItem {
+	    id: string;
+	    os_kind: string;
+	    distro: string;
+	    distro_name: string;
+	    title: string;
+	    version: string;
+	    edition?: string;
+	    arch: string;
+	    file_name: string;
+	    rel_path: string;
+	    download_url: string;
+	    checksum_algo?: string;
+	    checksum?: string;
+	    checksum_url?: string;
+	    size: number;
+	    posted?: string;
+	    recommended?: boolean;
+	    official_home?: string;
+	    notes?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CatalogItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.os_kind = source["os_kind"];
+	        this.distro = source["distro"];
+	        this.distro_name = source["distro_name"];
+	        this.title = source["title"];
+	        this.version = source["version"];
+	        this.edition = source["edition"];
+	        this.arch = source["arch"];
+	        this.file_name = source["file_name"];
+	        this.rel_path = source["rel_path"];
+	        this.download_url = source["download_url"];
+	        this.checksum_algo = source["checksum_algo"];
+	        this.checksum = source["checksum"];
+	        this.checksum_url = source["checksum_url"];
+	        this.size = source["size"];
+	        this.posted = source["posted"];
+	        this.recommended = source["recommended"];
+	        this.official_home = source["official_home"];
+	        this.notes = source["notes"];
+	    }
+	}
+	export class CatalogResult {
+	    items: CatalogItem[];
+	    errors?: Record<string, string>;
+	    fetched_at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CatalogResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], CatalogItem);
+	        this.errors = source["errors"];
+	        this.fetched_at = source["fetched_at"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

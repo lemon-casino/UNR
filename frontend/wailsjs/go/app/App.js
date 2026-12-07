@@ -86,6 +86,10 @@ export function CreateVMWithDriver(arg1) {
   return window['go']['app']['App']['CreateVMWithDriver'](arg1);
 }
 
+export function DeleteCachedImage(arg1) {
+  return window['go']['app']['App']['DeleteCachedImage'](arg1);
+}
+
 export function DeleteCustomThemeScheme(arg1) {
   return window['go']['app']['App']['DeleteCustomThemeScheme'](arg1);
 }
@@ -140,6 +144,10 @@ export function DownloadAppUpdate() {
 
 export function DownloadInstaller(arg1) {
   return window['go']['app']['App']['DownloadInstaller'](arg1);
+}
+
+export function DownloadMarketImage(arg1) {
+  return window['go']['app']['App']['DownloadMarketImage'](arg1);
 }
 
 export function EjectInstaller(arg1) {
@@ -200,6 +208,10 @@ export function GetHostDNSConfig() {
 
 export function GetHostLiveMetrics() {
   return window['go']['app']['App']['GetHostLiveMetrics']();
+}
+
+export function GetImageRootInfo() {
+  return window['go']['app']['App']['GetImageRootInfo']();
 }
 
 export function GetLicenseTexts() {
@@ -366,8 +378,16 @@ export function LinkPluginDev(arg1) {
   return window['go']['app']['App']['LinkPluginDev'](arg1);
 }
 
+export function ListCachedImages(arg1) {
+  return window['go']['app']['App']['ListCachedImages'](arg1);
+}
+
 export function ListDrivers() {
   return window['go']['app']['App']['ListDrivers']();
+}
+
+export function ListImageCatalog(arg1, arg2) {
+  return window['go']['app']['App']['ListImageCatalog'](arg1, arg2);
 }
 
 export function ListInstallers() {
@@ -408,6 +428,10 @@ export function ListSnapshots(arg1) {
 
 export function OpenADBTerminal(arg1) {
   return window['go']['app']['App']['OpenADBTerminal'](arg1);
+}
+
+export function OpenImageRoot() {
+  return window['go']['app']['App']['OpenImageRoot']();
 }
 
 export function OpenProcessorScheduling() {
@@ -592,6 +616,10 @@ export function SetHostDNSConfig(arg1) {
 
 export function SetHypervisorBoot(arg1) {
   return window['go']['app']['App']['SetHypervisorBoot'](arg1);
+}
+
+export function SetImageRoot(arg1) {
+  return window['go']['app']['App']['SetImageRoot'](arg1);
 }
 
 export function SetLocale(arg1) {

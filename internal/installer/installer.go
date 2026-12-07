@@ -38,10 +38,11 @@ import (
 
 // Client runs reims-util (and reims-ctl, for deletes) from one runtime.
 type Client struct {
-	Util          string   // reims-util binary
-	Ctl           string   // reims-ctl binary
-	Env           []string // child environment (XDG_* on the data root)
-	InstallersDir string
+	Util                string   // reims-util binary
+	Ctl                 string   // reims-ctl binary
+	Env                 []string // child environment (XDG_* on the data root)
+	InstallersDir       string
+	LegacyInstallersDir string // legacy XDG_DATA_HOME/reims-ctl/installers scanned for backwards compatibility
 	// LockPoll is how often a waiting download retries the lock.
 	LockPoll time.Duration
 }
@@ -49,17 +50,24 @@ type Client struct {
 // NewClient builds a client for the active runtime and data root.
 func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 	return &Client{
-		Util:          installed.ReimsUtilPath(),
-		Ctl:           installed.ReimsCtlPath(),
-		Env:           rt.BuildChildEnv(cfg, installed),
-		InstallersDir: Dir(cfg),
-		LockPoll:      time.Second,
+		Util:                installed.ReimsUtilPath(),
+		Ctl:                 installed.ReimsCtlPath(),
+		Env:                 rt.BuildChildEnv(cfg, installed),
+		InstallersDir:       Dir(cfg),
+		LegacyInstallersDir: LegacyDir(cfg),
+		LockPoll:            time.Second,
 	}
 }
 
-// Dir is reims-ctl's installers directory under Lemon-UNR's data root:
-// XDG_DATA_HOME/reims-ctl/installers (paths.rs:68-81).
+// Dir is the layered macOS installers directory under Lemon-UNR's configured
+// image storage root (<ImageRoot>/macos).
 func Dir(cfg *config.Config) string {
+	return cfg.ImageOSDir("macos")
+}
+
+// LegacyDir is reims-ctl's historical installers directory under XDG_DATA_HOME
+// (paths.rs:68-81), kept readable so pre-existing downloads remain available.
+func LegacyDir(cfg *config.Config) string {
 	return filepath.Join(cfg.XDGDataDir(), "reims-ctl", "installers")
 }
 
@@ -323,29 +331,45 @@ type Cached struct {
 }
 
 // ListCached lists the files kept for new VMs, by name, skipping hidden files
-// such as the lock (downloads.rs:43-70).
+// such as the lock (downloads.rs:43-70). Both the active layered macOS image
+// directory and the legacy reims-ctl installers directory are scanned.
 func (c *Client) ListCached() ([]Cached, error) {
-	entries, err := os.ReadDir(c.InstallersDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+	dirs := []string{c.InstallersDir}
+	if c.LegacyInstallersDir != "" && filepath.Clean(c.LegacyInstallersDir) != filepath.Clean(c.InstallersDir) {
+		dirs = append(dirs, c.LegacyInstallersDir)
 	}
-	if err != nil {
-		return nil, err
-	}
+	seen := make(map[string]struct{})
 	var out []Cached
-	for _, e := range entries {
-		name := e.Name()
-		if strings.HasPrefix(name, ".") || !e.Type().IsRegular() {
+	for _, dir := range dirs {
+		if dir == "" {
 			continue
 		}
-		info, err := e.Info()
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
-			continue
+			return nil, err
 		}
-		item := Describe(name)
-		item.Path = filepath.Join(c.InstallersDir, name)
-		item.Bytes = info.Size()
-		out = append(out, item)
+		for _, e := range entries {
+			name := e.Name()
+			if strings.HasPrefix(name, ".") || !e.Type().IsRegular() {
+				continue
+			}
+			key := strings.ToLower(name)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			seen[key] = struct{}{}
+			item := Describe(name)
+			item.Path = filepath.Join(dir, name)
+			item.Bytes = info.Size()
+			out = append(out, item)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -395,11 +419,30 @@ func Describe(name string) Cached {
 	return c
 }
 
-// DeleteCached deletes a kept file through reims-ctl, which refuses one a VM
-// boots from or one being downloaded (downloads.rs:108-123).
+// DeleteCached deletes a kept file. Files inside the layered macOS image
+// directory are removed directly after verifying no download holds the lock;
+// files kept in reims-ctl's legacy installers directory go through reims-ctl.
 func (c *Client) DeleteCached(ctx context.Context, name string, stdout io.Writer) error {
 	if name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
 		return fmt.Errorf("not a download name: %q", name)
+	}
+	if c.InstallersDir != "" {
+		primary := filepath.Join(c.InstallersDir, name)
+		if info, err := os.Stat(primary); err == nil && !info.IsDir() {
+			// Only fall back to reims-ctl when InstallersDir is the legacy dir itself.
+			if c.LegacyInstallersDir == "" || filepath.Clean(c.InstallersDir) != filepath.Clean(c.LegacyInstallersDir) {
+				if c.Busy() {
+					return fmt.Errorf("%s is being downloaded now: delete it once its download ends or is stopped", name)
+				}
+				if err := os.Remove(primary); err != nil {
+					return err
+				}
+				if stdout != nil {
+					_, _ = fmt.Fprintf(stdout, "deleted %s\n", name)
+				}
+				return nil
+			}
+		}
 	}
 	cmd := exec.CommandContext(ctx, c.Ctl, "downloads", "delete", name, "--yes")
 	configureCmd(cmd)

@@ -7,6 +7,7 @@ import {reims} from '../models';
 import {plugin} from '../models';
 import {version} from '../models';
 import {driver} from '../models';
+import {imagemarket} from '../models';
 import {guesttools} from '../models';
 import {config} from '../models';
 import {runtime} from '../models';
@@ -55,6 +56,8 @@ export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
 
 export function CreateVMWithDriver(arg1:driver.CreateRequest):Promise<void>;
 
+export function DeleteCachedImage(arg1:string):Promise<void>;
+
 export function DeleteCustomThemeScheme(arg1:string):Promise<void>;
 
 export function DeleteInstaller(arg1:string):Promise<void>;
@@ -82,6 +85,8 @@ export function DownloadAndAttachOnlineRecovery(arg1:string,arg2:string):Promise
 export function DownloadAppUpdate():Promise<string>;
 
 export function DownloadInstaller(arg1:string):Promise<string>;
+
+export function DownloadMarketImage(arg1:imagemarket.CatalogItem):Promise<string>;
 
 export function EjectInstaller(arg1:string):Promise<void>;
 
@@ -112,6 +117,8 @@ export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSS
 export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
 
 export function GetHostLiveMetrics():Promise<app.HostLiveMetrics>;
+
+export function GetImageRootInfo():Promise<app.ImageRootInfo>;
 
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
@@ -195,7 +202,11 @@ export function InvokePluginCommand(arg1:string,arg2:string,arg3:Record<string, 
 
 export function LinkPluginDev(arg1:string):Promise<plugin.PluginInfo>;
 
+export function ListCachedImages(arg1:string):Promise<Array<imagemarket.CachedImage>>;
+
 export function ListDrivers():Promise<Array<driver.DriverSummary>>;
+
+export function ListImageCatalog(arg1:string,arg2:boolean):Promise<imagemarket.CatalogResult>;
 
 export function ListInstallers():Promise<Array<installer.Cached>>;
 
@@ -216,6 +227,8 @@ export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
 export function ListSnapshots(arg1:string):Promise<Array<reims.DiskSnapshot>>;
 
 export function OpenADBTerminal(arg1:string):Promise<void>;
+
+export function OpenImageRoot():Promise<void>;
 
 export function OpenProcessorScheduling():Promise<void>;
 
@@ -308,6 +321,8 @@ export function SetGuestToolsHostDNS(arg1:string,arg2:boolean):Promise<void>;
 export function SetHostDNSConfig(arg1:guesttools.HostDNSConfig):Promise<void>;
 
 export function SetHypervisorBoot(arg1:boolean):Promise<boolean>;
+
+export function SetImageRoot(arg1:string):Promise<void>;
 
 export function SetLocale(arg1:string):Promise<void>;
 

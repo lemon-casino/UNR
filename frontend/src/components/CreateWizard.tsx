@@ -50,7 +50,7 @@ import {
   switchWizardGraphics,
   toggleWizardBorderless,
 } from '../lib/displayResolution'
-import { CachedInstaller, CreateOpts, DiskCache, DriverSummary, HostReport, InstalledRuntime, Locale, ProvisionRequest, Release, RemoteRuntime, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
+import { CachedInstaller, CachedOSImage, CreateOpts, DiskCache, DriverSummary, HostReport, InstalledRuntime, Locale, ProvisionRequest, Release, RemoteRuntime, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
 import { findActiveOfflineTask, taskInstallerPhase } from '../lib/tasks'
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
@@ -246,12 +246,15 @@ function validateProvisionDraft(d: ProvisionDraft): ProvisionErrors {
   return errs
 }
 
-/** Reopen the wizard where the user left it (e.g. after a failed create). */
+/** Reopen the wizard where the user left it (e.g. after a failed create) or seed a non-macOS ISO from Image Market. */
 export interface WizardDraft {
   opts: CreateOpts
   step: number
   manualResolution?: boolean
   provision?: ProvisionDraft
+  driverID?: string
+  linuxISOPath?: string
+  suggestedName?: string
 }
 
 interface Props {
@@ -308,9 +311,11 @@ export const CreateWizard: React.FC<Props> = ({
   const [cmdPreview, setCmdPreview] = useState('')
   const [drivers, setDrivers] = useState<DriverSummary[]>([])
   const [driverID, setDriverID] = useState(() => (
-    !draft && !activeRuntimes['reims-vgpu'] && activeRuntimes['qemu-virtio']
-      ? 'builtin.driver.qemu-linux'
-      : BUILTIN_MACOS_DRIVER
+    draft?.driverID
+      ? draft.driverID
+      : !draft && !activeRuntimes['reims-vgpu'] && activeRuntimes['qemu-virtio']
+        ? 'builtin.driver.qemu-linux'
+        : BUILTIN_MACOS_DRIVER
   ))
   const [driverOpts, setDriverOpts] = useState<Record<string, unknown>>({})
   const [driverStartAfter, setDriverStartAfter] = useState(true)
@@ -347,18 +352,19 @@ export const CreateWizard: React.FC<Props> = ({
   const defaultLinuxMemGB = Math.min(Math.max(4, recommendedMemoryGB(host)), Math.max(memorySafeLimitGB(host), 4))
   const hasRealHostGPU = (host.gpus ?? []).some((g) => g.kind !== 'virtual')
   const defaultLinuxGfx: LinuxWizardOpts['graphics'] = hasRealHostGPU ? 'venus' : 'safe2d'
+  const initAsAndroid = draft?.driverID === BUILTIN_ANDROID_DRIVER
   const [linux, setLinux] = useState<LinuxWizardOpts>(() => ({
     source_mode: 'iso',
-    iso_path: '',
+    iso_path: draft?.linuxISOPath ?? '',
     cloud_image: '',
     disk_path: '',
     disk_mode: 'copy',
     disk_cache: 'default',
     firmware: 'uefi',
-    cpus: defaultLinuxCPUs,
-    memory: `${defaultLinuxMemGB}G`,
-    disk_size: '40G',
-    graphics: defaultLinuxGfx,
+    cpus: initAsAndroid ? Math.min(4, Math.max(host.logical_cpus || 4, 1)) : defaultLinuxCPUs,
+    memory: initAsAndroid ? '4G' : `${defaultLinuxMemGB}G`,
+    disk_size: initAsAndroid ? '32G' : '40G',
+    graphics: initAsAndroid ? (hasRealHostGPU ? 'virgl' : 'safe2d') : defaultLinuxGfx,
     hostmem: '4G',
     resolution: '',
     displays: 1,
@@ -373,9 +379,21 @@ export const CreateWizard: React.FC<Props> = ({
     cloud_init_password: '',
     cloud_init_ssh_key: '',
     extra_args: '',
-    name: suggestUniqueVMName('linux-vm', existingVMNames),
+    name: suggestUniqueVMName(draft?.suggestedName || (initAsAndroid ? 'android-vm' : 'linux-vm'), existingVMNames),
     start: true,
   }))
+  const [cachedMarketISOs, setCachedMarketISOs] = useState<CachedOSImage[]>([])
+  useEffect(() => {
+    if (!isQemuBuiltinDriver) return
+    let live = true
+    api.ListCachedImages(isAndroidDriver ? 'android' : 'linux')
+      .then((list) => {
+        if (!live) return
+        setCachedMarketISOs((list ?? []).filter((x) => !x.partial && x.file_name.toLowerCase().endsWith('.iso')))
+      })
+      .catch(() => { if (live) setCachedMarketISOs([]) })
+    return () => { live = false }
+  }, [isQemuBuiltinDriver, isAndroidDriver])
   const setLin = (patch: Partial<LinuxWizardOpts>) => setLinux((cur) => ({ ...cur, ...patch }))
   const [linuxIssues, setLinuxIssues] = useState<ValidationIssue[]>([])
   const [linuxChecking, setLinuxChecking] = useState(false)
@@ -1070,15 +1088,39 @@ export const CreateWizard: React.FC<Props> = ({
                 {importMode ? renderImportPanel() : (
                 <SetGroup>
                   {linux.source_mode === 'iso' && (
-                    <SetRow
-                      title={tr(isAndroidDriver ? 'androidSrcIsoTitle' : 'linuxSrcIsoTitle')}
-                      desc={linux.iso_path ? <span className="mono path-text" title={linux.iso_path}>{linux.iso_path}</span> : tr('wizNoFile')}
-                      control={
-                        <Button onClick={() => void pickLinuxFile('iso_path', tr(isAndroidDriver ? 'androidSrcIsoTitle' : 'linuxSrcIsoTitle'), '*.iso')}>
-                          {tr('wizChooseFile')}
-                        </Button>
-                      }
-                    />
+                    <>
+                      <SetRow
+                        title={tr(isAndroidDriver ? 'androidSrcIsoTitle' : 'linuxSrcIsoTitle')}
+                        desc={linux.iso_path ? <span className="mono path-text" title={linux.iso_path}>{linux.iso_path}</span> : tr('wizNoFile')}
+                        control={
+                          <Button onClick={() => void pickLinuxFile('iso_path', tr(isAndroidDriver ? 'androidSrcIsoTitle' : 'linuxSrcIsoTitle'), '*.iso')}>
+                            {tr('wizChooseFile')}
+                          </Button>
+                        }
+                      />
+                      {cachedMarketISOs.length > 0 && (
+                        <SetRow
+                          title={tr('imgMarketPickCached')}
+                          desc={tr('imgMarketTitle')}
+                          control={
+                            <PopupSelect
+                              id="linux-cached-iso"
+                              label={tr('imgMarketPickCached')}
+                              value={cachedMarketISOs.some((c) => c.path === linux.iso_path) ? linux.iso_path : ''}
+                              placeholder={tr('imgMarketPickCached')}
+                              onChange={(val) => {
+                                if (val) setLin({ iso_path: val })
+                              }}
+                              options={cachedMarketISOs.map((c) => ({
+                                value: c.path,
+                                label: c.title,
+                                detail: c.rel_path,
+                              }))}
+                            />
+                          }
+                        />
+                      )}
+                    </>
                   )}
                   {!isAndroidDriver && linux.source_mode === 'cloud' && (
                     <SetRow

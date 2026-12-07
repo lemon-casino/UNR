@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, ChevronDown, ChevronUp, CircleAlert, Keyboard, Plus, PowerOff, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronUp, CircleAlert, FolderOpen, Keyboard, Plus, PowerOff, RotateCcw, Trash2 } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { getLocaleOptions, I18nKey, parseAppError, t } from '../i18n'
@@ -11,7 +11,7 @@ import {
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { buildHypervisorSettingsView, hasHypervisorBlockingWork } from '../lib/hypervisor'
 import { macKeycaps, shortcutDisplayLabel, winKeycaps } from '../lib/shortcuts'
-import { AppState, ColorPaletteId, Locale, ResolvedLocalePack, ShortcutBinding, ShortcutRemapConfig, Task } from '../types'
+import { AppState, ColorPaletteId, ImageRootInfo, Locale, ResolvedLocalePack, ShortcutBinding, ShortcutRemapConfig, Task } from '../types'
 import { PaletteGrid } from './PalettePicker'
 import { Button, IconButton, Tip } from '../ui/controls'
 import { ConfirmDialog, Modal } from '../ui/dialog'
@@ -86,6 +86,8 @@ export const AppSettingsPage: React.FC<Props> = ({
   const quitMode = state.quit_mode
 
   const [shortcutBusy, setShortcutBusy] = useState(false)
+  const [imageRootInfo, setImageRootInfo] = useState<ImageRootInfo | null>(null)
+  const [imageRootBusy, setImageRootBusy] = useState(false)
   const [shortcutsExpanded, setShortcutsExpanded] = useState(false)
   const [confirmResetShortcuts, setConfirmResetShortcuts] = useState(false)
   const [editorState, setEditorState] = useState<{ mode: ShortcutEditorMode; target?: ShortcutBinding } | null>(null)
@@ -152,6 +154,54 @@ export const AppSettingsPage: React.FC<Props> = ({
     const dir = await api.PickDirectory(tr('hostDataRoot'))
     if (dir) await api.SetDataRoot(dir)
   })
+
+  const loadImageRootInfo = useCallback(() => {
+    api.GetImageRootInfo().then(setImageRootInfo).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    loadImageRootInfo()
+  }, [config.data_root, config.image_root, loadImageRootInfo])
+
+  const pickImageRoot = async () => {
+    setImageRootBusy(true)
+    try {
+      const dir = await api.PickDirectory(tr('imgRootTitle'))
+      if (!dir) return
+      await api.SetImageRoot(dir)
+      onToast?.(tr('imgRootUpdatedToast'))
+      loadImageRootInfo()
+      onRefresh()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setImageRootBusy(false)
+    }
+  }
+
+  const resetImageRoot = async () => {
+    setImageRootBusy(true)
+    try {
+      await api.SetImageRoot('')
+      onToast?.(tr('imgRootResetToast'))
+      loadImageRootInfo()
+      onRefresh()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setImageRootBusy(false)
+    }
+  }
+
+  const openImageRoot = async () => {
+    try {
+      await api.OpenImageRoot()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    }
+  }
+
+  const formatBytesShort = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.ceil(b / 1e6))} MB`)
 
   const resetDNSTest = () => {
     dnsTestSeq.current += 1
@@ -567,6 +617,38 @@ export const AppSettingsPage: React.FC<Props> = ({
               <div className="row-sub mono">{config.data_root}</div>
             </div>
             <div className="row-right"><Button disabled={hotkeyBusy} onClick={pickDataRoot}>{tr('choose')}</Button></div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('imgRootTitle')}
+                <span className={`badge ${imageRootInfo?.is_custom ? 'badge-accent' : ''}`}>
+                  {tr(imageRootInfo?.is_custom ? 'imgRootBadgeCustom' : 'imgRootBadgeDefault')}
+                </span>
+              </div>
+              <div className="row-sub mono">{imageRootInfo?.path || config.image_root || `${config.data_root}\\images`}</div>
+              <div className="row-sub">
+                {tr('imgRootSub')}
+                {imageRootInfo && imageRootInfo.free_gb > 0 && ` · ${tr('imgRootFree', { gb: imageRootInfo.free_gb.toFixed(0) })}`}
+                {imageRootInfo && imageRootInfo.total_bytes > 0 && ` · ${tr('imgRootUsed', { size: formatBytesShort(imageRootInfo.total_bytes) })}`}
+              </div>
+              {imageRootInfo?.legacy_macos_dir && (
+                <div className="row-sub mono">{tr('imgRootLegacyHint', { dir: imageRootInfo.legacy_macos_dir })}</div>
+              )}
+            </div>
+            <div className="row-right hstack">
+              <Button variant="ghost" icon={<FolderOpen size={13} aria-hidden="true" />} onClick={() => void openImageRoot()}>
+                {tr('imgRootOpenFolder')}
+              </Button>
+              {imageRootInfo?.is_custom && (
+                <Button variant="ghost" icon={<RotateCcw size={13} aria-hidden="true" />} disabled={imageRootBusy} onClick={() => void resetImageRoot()}>
+                  {tr('imgRootReset')}
+                </Button>
+              )}
+              <Button busy={imageRootBusy} onClick={() => void pickImageRoot()}>
+                {tr('imgRootChange')}
+              </Button>
+            </div>
           </div>
           <div className="row">
             <div className="row-main">

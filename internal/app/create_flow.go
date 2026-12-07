@@ -84,7 +84,10 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 	if dlKind, dlVersion := createInstallerTarget(opts); dlKind != "" {
 		ic := installer.NewClient(&cfgCopy, *active)
 		cached, _ := ic.ListCached()
-		if installerDownloads.hasActive(dlKind, dlVersion) || !hasCompleteCachedInstaller(cached, dlKind, dlVersion) {
+		var resolvedInstallerPath string
+		if found := findCompleteCachedInstaller(cached, dlKind, dlVersion); found != nil && !installerDownloads.hasActive(dlKind, dlVersion) {
+			resolvedInstallerPath = found.Path
+		} else {
 			res, derr := a.ensureInstallerForTask(ctx, taskID, "vm-create", opts.Name, dlKind, dlVersion, func(dlCtx context.Context, onUpdate func(installer.Update)) (*installer.Result, error) {
 				if dlKind == "offline" {
 					return ic.DownloadOffline(dlCtx, dlVersion, onUpdate)
@@ -102,8 +105,20 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 				return derr
 			}
 			if res != nil && res.Image != "" {
+				resolvedInstallerPath = res.Image
 				a.emitLog(opts.Name, "Installer ready: "+res.Image)
 			}
+		}
+		// When the image lives in the layered ImageRoot (<ImageRoot>/macos) rather
+		// than reims-ctl's legacy XDG installers folder, pass --installer directly
+		// so reims-ctl attaches it in place instead of re-downloading.
+		if resolvedInstallerPath != "" && filepath.Clean(filepath.Dir(resolvedInstallerPath)) != filepath.Clean(installer.LegacyDir(&cfgCopy)) {
+			if opts.Offline && opts.Network == nil {
+				netOff := false
+				opts.Network = &netOff
+			}
+			opts.Installer = resolvedInstallerPath
+			opts.MacOS = ""
 		}
 	}
 

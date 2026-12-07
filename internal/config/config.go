@@ -13,6 +13,9 @@ import (
 
 type Config struct {
 	DataRoot       string            `json:"data_root"`
+	// ImageRoot overrides the layered OS image storage directory (macos/,
+	// linux/<distro>/, android/<distro>/). Empty defaults to <DataRoot>/images.
+	ImageRoot      string            `json:"image_root,omitempty"`
 	Locale         i18n.Locale       `json:"locale"`
 	ActiveRuntime  string            `json:"active_runtime,omitempty"`
 	ActiveRuntimes map[string]string `json:"active_runtimes,omitempty"`
@@ -334,10 +337,39 @@ func (c *Config) RuntimesDir() string  { return filepath.Join(c.DataRoot, "runti
 func (c *Config) XDGConfigDir() string { return filepath.Join(c.DataRoot, "config") }
 func (c *Config) XDGDataDir() string   { return filepath.Join(c.DataRoot, "data") }
 func (c *Config) QemuVMsDir() string   { return filepath.Join(c.XDGDataDir(), "qemu", "vms") }
-func (c *Config) XDGCacheDir() string  { return filepath.Join(c.DataRoot, "cache") }
-func (c *Config) ImagesDir() string { return filepath.Join(c.DataRoot, "images") }
-func (c *Config) TempDir() string   { return filepath.Join(c.DataRoot, "tmp") }
-func (c *Config) SharedDir() string { return filepath.Join(c.DataRoot, "shared") }
+func (c *Config) XDGCacheDir() string { return filepath.Join(c.DataRoot, "cache") }
+func (c *Config) ImagesDir() string   { return filepath.Join(c.DataRoot, "images") }
+func (c *Config) TempDir() string     { return filepath.Join(c.DataRoot, "tmp") }
+func (c *Config) SharedDir() string   { return filepath.Join(c.DataRoot, "shared") }
+
+// EffectiveImageRoot returns the configured layered image storage directory,
+// falling back to <DataRoot>/images when ImageRoot is unset.
+func (c *Config) EffectiveImageRoot() string {
+	if c != nil {
+		if v := strings.TrimSpace(c.ImageRoot); v != "" {
+			return filepath.Clean(ExpandHomePath(v))
+		}
+	}
+	return c.ImagesDir()
+}
+
+// ImageOSDir returns the OS-tier directory inside EffectiveImageRoot
+// (e.g. <ImageRoot>/macos, <ImageRoot>/linux, <ImageRoot>/android).
+func (c *Config) ImageOSDir(osKind string) string {
+	return filepath.Join(c.EffectiveImageRoot(), strings.ToLower(strings.TrimSpace(osKind)))
+}
+
+// ImageLayerDir returns a nested layered directory inside EffectiveImageRoot.
+func (c *Config) ImageLayerDir(parts ...string) string {
+	elems := make([]string, 0, len(parts)+1)
+	elems = append(elems, c.EffectiveImageRoot())
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			elems = append(elems, s)
+		}
+	}
+	return filepath.Join(elems...)
+}
 
 func (c *Config) EnsureDirs() error {
 	for _, d := range []string{
@@ -347,6 +379,7 @@ func (c *Config) EnsureDirs() error {
 		c.XDGDataDir(),
 		c.XDGCacheDir(),
 		c.ImagesDir(),
+		c.EffectiveImageRoot(),
 		c.TempDir(),
 		c.SharedDir(),
 	} {

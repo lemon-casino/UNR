@@ -22,6 +22,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/guesttools"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/imagemarket"
 	"github.com/lemon-casino/UNR/internal/installer"
 	"github.com/lemon-casino/UNR/internal/installguide"
 	"github.com/lemon-casino/UNR/internal/mcp"
@@ -126,6 +127,9 @@ type App struct {
 	activityMu            sync.Mutex
 	activities            []ActivityItem
 	nextActivityID        uint64
+	imageMarketMu         sync.Mutex
+	imageCatalogCache     map[string]*imagemarket.CatalogResult
+	activeImageDownloads  map[string]string // relPath -> taskID
 	recentLogs            []string
 	needsSetup            bool
 	launch                cli.WindowArgs           // flags this window was started with (window_launch.go)
