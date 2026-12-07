@@ -1108,15 +1108,24 @@ export const VMPage: React.FC<Props> = ({
                   </Tip>
                 </h1>
               )}
-              {detail && (
-                <div className="vm-stage-sub mono">
-                  {displayName && <span>{name}</span>}
-                  {displayName && <span className="vm-stage-sep">·</span>}
-                  <span>{graphicsLabel(locale, detail, host)}</span>
-                  <span className="vm-stage-sep">·</span>
-                  <span>{controllerLabel(detail.disk_controller)}</span>
-                </div>
-              )}
+              {detail && (() => {
+                const ctl = controllerLabel(detail.disk_controller)
+                const parts = [
+                  displayName ? name : '',
+                  graphicsLabel(locale, detail, host),
+                  ctl && ctl !== '—' ? ctl : '',
+                ].filter(Boolean)
+                return parts.length > 0 ? (
+                  <div className="vm-stage-sub mono">
+                    {parts.map((part, idx) => (
+                      <React.Fragment key={idx}>
+                        {idx > 0 && <span className="vm-stage-sep">·</span>}
+                        <span>{part}</span>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                ) : null
+              })()}
             </div>
 
             <div className="vm-hero-actions">
