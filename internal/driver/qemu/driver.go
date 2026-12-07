@@ -1,0 +1,1047 @@
+package qemu
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/plugin"
+	"github.com/lemon-casino/UNR/internal/qmp"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
+)
+
+// Driver implements driver.Driver and driver.ActionDriver for a QEMU OSProfile.
+type Driver struct {
+	profile     OSProfile
+	getConfig   func() config.Config
+	inspectHost func(dataRoot string) host.Report
+}
+
+// NewDriver constructs a QEMU guest driver parameterized by profile.
+func NewDriver(profile OSProfile, getConfig func() config.Config) *Driver {
+	return &Driver{
+		profile:     profile,
+		getConfig:   getConfig,
+		inspectHost: host.Inspect,
+	}
+}
+
+// NewLinuxDriver constructs the built-in Linux VirtIO-GPU driver.
+func NewLinuxDriver(getConfig func() config.Config) *Driver {
+	return NewDriver(LinuxProfile(), getConfig)
+}
+
+func (d *Driver) ID() string                        { return d.profile.DriverID }
+func (d *Driver) DisplayName() plugin.LocalizedText { return d.profile.DisplayName }
+func (d *Driver) RuntimeKind() string               { return d.profile.RuntimeKind }
+func (d *Driver) RuntimeAPIRange() string           { return d.profile.RuntimeAPIRange }
+func (d *Driver) Capabilities() []string            { return append([]string(nil), d.profile.Capabilities...) }
+
+func (d *Driver) CreateSchema() *plugin.SettingsSchema {
+	if d.profile.CreateSchemaFn != nil {
+		return d.profile.CreateSchemaFn()
+	}
+	return nil
+}
+
+func (d *Driver) SettingsSchema() *plugin.SettingsSchema {
+	if d.profile.SettingsSchemaFn != nil {
+		return d.profile.SettingsSchemaFn()
+	}
+	return nil
+}
+
+func (d *Driver) config() config.Config {
+	if d.getConfig != nil {
+		return d.getConfig()
+	}
+	return *config.Default()
+}
+
+func (d *Driver) resolveRuntime() (config.Config, rt.Installed, error) {
+	cfg := d.config()
+	inst, err := rt.ResolveForKind(&cfg, d.profile.RuntimeKind)
+	if err != nil {
+		return cfg, rt.Installed{}, err
+	}
+	if err := rt.CheckCompatibility(d.profile.RuntimeKind, d.profile.RuntimeAPIRange, *inst); err != nil {
+		return cfg, rt.Installed{}, err
+	}
+	return cfg, *inst, nil
+}
+
+func (d *Driver) vmsRoot() string {
+	cfg := d.config()
+	return cfg.QemuVMsDir()
+}
+
+func (d *Driver) vmDir(name string) string {
+	return filepath.Join(d.vmsRoot(), name)
+}
+
+func qemuImageSuffix() string {
+	if runtime.GOOS == "windows" {
+		return "qemu-system-x86_64.exe"
+	}
+	return ""
+}
+
+func (d *Driver) liveState(vmDir string) (state string, pid *int, rtState RuntimeState) {
+	st, err := ReadRuntimeState(vmDir)
+	if err != nil || st.PID <= 0 {
+		return "stopped", nil, RuntimeState{}
+	}
+	if isProcessAlive(st.PID, qemuImageSuffix()) {
+		p := st.PID
+		return "running", &p, st
+	}
+	ClearRuntimeState(vmDir)
+	return "stopped", nil, RuntimeState{}
+}
+
+func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) driver.VMInfo {
+	state, pid, rtState := d.liveState(vmDir)
+	diskPath := vmCfg.DiskPath(vmDir)
+	diskSummary := vmCfg.DiskSize
+	if probeDisk {
+		if info := d.describeDisk(diskPath, vmCfg.DiskSize); info != "" {
+			diskSummary = info
+		}
+	}
+	effectiveGfx := vmCfg.Graphics
+	if rtState.EffectiveGraphics != "" {
+		effectiveGfx = rtState.EffectiveGraphics
+	}
+	qmpSock := rtState.QMPSocket
+	if qmpSock == "" {
+		cfg := d.config()
+		qmpSock = QMPSocketPath(vmDir, cfg.TempDir(), vmCfg.Name)
+	}
+	data := map[string]any{
+		"os_kind":            vmCfg.OSKind,
+		"firmware":           vmCfg.Firmware,
+		"graphics":           vmCfg.Graphics,
+		"effective_graphics": effectiveGfx,
+		"hostmem":            vmCfg.HostMem,
+		"iso_path":           vmCfg.ISOPath,
+		"cloud_init_iso":     vmCfg.CloudInitISO,
+		"network":            vmCfg.Network,
+		"ssh_port":           vmCfg.SSHPort,
+		"audio":              vmCfg.Audio,
+		"clipboard":          vmCfg.Clipboard,
+		"extra_args":         vmCfg.ExtraArgs,
+		"disk_path":          diskPath,
+		"disk_size":          vmCfg.DiskSize,
+		"qmp_socket":         qmpSock,
+		"runtime_commit":     rtState.RuntimeCommit,
+		"created_at":         vmCfg.CreatedAt,
+	}
+	return driver.VMInfo{
+		Name:         vmCfg.Name,
+		DriverID:     d.ID(),
+		DriverName:   d.profile.DisplayName.EnUS,
+		State:        state,
+		PID:          pid,
+		CPUs:         vmCfg.CPUs,
+		Memory:       vmCfg.Memory,
+		DiskSummary:  diskSummary,
+		Directory:    vmDir,
+		Capabilities: d.Capabilities(),
+		DriverData:   data,
+	}
+}
+
+func (d *Driver) List(_ context.Context) ([]driver.VMInfo, error) {
+	root := d.vmsRoot()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []driver.VMInfo
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, e.Name())
+		vmCfg, err := ReadVMConfig(dir)
+		if err != nil {
+			continue
+		}
+		owner := vmCfg.DriverID
+		if owner == "" {
+			owner = driver.ReadOwnerDriver(dir)
+		}
+		if owner != d.ID() {
+			continue
+		}
+		if vmCfg.Name == "" {
+			vmCfg.Name = e.Name()
+		}
+		out = append(out, d.buildVMInfo(dir, vmCfg, false))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (d *Driver) Show(_ context.Context, name string) (driver.VMInfo, error) {
+	if err := ValidateName(name); err != nil {
+		return driver.VMInfo{}, err
+	}
+	dir := d.vmDir(name)
+	vmCfg, err := ReadVMConfig(dir)
+	if err != nil {
+		return driver.VMInfo{}, fmt.Errorf("VM %q not found: %w", name, err)
+	}
+	if vmCfg.DriverID != "" && vmCfg.DriverID != d.ID() {
+		return driver.VMInfo{}, fmt.Errorf("VM %q belongs to driver %q, not %q", name, vmCfg.DriverID, d.ID())
+	}
+	if vmCfg.Name == "" {
+		vmCfg.Name = name
+	}
+	return d.buildVMInfo(dir, vmCfg, true), nil
+}
+
+func (d *Driver) ValidateCreate(_ context.Context, req driver.CreateRequest) []driver.ValidationIssue {
+	var issues []driver.ValidationIssue
+	name := strings.TrimSpace(req.Name)
+	if err := ValidateName(name); err != nil {
+		issues = append(issues, driver.ValidationIssue{Field: "name", Message: err.Error()})
+	} else {
+		dir := strings.TrimSpace(req.Dir)
+		if dir == "" {
+			dir = d.vmDir(name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, vmConfigFile)); err == nil {
+			issues = append(issues, driver.ValidationIssue{Field: "name", Message: fmt.Sprintf("VM %q already exists", name)})
+		}
+	}
+
+	opts := req.Options
+	cpus := optInt(opts, "cpus", d.profile.DefaultCPUs)
+	if cpus < 1 || cpus > 64 {
+		issues = append(issues, driver.ValidationIssue{Field: "cpus", Message: "CPUs must be between 1 and 64"})
+	}
+	memRaw := optString(opts, "memory", d.profile.DefaultMemory)
+	if mib, err := ParseSizeMiB(memRaw); err != nil || mib < 512 {
+		issues = append(issues, driver.ValidationIssue{Field: "memory", Message: "Memory must be at least 512M (e.g. 4G)"})
+	}
+	diskRaw := optString(opts, "disk_size", d.profile.DefaultDiskSize)
+	if mib, err := ParseSizeMiB(diskRaw); err != nil || mib < 4096 {
+		issues = append(issues, driver.ValidationIssue{Field: "disk_size", Message: "Disk size must be at least 4G (e.g. 40G)"})
+	}
+	fw := strings.ToLower(optString(opts, "firmware", d.profile.DefaultFirmware))
+	if fw != "uefi" && fw != "bios" {
+		issues = append(issues, driver.ValidationIssue{Field: "firmware", Message: "Firmware must be uefi or bios"})
+	}
+	gfx := strings.ToLower(optString(opts, "graphics", d.profile.DefaultGraphics))
+	if gfx != "venus" && gfx != "virgl" && gfx != "safe2d" {
+		issues = append(issues, driver.ValidationIssue{Field: "graphics", Message: "Graphics must be venus, virgl, or safe2d"})
+	}
+	if iso := strings.TrimSpace(optString(opts, "iso_path", "")); iso != "" {
+		if st, err := os.Stat(iso); err != nil || st.IsDir() {
+			issues = append(issues, driver.ValidationIssue{Field: "iso_path", Message: fmt.Sprintf("ISO file not found: %s", iso)})
+		}
+	}
+	if img := strings.TrimSpace(optString(opts, "cloud_image", "")); img != "" {
+		if st, err := os.Stat(img); err != nil || st.IsDir() {
+			issues = append(issues, driver.ValidationIssue{Field: "cloud_image", Message: fmt.Sprintf("Cloud image file not found: %s", img)})
+		}
+	}
+	sshPort := optInt(opts, "ssh_port", 2222)
+	if sshPort < 0 || sshPort > 65535 || (sshPort > 0 && sshPort < 1024) {
+		issues = append(issues, driver.ValidationIssue{Field: "ssh_port", Message: "SSH port must be 0 (off) or 1024-65535"})
+	}
+	return issues
+}
+
+func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, stderr io.Writer) error {
+	if issues := d.ValidateCreate(ctx, req); len(issues) > 0 {
+		return errors.New(issues[0].Message)
+	}
+	cfg, inst, err := d.resolveRuntime()
+	if err != nil {
+		return fmt.Errorf("resolve %s runtime: %w", d.profile.RuntimeKind, err)
+	}
+
+	name := strings.TrimSpace(req.Name)
+	vmDir := strings.TrimSpace(req.Dir)
+	if vmDir == "" {
+		vmDir = d.vmDir(name)
+	}
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		return err
+	}
+	cleanupOnErr := true
+	defer func() {
+		if cleanupOnErr {
+			_ = os.RemoveAll(vmDir)
+		}
+	}()
+
+	opts := req.Options
+	cpus := optInt(opts, "cpus", d.profile.DefaultCPUs)
+	memNorm, err := NormalizeQemuSize(optString(opts, "memory", d.profile.DefaultMemory))
+	if err != nil {
+		return err
+	}
+	diskNorm, err := NormalizeQemuSize(optString(opts, "disk_size", d.profile.DefaultDiskSize))
+	if err != nil {
+		return err
+	}
+	fw := strings.ToLower(optString(opts, "firmware", d.profile.DefaultFirmware))
+	gfx := strings.ToLower(optString(opts, "graphics", d.profile.DefaultGraphics))
+	hostmem := strings.ToUpper(optString(opts, "hostmem", d.profile.DefaultHostMem))
+	if hostmem == "" {
+		hostmem = d.profile.DefaultHostMem
+	}
+	isoPath := strings.TrimSpace(optString(opts, "iso_path", ""))
+	cloudImage := strings.TrimSpace(optString(opts, "cloud_image", ""))
+	sshPort := optInt(opts, "ssh_port", 2222)
+	network := optBool(opts, "network", d.profile.DefaultNetwork)
+	audio := optBool(opts, "audio", d.profile.DefaultAudio)
+	clipboard := optBool(opts, "clipboard", d.profile.DefaultClipboard)
+	extraArgs := strings.TrimSpace(optString(opts, "extra_args", ""))
+
+	diskPath := filepath.Join(vmDir, defaultDisk)
+	if cloudImage != "" {
+		writeLine(stdout, fmt.Sprintf("Importing cloud image %s -> %s ...", cloudImage, diskPath))
+		if err := d.runQemuImg(ctx, &cfg, inst, stdout, stderr, "convert", "-O", "qcow2", cloudImage, diskPath); err != nil {
+			return fmt.Errorf("convert cloud image: %w", err)
+		}
+		if curBytes, ok := d.probeVirtualSize(ctx, &cfg, inst, diskPath); ok {
+			wantMiB, _ := ParseSizeMiB(diskNorm)
+			if wantMiB*1024*1024 > curBytes {
+				writeLine(stdout, fmt.Sprintf("Resizing cloud disk to %s ...", diskNorm))
+				if err := d.runQemuImg(ctx, &cfg, inst, stdout, stderr, "resize", diskPath, diskNorm); err != nil {
+					return fmt.Errorf("resize cloud image: %w", err)
+				}
+			}
+		}
+	} else {
+		writeLine(stdout, fmt.Sprintf("Creating qcow2 disk (%s) at %s ...", diskNorm, diskPath))
+		if err := d.runQemuImg(ctx, &cfg, inst, stdout, stderr, "create", "-f", "qcow2", diskPath, diskNorm); err != nil {
+			return fmt.Errorf("create qcow2 disk: %w", err)
+		}
+	}
+
+	ciUser := strings.TrimSpace(optString(opts, "cloud_init_user", ""))
+	ciPass := optString(opts, "cloud_init_password", "")
+	ciKey := strings.TrimSpace(optString(opts, "cloud_init_ssh_key", ""))
+	ciFile := ""
+	if d.profile.SupportsCloudInit && (cloudImage != "" || ciUser != "" || ciPass != "" || ciKey != "") {
+		if ciUser == "" {
+			ciUser = "linux"
+		}
+		ciPath := filepath.Join(vmDir, cloudInitFile)
+		if err := WriteNoCloudISO(ciPath, CloudInitOpts{
+			Hostname:  name,
+			Username:  ciUser,
+			Password:  ciPass,
+			SSHPubKey: ciKey,
+		}); err != nil {
+			return fmt.Errorf("generate cloud-init ISO: %w", err)
+		}
+		ciFile = cloudInitFile
+		writeLine(stdout, "Generated cloud-init NoCloud seed: "+ciPath)
+	}
+
+	if err := driver.WriteOwnerDriver(vmDir, d.ID()); err != nil {
+		return err
+	}
+	vmCfg := VMConfig{
+		SchemaVersion: 1,
+		Name:          name,
+		OSKind:        d.profile.OSKind,
+		DriverID:      d.ID(),
+		CPUs:          cpus,
+		Memory:        memNorm,
+		DiskFile:      defaultDisk,
+		DiskSize:      diskNorm,
+		Firmware:      fw,
+		Graphics:      gfx,
+		HostMem:       hostmem,
+		ISOPath:       isoPath,
+		CloudInitISO:  ciFile,
+		Network:       network,
+		SSHPort:       sshPort,
+		Audio:         audio,
+		Clipboard:     clipboard,
+		ExtraArgs:     extraArgs,
+		CreatedAt:     time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := WriteVMConfig(vmDir, vmCfg); err != nil {
+		return err
+	}
+	cleanupOnErr = false
+	writeLine(stdout, fmt.Sprintf("Created %s VM %q in %s", d.profile.OSKind, name, vmDir))
+	return nil
+}
+
+func (d *Driver) ValidateSet(_ context.Context, req driver.SetRequest) []driver.ValidationIssue {
+	var issues []driver.ValidationIssue
+	if err := ValidateName(req.Name); err != nil {
+		return []driver.ValidationIssue{{Field: "name", Message: err.Error()}}
+	}
+	if _, err := ReadVMConfig(d.vmDir(req.Name)); err != nil {
+		return []driver.ValidationIssue{{Field: "name", Message: fmt.Sprintf("VM %q not found", req.Name)}}
+	}
+	ch := req.Changes
+	if _, ok := ch["cpus"]; ok {
+		cpus := optInt(ch, "cpus", 0)
+		if cpus < 1 || cpus > 64 {
+			issues = append(issues, driver.ValidationIssue{Field: "cpus", Message: "CPUs must be between 1 and 64"})
+		}
+	}
+	if v, ok := ch["memory"]; ok {
+		if mib, err := ParseSizeMiB(fmt.Sprint(v)); err != nil || mib < 512 {
+			issues = append(issues, driver.ValidationIssue{Field: "memory", Message: "Memory must be at least 512M"})
+		}
+	}
+	if v, ok := ch["firmware"]; ok {
+		fw := strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
+		if fw != "uefi" && fw != "bios" {
+			issues = append(issues, driver.ValidationIssue{Field: "firmware", Message: "Firmware must be uefi or bios"})
+		}
+	}
+	if v, ok := ch["graphics"]; ok {
+		gfx := strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
+		if gfx != "venus" && gfx != "virgl" && gfx != "safe2d" {
+			issues = append(issues, driver.ValidationIssue{Field: "graphics", Message: "Graphics must be venus, virgl, or safe2d"})
+		}
+	}
+	if v, ok := ch["iso_path"]; ok {
+		iso := strings.TrimSpace(fmt.Sprint(v))
+		if iso != "" {
+			if st, err := os.Stat(iso); err != nil || st.IsDir() {
+				issues = append(issues, driver.ValidationIssue{Field: "iso_path", Message: fmt.Sprintf("ISO file not found: %s", iso)})
+			}
+		}
+	}
+	if _, ok := ch["ssh_port"]; ok {
+		p := optInt(ch, "ssh_port", -1)
+		if p < 0 || p > 65535 || (p > 0 && p < 1024) {
+			issues = append(issues, driver.ValidationIssue{Field: "ssh_port", Message: "SSH port must be 0 (off) or 1024-65535"})
+		}
+	}
+	return issues
+}
+
+func (d *Driver) Set(ctx context.Context, req driver.SetRequest, stdout, _ io.Writer) error {
+	if issues := d.ValidateSet(ctx, req); len(issues) > 0 {
+		return errors.New(issues[0].Message)
+	}
+	dir := d.vmDir(req.Name)
+	vmCfg, err := ReadVMConfig(dir)
+	if err != nil {
+		return err
+	}
+	ch := req.Changes
+	if _, ok := ch["cpus"]; ok {
+		vmCfg.CPUs = optInt(ch, "cpus", vmCfg.CPUs)
+	}
+	if v, ok := ch["memory"]; ok {
+		norm, err := NormalizeQemuSize(fmt.Sprint(v))
+		if err != nil {
+			return err
+		}
+		vmCfg.Memory = norm
+	}
+	if v, ok := ch["firmware"]; ok {
+		vmCfg.Firmware = strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
+	}
+	if v, ok := ch["graphics"]; ok {
+		vmCfg.Graphics = strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
+	}
+	if v, ok := ch["hostmem"]; ok {
+		if norm, err := NormalizeQemuSize(fmt.Sprint(v)); err == nil {
+			vmCfg.HostMem = norm
+		}
+	}
+	if v, ok := ch["iso_path"]; ok {
+		vmCfg.ISOPath = strings.TrimSpace(fmt.Sprint(v))
+	}
+	if _, ok := ch["network"]; ok {
+		vmCfg.Network = optBool(ch, "network", vmCfg.Network)
+	}
+	if _, ok := ch["ssh_port"]; ok {
+		vmCfg.SSHPort = optInt(ch, "ssh_port", vmCfg.SSHPort)
+	}
+	if _, ok := ch["audio"]; ok {
+		vmCfg.Audio = optBool(ch, "audio", vmCfg.Audio)
+	}
+	if _, ok := ch["clipboard"]; ok {
+		vmCfg.Clipboard = optBool(ch, "clipboard", vmCfg.Clipboard)
+	}
+	if v, ok := ch["extra_args"]; ok {
+		vmCfg.ExtraArgs = strings.TrimSpace(fmt.Sprint(v))
+	}
+	if err := WriteVMConfig(dir, vmCfg); err != nil {
+		return err
+	}
+	writeLine(stdout, fmt.Sprintf("Updated settings for VM %q", req.Name))
+	return nil
+}
+
+func (d *Driver) Start(ctx context.Context, name string, stdout, stderr io.Writer) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	dir := d.vmDir(name)
+	vmCfg, err := ReadVMConfig(dir)
+	if err != nil {
+		return fmt.Errorf("read VM config: %w", err)
+	}
+	if state, pid, _ := d.liveState(dir); state == "running" && pid != nil {
+		return fmt.Errorf("VM %q is already running (PID %d)", name, *pid)
+	}
+	cfg, inst, err := d.resolveRuntime()
+	if err != nil {
+		return fmt.Errorf("resolve %s runtime: %w", d.profile.RuntimeKind, err)
+	}
+	rep := host.Report{}
+	if d.inspectHost != nil {
+		rep = d.inspectHost(cfg.DataRoot)
+	}
+	spec, err := BuildLaunchSpec(&cfg, d.profile, inst, dir, vmCfg, rep)
+	if err != nil {
+		return err
+	}
+	for _, w := range spec.Warnings {
+		writeLine(stderr, "warning: "+w)
+	}
+
+	_ = os.MkdirAll(filepath.Dir(spec.QMPSocket), 0o755)
+	_ = os.Remove(spec.QMPSocket)
+
+	env := rt.BuildQemuChildEnv(&cfg, inst, spec.Env)
+	logPath := QemuLogPath(dir)
+	proc, err := startDetachedQemu(inst.QemuPath(), spec.Args, env, filepath.Dir(inst.QemuPath()), logPath)
+	if err != nil {
+		return fmt.Errorf("launch QEMU: %w", err)
+	}
+	// Briefly verify QEMU did not crash immediately on bad args / WHPX / DLL init.
+	deadline := time.Now().Add(450 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			break
+		}
+		if !isProcessAlive(proc.Pid, "") {
+			tail := readTailLines(logPath, 20)
+			if tail != "" {
+				return fmt.Errorf("QEMU exited immediately after launch:\n%s", tail)
+			}
+			return errors.New("QEMU exited immediately after launch")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	st := RuntimeState{
+		PID:               proc.Pid,
+		StartedAt:         time.Now().UTC().Format(time.RFC3339),
+		RuntimeCommit:     inst.Commit,
+		QMPSocket:         spec.QMPSocket,
+		EffectiveGraphics: spec.EffectiveGraphics,
+	}
+	if err := WriteRuntimeState(dir, st); err != nil {
+		return err
+	}
+	writeLine(stdout, fmt.Sprintf("Started %s VM %q (PID %d, graphics=%s, firmware=%s)",
+		d.profile.OSKind, name, proc.Pid, spec.EffectiveGraphics, vmCfg.Firmware))
+	return nil
+}
+
+func (d *Driver) Stop(ctx context.Context, name string, force bool, stdout, _ io.Writer) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	dir := d.vmDir(name)
+	state, pid, rtState := d.liveState(dir)
+	if state != "running" || pid == nil {
+		ClearRuntimeState(dir)
+		return nil
+	}
+	sock := rtState.QMPSocket
+	if !force && sock != "" {
+		writeLine(stdout, fmt.Sprintf("Sending ACPI shutdown to %q via QMP...", name))
+		qctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		conn, err := qmp.Dial(qctx, "unix", sock)
+		cancel()
+		if err == nil {
+			_ = conn.Execute("system_powerdown", nil)
+			_ = conn.Close()
+			waitDeadline := time.Now().Add(20 * time.Second)
+			for time.Now().Before(waitDeadline) {
+				if !isProcessAlive(*pid, qemuImageSuffix()) {
+					ClearRuntimeState(dir)
+					_ = os.Remove(sock)
+					writeLine(stdout, fmt.Sprintf("Stopped VM %q gracefully", name))
+					return nil
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(250 * time.Millisecond):
+				}
+			}
+		}
+	}
+	if sock != "" {
+		qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		if conn, err := qmp.Dial(qctx, "unix", sock); err == nil {
+			_ = conn.Execute("quit", nil)
+			_ = conn.Close()
+		}
+		cancel()
+		time.Sleep(300 * time.Millisecond)
+	}
+	if isProcessAlive(*pid, qemuImageSuffix()) {
+		if err := terminateProcess(*pid); err != nil {
+			return fmt.Errorf("terminate QEMU PID %d: %w", *pid, err)
+		}
+	}
+	ClearRuntimeState(dir)
+	if sock != "" {
+		_ = os.Remove(sock)
+	}
+	writeLine(stdout, fmt.Sprintf("Stopped VM %q", name))
+	return nil
+}
+
+func (d *Driver) Delete(_ context.Context, name string, keepFiles bool, stdout, _ io.Writer) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	dir := d.vmDir(name)
+	if state, _, _ := d.liveState(dir); state == "running" {
+		return fmt.Errorf("VM %q is running; stop it before deleting", name)
+	}
+	if keepFiles {
+		_ = os.Remove(filepath.Join(dir, vmConfigFile))
+		_ = os.Remove(filepath.Join(dir, driver.OwnerMarkerFile))
+		ClearRuntimeState(dir)
+		writeLine(stdout, fmt.Sprintf("Unregistered VM %q (kept disk files in %s)", name, dir))
+		return nil
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	writeLine(stdout, fmt.Sprintf("Deleted VM %q (%s)", name, dir))
+	return nil
+}
+
+// SnapshotEntry describes one qcow2 internal snapshot.
+type SnapshotEntry struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	VMSize  int64  `json:"vm_size,omitempty"`
+	DateSec int64  `json:"date_sec,omitempty"`
+}
+
+// InvokeAction implements driver.ActionDriver for storage, snapshot, clone, ISO and log ops.
+func (d *Driver) InvokeAction(ctx context.Context, vmName, action string, params map[string]any) (any, error) {
+	if err := ValidateName(vmName); err != nil {
+		return nil, err
+	}
+	dir := d.vmDir(vmName)
+	vmCfg, err := ReadVMConfig(dir)
+	if err != nil {
+		return nil, fmt.Errorf("VM %q not found: %w", vmName, err)
+	}
+	switch action {
+	case "eject_iso":
+		vmCfg.ISOPath = ""
+		if err := WriteVMConfig(dir, vmCfg); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ejected": true}, nil
+
+	case "attach_iso":
+		iso := strings.TrimSpace(optString(params, "iso_path", ""))
+		if iso != "" {
+			if st, err := os.Stat(iso); err != nil || st.IsDir() {
+				return nil, fmt.Errorf("ISO file not found: %s", iso)
+			}
+		}
+		vmCfg.ISOPath = iso
+		if err := WriteVMConfig(dir, vmCfg); err != nil {
+			return nil, err
+		}
+		return map[string]any{"iso_path": iso}, nil
+
+	case "read_logs":
+		lines := optInt(params, "lines", 200)
+		if lines <= 0 {
+			lines = 200
+		}
+		return readTailLines(QemuLogPath(dir), lines), nil
+
+	case "qmp_socket":
+		_, _, rtState := d.liveState(dir)
+		if rtState.QMPSocket != "" {
+			return rtState.QMPSocket, nil
+		}
+		cfg := d.config()
+		return QMPSocketPath(dir, cfg.TempDir(), vmName), nil
+
+	case "snapshot_list":
+		return d.listSnapshots(ctx, vmCfg.DiskPath(dir))
+
+	case "snapshot_create":
+		if st, _, _ := d.liveState(dir); st == "running" {
+			return nil, errors.New("stop the VM before creating a disk snapshot")
+		}
+		snap := strings.TrimSpace(optString(params, "snapshot", ""))
+		if snap == "" {
+			return nil, errors.New("snapshot name is required")
+		}
+		cfg, inst, err := d.resolveRuntime()
+		if err != nil {
+			return nil, err
+		}
+		if err := d.runQemuImg(ctx, &cfg, inst, io.Discard, io.Discard, "snapshot", "-c", snap, vmCfg.DiskPath(dir)); err != nil {
+			return nil, err
+		}
+		return map[string]any{"created": snap}, nil
+
+	case "snapshot_restore":
+		if st, _, _ := d.liveState(dir); st == "running" {
+			return nil, errors.New("stop the VM before restoring a disk snapshot")
+		}
+		snap := strings.TrimSpace(optString(params, "snapshot", ""))
+		if snap == "" {
+			return nil, errors.New("snapshot name is required")
+		}
+		cfg, inst, err := d.resolveRuntime()
+		if err != nil {
+			return nil, err
+		}
+		if err := d.runQemuImg(ctx, &cfg, inst, io.Discard, io.Discard, "snapshot", "-a", snap, vmCfg.DiskPath(dir)); err != nil {
+			return nil, err
+		}
+		return map[string]any{"restored": snap}, nil
+
+	case "snapshot_delete":
+		if st, _, _ := d.liveState(dir); st == "running" {
+			return nil, errors.New("stop the VM before deleting a disk snapshot")
+		}
+		snap := strings.TrimSpace(optString(params, "snapshot", ""))
+		if snap == "" {
+			return nil, errors.New("snapshot name is required")
+		}
+		cfg, inst, err := d.resolveRuntime()
+		if err != nil {
+			return nil, err
+		}
+		if err := d.runQemuImg(ctx, &cfg, inst, io.Discard, io.Discard, "snapshot", "-d", snap, vmCfg.DiskPath(dir)); err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": snap}, nil
+
+	case "clone_cow":
+		if st, _, _ := d.liveState(dir); st == "running" {
+			return nil, errors.New("stop the source VM before creating a CoW clone")
+		}
+		targetName := strings.TrimSpace(optString(params, "target_name", ""))
+		if err := ValidateName(targetName); err != nil {
+			return nil, err
+		}
+		targetDir := d.vmDir(targetName)
+		if _, err := os.Stat(filepath.Join(targetDir, vmConfigFile)); err == nil {
+			return nil, fmt.Errorf("target VM %q already exists", targetName)
+		}
+		cfg, inst, err := d.resolveRuntime()
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(targetDir, 0o755); err != nil {
+			return nil, err
+		}
+		srcDisk := vmCfg.DiskPath(dir)
+		dstDisk := filepath.Join(targetDir, defaultDisk)
+		if err := d.runQemuImg(ctx, &cfg, inst, io.Discard, io.Discard, "create", "-f", "qcow2", "-b", srcDisk, "-F", "qcow2", dstDisk); err != nil {
+			_ = os.RemoveAll(targetDir)
+			return nil, fmt.Errorf("create CoW clone disk: %w", err)
+		}
+		if srcVars := filepath.Join(dir, efiVarsFile); fileExists(srcVars) {
+			_ = copyFile(srcVars, filepath.Join(targetDir, efiVarsFile))
+		}
+		cloneCfg := vmCfg
+		cloneCfg.Name = targetName
+		cloneCfg.DiskFile = defaultDisk
+		cloneCfg.CloudInitISO = ""
+		if cloneCfg.SSHPort > 0 && cloneCfg.SSHPort < 65535 {
+			cloneCfg.SSHPort++
+		}
+		cloneCfg.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+		if err := driver.WriteOwnerDriver(targetDir, d.ID()); err != nil {
+			_ = os.RemoveAll(targetDir)
+			return nil, err
+		}
+		if err := WriteVMConfig(targetDir, cloneCfg); err != nil {
+			_ = os.RemoveAll(targetDir)
+			return nil, err
+		}
+		return map[string]any{"name": targetName, "dir": targetDir}, nil
+
+	case "resize_disk":
+		if st, _, _ := d.liveState(dir); st == "running" {
+			return nil, errors.New("stop the VM before resizing its disk")
+		}
+		sizeRaw := strings.TrimSpace(optString(params, "size", ""))
+		resizeArg, sizeMiB, isRelative, err := NormalizeResizeSpec(sizeRaw)
+		if err != nil {
+			return nil, err
+		}
+		cfg, inst, err := d.resolveRuntime()
+		if err != nil {
+			return nil, err
+		}
+		diskPath := vmCfg.DiskPath(dir)
+		if err := d.runQemuImg(ctx, &cfg, inst, io.Discard, io.Discard, "resize", diskPath, resizeArg); err != nil {
+			return nil, err
+		}
+		finalSize := resizeArg
+		if info, perr := d.probeImgInfo(ctx, &cfg, inst, diskPath); perr == nil && info.VirtualSize > 0 {
+			finalSize = FormatMiB(info.VirtualSize / (1024 * 1024))
+		} else if isRelative {
+			if curMiB, cerr := ParseSizeMiB(vmCfg.DiskSize); cerr == nil {
+				finalSize = FormatMiB(curMiB + sizeMiB)
+			}
+		}
+		vmCfg.DiskSize = finalSize
+		if err := WriteVMConfig(dir, vmCfg); err != nil {
+			return nil, err
+		}
+		return map[string]any{"size": finalSize}, nil
+
+	case "compact_disk":
+		if st, _, _ := d.liveState(dir); st == "running" {
+			return nil, errors.New("stop the VM before compacting its disk")
+		}
+		cfg, inst, err := d.resolveRuntime()
+		if err != nil {
+			return nil, err
+		}
+		diskPath := vmCfg.DiskPath(dir)
+		beforeInfo, _ := os.Stat(diskPath)
+		tmpDisk := diskPath + ".compact.tmp"
+		_ = os.Remove(tmpDisk)
+		if err := d.runQemuImg(ctx, &cfg, inst, io.Discard, io.Discard, "convert", "-O", "qcow2", diskPath, tmpDisk); err != nil {
+			_ = os.Remove(tmpDisk)
+			return nil, err
+		}
+		if err := os.Rename(tmpDisk, diskPath); err != nil {
+			_ = os.Remove(tmpDisk)
+			return nil, err
+		}
+		afterInfo, _ := os.Stat(diskPath)
+		var beforeBytes, afterBytes int64
+		if beforeInfo != nil {
+			beforeBytes = beforeInfo.Size()
+		}
+		if afterInfo != nil {
+			afterBytes = afterInfo.Size()
+		}
+		return map[string]any{
+			"before_bytes": beforeBytes,
+			"after_bytes":  afterBytes,
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("unsupported action %q for driver %s", action, d.ID())
+	}
+}
+
+func (d *Driver) runQemuImg(ctx context.Context, cfg *config.Config, inst rt.Installed, stdout, stderr io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, inst.QemuImgPath(), args...)
+	cmd.Env = rt.BuildQemuChildEnv(cfg, inst, nil)
+	applyHiddenCmdAttrs(cmd)
+	var errBuf bytes.Buffer
+	if stdout != nil {
+		cmd.Stdout = stdout
+	}
+	if stderr != nil {
+		cmd.Stderr = io.MultiWriter(stderr, &errBuf)
+	} else {
+		cmd.Stderr = &errBuf
+	}
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errBuf.String())
+		if msg != "" {
+			return fmt.Errorf("qemu-img %s: %s (%w)", strings.Join(args, " "), msg, err)
+		}
+		return fmt.Errorf("qemu-img %s: %w", strings.Join(args, " "), err)
+	}
+	return nil
+}
+
+type qemuImgInfoJSON struct {
+	VirtualSize int64 `json:"virtual-size"`
+	ActualSize  int64 `json:"actual-size"`
+	Snapshots   []struct {
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		VMSize  int64  `json:"vm-state-size"`
+		DateSec int64  `json:"date-sec"`
+	} `json:"snapshots"`
+}
+
+func (d *Driver) probeImgInfo(ctx context.Context, cfg *config.Config, inst rt.Installed, diskPath string) (qemuImgInfoJSON, error) {
+	var info qemuImgInfoJSON
+	cmd := exec.CommandContext(ctx, inst.QemuImgPath(), "info", "--output=json", diskPath)
+	cmd.Env = rt.BuildQemuChildEnv(cfg, inst, nil)
+	applyHiddenCmdAttrs(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return info, err
+	}
+	if err := json.Unmarshal(out, &info); err != nil {
+		return info, err
+	}
+	return info, nil
+}
+
+func (d *Driver) probeVirtualSize(ctx context.Context, cfg *config.Config, inst rt.Installed, diskPath string) (int64, bool) {
+	info, err := d.probeImgInfo(ctx, cfg, inst, diskPath)
+	if err != nil || info.VirtualSize <= 0 {
+		return 0, false
+	}
+	return info.VirtualSize, true
+}
+
+func (d *Driver) listSnapshots(ctx context.Context, diskPath string) ([]SnapshotEntry, error) {
+	cfg, inst, err := d.resolveRuntime()
+	if err != nil {
+		return nil, err
+	}
+	info, err := d.probeImgInfo(ctx, &cfg, inst, diskPath)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SnapshotEntry, 0, len(info.Snapshots))
+	for _, s := range info.Snapshots {
+		out = append(out, SnapshotEntry{
+			ID:      s.ID,
+			Name:    s.Name,
+			VMSize:  s.VMSize,
+			DateSec: s.DateSec,
+		})
+	}
+	return out, nil
+}
+
+func (d *Driver) describeDisk(diskPath, fallbackSize string) string {
+	st, err := os.Stat(diskPath)
+	if err != nil {
+		return fallbackSize
+	}
+	actualGiB := float64(st.Size()) / (1024 * 1024 * 1024)
+	if fallbackSize != "" {
+		return fmt.Sprintf("%.1f GiB / %s", actualGiB, fallbackSize)
+	}
+	return fmt.Sprintf("%.1f GiB", actualGiB)
+}
+
+func readTailLines(path string, maxLines int) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if maxLines > 0 && len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
+
+func writeLine(w io.Writer, line string) {
+	if w != nil {
+		_, _ = fmt.Fprintln(w, line)
+	}
+}
+
+func optString(m map[string]any, key, def string) string {
+	if m == nil {
+		return def
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return def
+	}
+	s := strings.TrimSpace(fmt.Sprint(v))
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+func optInt(m map[string]any, key string, def int) int {
+	if m == nil {
+		return def
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return def
+	}
+	switch t := v.(type) {
+	case int:
+		return t
+	case int64:
+		return int(t)
+	case float64:
+		return int(t)
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(t)); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func optBool(m map[string]any, key string, def bool) bool {
+	if m == nil {
+		return def
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return def
+	}
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		low := strings.ToLower(strings.TrimSpace(t))
+		if low == "true" || low == "1" || low == "yes" || low == "on" {
+			return true
+		}
+		if low == "false" || low == "0" || low == "no" || low == "off" {
+			return false
+		}
+	}
+	return def
+}

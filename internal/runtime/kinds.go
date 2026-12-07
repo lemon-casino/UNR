@@ -17,9 +17,17 @@ var reRuntimeKind = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 const (
 	// DefaultKind is the built-in macOS vGPU runtime kind.
 	DefaultKind = "reims-vgpu"
-	// DefaultRuntimeAPI is the baseline CLI/output contract version for reims-vgpu.
+	// KindQemuVirtio is the built-in VirtIO-GPU (Venus + VirGL) runtime kind for non-macOS VMs.
+	KindQemuVirtio = "qemu-virtio"
+	// DefaultRuntimeAPI is the baseline CLI/output contract version for built-in runtimes.
 	DefaultRuntimeAPI = "1.0.0"
 )
+
+// IsBuiltinKind reports whether kind is one of the official built-in runtime kinds.
+func IsBuiltinKind(kind string) bool {
+	k := strings.TrimSpace(kind)
+	return k == "" || strings.EqualFold(k, DefaultKind) || strings.EqualFold(k, KindQemuVirtio)
+}
 
 // KindSpec describes a registered runtime kind (e.g. "reims-vgpu", "qemu-ovmf").
 type KindSpec struct {
@@ -39,7 +47,7 @@ type KindRegistry struct {
 	kinds map[string]KindSpec
 }
 
-// NewKindRegistry creates a registry pre-populated with the built-in reims-vgpu kind.
+// NewKindRegistry creates a registry pre-populated with built-in runtime kinds.
 func NewKindRegistry() *KindRegistry {
 	kr := &KindRegistry{
 		kinds: make(map[string]KindSpec),
@@ -53,6 +61,16 @@ func NewKindRegistry() *KindRegistry {
 		DefaultAPIVersion: DefaultRuntimeAPI,
 		Builtin:           true,
 		PluginID:          "builtin.runtime.reims-vgpu",
+	}
+	kr.kinds[KindQemuVirtio] = KindSpec{
+		Kind:              KindQemuVirtio,
+		Name:              plugin.LocalizedText{ZhCN: "QEMU VirtIO-GPU 运行时", EnUS: "QEMU VirtIO-GPU Runtime"},
+		NameZh:            "QEMU VirtIO-GPU 运行时",
+		NameEn:            "QEMU VirtIO-GPU Runtime",
+		RequiredFiles:     []string{"qemu/bin/qemu-system-x86_64.exe", "qemu/bin/qemu-img.exe", "qemu/bin/libvirglrenderer-1.dll", "qemu/share/edk2-x86_64-code.fd"},
+		DefaultAPIVersion: DefaultRuntimeAPI,
+		Builtin:           true,
+		PluginID:          "builtin.runtime.qemu-virtio",
 	}
 	return kr
 }
@@ -264,8 +282,9 @@ func ResolveForKind(cfg *config.Config, kind string) (*Installed, error) {
 	if err != nil {
 		return nil, err
 	}
+	activeID := cfg.ActiveRuntimeForKind(kind)
 	for i := range list {
-		if list[i].Commit == cfg.ActiveRuntime || (kind+"/"+list[i].Commit) == cfg.ActiveRuntime {
+		if activeID != "" && (list[i].Commit == activeID || (kind+"/"+list[i].Commit) == activeID) {
 			return &list[i], nil
 		}
 	}

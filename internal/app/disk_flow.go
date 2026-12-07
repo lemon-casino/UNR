@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 	"github.com/lemon-casino/UNR/internal/vmstart"
@@ -15,6 +16,22 @@ import (
 // returns the macOS `diskutil` command needed to grow the APFS container inside
 // the guest.
 func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error) {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		ad, ok := drv.(driver.ActionDriver)
+		if !ok {
+			return reims.DiskResizeResult{}, fmt.Errorf("driver %s does not support disk resize", drv.ID())
+		}
+		a.emitLog(name, fmt.Sprintf("Resizing disk for %s (%s)...", name, strings.TrimSpace(newSize)))
+		if _, err := ad.InvokeAction(a.baseCtx(), name, "resize_disk", map[string]any{"size": strings.TrimSpace(newSize)}); err != nil {
+			return reims.DiskResizeResult{}, err
+		}
+		a.emitLog(name, fmt.Sprintf("Resized disk for %s to %s", name, strings.TrimSpace(newSize)))
+		a.wakePoll()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		}
+		return reims.DiskResizeResult{GuestExpandCmd: "sudo growpart /dev/vda 1 && sudo resize2fs /dev/vda1"}, nil
+	}
 	loc := a.locale()
 	cfgCopy := a.runtimeConfig()
 	cfgCopy.Locale = loc
@@ -81,6 +98,35 @@ func (a *App) OptimizeVMDisk(name string) (reims.DiskCompactResult, error) {
 }
 
 func (a *App) runCompactVMDisk(name string, opts reims.CompactDiskOptions) (reims.DiskCompactResult, error) {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		ad, ok := drv.(driver.ActionDriver)
+		if !ok {
+			return reims.DiskCompactResult{}, fmt.Errorf("driver %s does not support disk compact", drv.ID())
+		}
+		a.emitLog(name, "Compacting qcow2 disk to reclaim unused space...")
+		raw, err := ad.InvokeAction(a.baseCtx(), name, "compact_disk", nil)
+		if err != nil {
+			return reims.DiskCompactResult{}, err
+		}
+		var res reims.DiskCompactResult
+		if m, ok := raw.(map[string]any); ok {
+			if b, ok := m["before_bytes"].(int64); ok && b > 0 {
+				res.BeforeBytes = uint64(b)
+			}
+			if b, ok := m["after_bytes"].(int64); ok && b > 0 {
+				res.AfterBytes = uint64(b)
+			}
+			if res.BeforeBytes > res.AfterBytes {
+				res.ReclaimedBytes = res.BeforeBytes - res.AfterBytes
+			}
+		}
+		a.emitLog(name, fmt.Sprintf("Compacted disk for %s: %.2f GB -> %.2f GB", name, float64(res.BeforeBytes)/float64(1<<30), float64(res.AfterBytes)/float64(1<<30)))
+		a.wakePoll()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		}
+		return res, nil
+	}
 	loc := a.locale()
 	cfgCopy := a.runtimeConfig()
 	cfgCopy.Locale = loc

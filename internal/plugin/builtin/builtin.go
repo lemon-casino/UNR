@@ -31,7 +31,9 @@ const (
 	// IDDriverReimsMacOS is the guest driver ID of the reims macOS driver,
 	// recorded in VM ownership markers; the core plugin registers it.
 	IDDriverReimsMacOS = driver.BuiltinReimsMacOSDriverID
-	IDGuestTools       = "builtin.bridge.guest-tools"
+	// IDDriverQemuLinux is the guest driver ID of the built-in Linux VirtIO-GPU driver.
+	IDDriverQemuLinux = driver.BuiltinQemuLinuxDriverID
+	IDGuestTools      = "builtin.bridge.guest-tools"
 	IDClipboard        = "builtin.bridge.clipboard"
 	IDInput            = "builtin.input"
 	IDNpcapBridge      = "builtin.network.npcap"

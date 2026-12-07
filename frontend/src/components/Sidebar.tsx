@@ -129,11 +129,14 @@ export const Sidebar: React.FC<Props> = ({
             const transitioning = st === 'starting' || st === 'stopping' || st === 'suspending' || st === 'resuming'
             const busyAction = Object.prototype.hasOwnProperty.call(busyActions, vm.name) ? busyActions[vm.name] : undefined
             const vmBusy = !!busyAction
+            const isMacOS = !vm.driver_id || vm.driver_id === 'builtin.driver.reims-macos'
+            const hasGuestTools = isMacOS || (vm.capabilities ?? []).includes('guest_tools')
+            const vmCanSuspend = canSuspend && isMacOS
             const label = displayNames[vm.name] || vm.name
             const trigger = navBtn(
               vm.name,
               label,
-              <VersionArt shape="tile" major={macosMajors[vm.name] ?? null} name={label} />,
+              <VersionArt shape="tile" major={isMacOS ? (macosMajors[vm.name] ?? null) : null} osKind={vm.os_kind} name={label} />,
               'nav-icon-art',
               t(locale, `state_${st}` as I18nKey),
               statusKind(st),
@@ -189,7 +192,7 @@ export const Sidebar: React.FC<Props> = ({
                         <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'screenshot')}>
                           <Camera size={14} /> {tr('copyScreenshot')}
                         </Ctx.Item>
-                        {canSuspend && (
+                        {vmCanSuspend && (
                           <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'suspend')}>
                             <Pause size={14} /> {tr('suspend')}
                           </Ctx.Item>
@@ -211,9 +214,11 @@ export const Sidebar: React.FC<Props> = ({
                     <Ctx.Item className="menu-item" disabled={suspended || transitioning} onSelect={() => onVMContextAction(vm.name, 'settings')}>
                       <Settings size={14} /> {tr('settingsEllipsis')}
                     </Ctx.Item>
-                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'openSharedFolder')}>
-                      <FolderOpen size={14} /> {tr('openSharedFolder')}
-                    </Ctx.Item>
+                    {hasGuestTools && (
+                      <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'openSharedFolder')}>
+                        <FolderOpen size={14} /> {tr('openSharedFolder')}
+                      </Ctx.Item>
+                    )}
                     {stopped && (
                       <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'cloneVM')}>
                         <CopyPlus size={14} /> {tr('cloneVM')}

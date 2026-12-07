@@ -34,38 +34,59 @@ func (a *App) includeAlpha() bool {
 	return rt.NormalizeChannel(a.cfg.RuntimeChannel) == rt.ChannelAlpha
 }
 
-// remoteCache keeps the release list for a while: GitHub allows 60
-// unauthenticated API requests an hour, and the host page, first launch and
-// the CLI all ask for it.
-var remoteCache struct {
-	sync.Mutex
-	at    time.Time
+// remoteCache keeps the release list per runtime kind for a while: GitHub
+// allows 60 unauthenticated API requests an hour, and the host page, wizard,
+// first launch and CLI all ask for it.
+type remoteCacheKey struct {
+	kind  string
 	alpha bool
-	list  []rt.Remote
 }
+
+type remoteCacheEntry struct {
+	at   time.Time
+	list []rt.Remote
+}
+
+var remoteCache = struct {
+	sync.Mutex
+	entries map[remoteCacheKey]remoteCacheEntry
+}{entries: make(map[remoteCacheKey]remoteCacheEntry)}
 
 const remoteCacheTTL = 10 * time.Minute
 
-// ListRemoteRuntimes lists published runtimes for the configured channel.
+// ListRemoteRuntimes lists published default ("reims-vgpu") runtimes for the configured channel.
 func (a *App) ListRemoteRuntimes() ([]rt.Remote, error) {
-	alpha := a.includeAlpha()
+	return a.ListRemoteRuntimesForKind(rt.DefaultKind)
+}
+
+// ListRemoteRuntimesForKind lists published runtimes for kind ("reims-vgpu",
+// "qemu-virtio", or "" for all) on the configured channel.
+func (a *App) ListRemoteRuntimesForKind(kind string) ([]rt.Remote, error) {
+	return a.ListRemoteRuntimesForKindChannel(kind, a.includeAlpha())
+}
+
+// ListRemoteRuntimesForKindChannel lists published runtimes for kind with an
+// explicit includeAlpha toggle (e.g. showing available alpha qemu-virtio builds).
+func (a *App) ListRemoteRuntimesForKindChannel(kind string, includeAlpha bool) ([]rt.Remote, error) {
+	kind = strings.TrimSpace(kind)
+	key := remoteCacheKey{kind: kind, alpha: includeAlpha}
 	remoteCache.Lock()
 	defer remoteCache.Unlock()
-	if remoteCache.list != nil && remoteCache.alpha == alpha && time.Since(remoteCache.at) < remoteCacheTTL {
-		return remoteCache.list, nil
+	if ent, ok := remoteCache.entries[key]; ok && ent.list != nil && time.Since(ent.at) < remoteCacheTTL {
+		return ent.list, nil
 	}
-	list, err := rt.ListDefaultRemote(a.baseCtx(), alpha)
+	list, err := rt.ListDefaultRemoteForKind(a.baseCtx(), kind, includeAlpha)
 	if err != nil {
 		return nil, err
 	}
-	remoteCache.at, remoteCache.alpha, remoteCache.list = time.Now(), alpha, list
+	remoteCache.entries[key] = remoteCacheEntry{at: time.Now(), list: list}
 	return list, nil
 }
 
-// forgetRemoteRuntimes drops the cached list (after an install or a channel change).
+// forgetRemoteRuntimes drops all cached release lists (after an install or channel change).
 func forgetRemoteRuntimes() {
 	remoteCache.Lock()
-	remoteCache.list = nil
+	clear(remoteCache.entries)
 	remoteCache.Unlock()
 }
 
@@ -85,11 +106,15 @@ func (a *App) SetRuntimeChannel(channel string) error {
 	return nil
 }
 
-// InstallRuntimeOnline downloads, verifies and installs a published runtime
-// ("" or "latest" for the newest on the channel) and makes it active. It runs
-// in the background and returns the task ID; CancelTask pauses the download,
-// which resumes on the next install.
+// InstallRuntimeOnline downloads, verifies and installs a published reims-vgpu
+// runtime ("" or "latest" for the newest on the channel) and makes it active.
 func (a *App) InstallRuntimeOnline(commit string) (string, error) {
+	return a.InstallRuntimeOnlineForKind(rt.DefaultKind, commit)
+}
+
+// InstallRuntimeOnlineForKind downloads, verifies, installs, and activates a
+// published runtime for kind ("reims-vgpu" or "qemu-virtio").
+func (a *App) InstallRuntimeOnlineForKind(kind, commit string) (string, error) {
 	a.mu.Lock()
 	if a.needsSetup {
 		a.mu.Unlock()
@@ -98,9 +123,16 @@ func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 	cfg := *a.cfg
 	a.mu.Unlock()
 
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		kind = rt.DefaultKind
+	}
 	subject := strings.TrimSpace(commit)
 	if subject == "" {
 		subject = "latest"
+	}
+	if kind != rt.DefaultKind {
+		subject = kind + "/" + subject
 	}
 	for _, t := range tasks.list() {
 		if t.Kind == "runtime-install" && t.Status == TaskRunning {
@@ -112,7 +144,7 @@ func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 	id := tasks.start("runtime-install", subject, "", cancel)
 	go func() {
 		defer cancel()
-		res, err := a.installRuntime(ctx, &cfg, commit, id)
+		res, err := a.installRuntimeForKind(ctx, &cfg, kind, commit, id)
 		switch {
 		case err == nil:
 			tasks.finish(id, res, nil)
@@ -130,16 +162,17 @@ func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 	return id, nil
 }
 
-func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, taskID string) (string, error) {
+func (a *App) installRuntimeForKind(ctx context.Context, cfg *config.Config, kind, commit, taskID string) (string, error) {
 	src := rt.DefaultSource()
 	step := func(msg string) {
 		a.emitLog("runtime", msg)
 		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: msg, Percent: -1})
 	}
-	step("Looking up runtime releases")
+	step(fmt.Sprintf("Looking up %s runtime releases", kind))
 	// An explicit commit may be an alpha even on the stable channel: the
 	// user asked for it by name.
-	list, err := rt.ListDefaultRemote(ctx, rt.NormalizeChannel(cfg.RuntimeChannel) == rt.ChannelAlpha || (commit != "" && commit != "latest"))
+	includeAlpha := rt.NormalizeChannel(cfg.RuntimeChannel) == rt.ChannelAlpha || (commit != "" && commit != "latest")
+	list, err := rt.ListDefaultRemoteForKind(ctx, kind, includeAlpha)
 	if err != nil {
 		return "", err
 	}
@@ -148,7 +181,7 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 		return "", err
 	}
 
-	if !rt.IsInstalled(cfg, r.Commit) {
+	if !rt.IsInstalledForKind(cfg, kind, r.Commit) {
 		step("Downloading runtime " + r.Commit)
 		path, err := src.Download(ctx, *r, rt.DownloadsDir(cfg), func(done, total int64) {
 			tasks.update(taskID, installer.Update{
@@ -169,15 +202,18 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 		}
 		_ = os.Remove(path) // the unpacked runtime is what's kept
 		r.Commit = inst.Commit
+		if inst.Kind != "" {
+			kind = inst.Kind
+		}
 	}
 
-	if err := a.activateInstalledRuntime(cfg, r.Commit); err != nil {
+	if err := a.activateInstalledRuntimeForKind(cfg, kind, r.Commit); err != nil {
 		return "", err
 	}
 	if r.SourceRepo != "" {
-		a.emitLog("runtime", fmt.Sprintf("Runtime %s (%s, %s) installed and active", r.Commit, r.Channel, r.SourceRepo))
+		a.emitLog("runtime", fmt.Sprintf("Runtime %s/%s (%s, %s) installed and active", kind, r.Commit, r.Channel, r.SourceRepo))
 	} else {
-		a.emitLog("runtime", fmt.Sprintf("Runtime %s (%s) installed and active", r.Commit, r.Channel))
+		a.emitLog("runtime", fmt.Sprintf("Runtime %s/%s (%s) installed and active", kind, r.Commit, r.Channel))
 	}
 	return r.Commit, nil
 }

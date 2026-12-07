@@ -12,10 +12,11 @@ import (
 )
 
 type Config struct {
-	DataRoot      string      `json:"data_root"`
-	Locale        i18n.Locale `json:"locale"`
-	ActiveRuntime string      `json:"active_runtime,omitempty"`
-	AutoPinPCores bool        `json:"auto_pin_pcores"`
+	DataRoot       string            `json:"data_root"`
+	Locale         i18n.Locale       `json:"locale"`
+	ActiveRuntime  string            `json:"active_runtime,omitempty"`
+	ActiveRuntimes map[string]string `json:"active_runtimes,omitempty"`
+	AutoPinPCores  bool              `json:"auto_pin_pcores"`
 	DefaultGPU    string      `json:"default_gpu,omitempty"`
 	// RuntimeChannel is "stable" (default, also when empty) or "alpha":
 	// whether online install offers alpha runtimes (portable-runtime-spec.md §6).
@@ -52,6 +53,64 @@ func (c *Config) ShouldMinimizeToTray() bool {
 		return true
 	}
 	return *c.MinimizeToTray
+}
+
+// ActiveRuntimeForKind returns the active runtime commit for the given kind.
+// Legacy configs store the default "reims-vgpu" selection in ActiveRuntime.
+func (c *Config) ActiveRuntimeForKind(kind string) string {
+	if c == nil {
+		return ""
+	}
+	kind = strings.TrimSpace(kind)
+	if kind == "" || kind == "reims-vgpu" {
+		if c.ActiveRuntimes != nil {
+			if v := strings.TrimSpace(c.ActiveRuntimes["reims-vgpu"]); v != "" {
+				return v
+			}
+		}
+		return strings.TrimSpace(c.ActiveRuntime)
+	}
+	if c.ActiveRuntimes != nil {
+		if v := strings.TrimSpace(c.ActiveRuntimes[kind]); v != "" {
+			return v
+		}
+	}
+	prefix := kind + "/"
+	if strings.HasPrefix(c.ActiveRuntime, prefix) {
+		return strings.TrimSpace(strings.TrimPrefix(c.ActiveRuntime, prefix))
+	}
+	return ""
+}
+
+// SetActiveRuntimeForKind updates the active runtime selection for kind without
+// clobbering other runtime kinds.
+func (c *Config) SetActiveRuntimeForKind(kind, commit string) {
+	if c == nil {
+		return
+	}
+	kind = strings.TrimSpace(kind)
+	commit = strings.TrimSpace(commit)
+	if kind == "" || kind == "reims-vgpu" {
+		c.ActiveRuntime = commit
+		if c.ActiveRuntimes != nil {
+			if commit == "" {
+				delete(c.ActiveRuntimes, "reims-vgpu")
+			} else {
+				c.ActiveRuntimes["reims-vgpu"] = commit
+			}
+		}
+		return
+	}
+	if commit == "" {
+		if c.ActiveRuntimes != nil {
+			delete(c.ActiveRuntimes, kind)
+		}
+		return
+	}
+	if c.ActiveRuntimes == nil {
+		c.ActiveRuntimes = make(map[string]string)
+	}
+	c.ActiveRuntimes[kind] = commit
 }
 
 const ConfigFileName = "lemon-unr.json"
@@ -274,6 +333,7 @@ func Save(path string, cfg *Config) error {
 func (c *Config) RuntimesDir() string  { return filepath.Join(c.DataRoot, "runtimes") }
 func (c *Config) XDGConfigDir() string { return filepath.Join(c.DataRoot, "config") }
 func (c *Config) XDGDataDir() string   { return filepath.Join(c.DataRoot, "data") }
+func (c *Config) QemuVMsDir() string   { return filepath.Join(c.XDGDataDir(), "qemu", "vms") }
 func (c *Config) XDGCacheDir() string  { return filepath.Join(c.DataRoot, "cache") }
 func (c *Config) ImagesDir() string { return filepath.Join(c.DataRoot, "images") }
 func (c *Config) TempDir() string   { return filepath.Join(c.DataRoot, "tmp") }

@@ -186,14 +186,17 @@ export const VMPage: React.FC<Props> = ({
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
+  const isMacOS = !detail?.driver_id || detail.driver_id === 'builtin.driver.reims-macos'
+  const hasCap = (c: string) => isMacOS || (detail?.capabilities ?? []).includes(c)
+  const vmCanSuspend = canSuspend && isMacOS
   const running = state === 'running'
   const suspended = state === 'suspended'
   const guestToolsLocked = suspended || state === 'suspending' || state === 'resuming'
   const resumeHintId = useId()
   const guestToolsHintId = useId()
-  const installing = !!detail && (detail.has_installer || detail.recovery_mode)
+  const installing = isMacOS && !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
-  const canUseHostDNS = !!detail && !installing && !detail.guest_tools_disabled && state !== 'broken'
+  const canUseHostDNS = isMacOS && !!detail && !installing && !detail.guest_tools_disabled && state !== 'broken'
   // Polled here rather than in App so each tick re-renders only this page.
   const stats = useVMStats(name, running)
 
@@ -605,7 +608,7 @@ export const VMPage: React.FC<Props> = ({
     )
     secondary = (
       <>
-        {canSuspend && (
+        {vmCanSuspend && (
           <Button icon={<Pause size={13} aria-hidden="true" />} busy={busyAction === 'suspend'} disabled={busy} onClick={() => onAction('suspend')}>
             {tr('suspend')}
           </Button>
@@ -699,18 +702,33 @@ export const VMPage: React.FC<Props> = ({
           )}
           {detail && (
             <>
-              {installing ? (
-                <Menu.Item className="menu-item" disabled={busy || suspended || transitioning} onSelect={() => onAction('finishInstall')}>
-                  <LifeBuoy size={14} /> {tr('finishInstall')}
-                </Menu.Item>
+              {isMacOS ? (
+                installing ? (
+                  <Menu.Item className="menu-item" disabled={busy || suspended || transitioning} onSelect={() => onAction('finishInstall')}>
+                    <LifeBuoy size={14} /> {tr('finishInstall')}
+                  </Menu.Item>
+                ) : (
+                  <>
+                    <Menu.Item className="menu-item" disabled={busy || suspended || transitioning} onSelect={() => onAction('enterRecovery')}>
+                      <LifeBuoy size={14} /> {tr('enterRecovery')}
+                    </Menu.Item>
+                    <Menu.Item className="menu-item" disabled={running || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
+                      <CopyPlus size={14} /> {tr('cloneVM')}
+                    </Menu.Item>
+                  </>
+                )
               ) : (
                 <>
-                  <Menu.Item className="menu-item" disabled={busy || suspended || transitioning} onSelect={() => onAction('enterRecovery')}>
-                    <LifeBuoy size={14} /> {tr('enterRecovery')}
-                  </Menu.Item>
-                  <Menu.Item className="menu-item" disabled={running || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
-                    <CopyPlus size={14} /> {tr('cloneVM')}
-                  </Menu.Item>
+                  {detail.has_installer && (
+                    <Menu.Item className="menu-item" disabled={busy || transitioning} onSelect={() => onAction('eject')}>
+                      <Disc size={14} /> {tr('isoEjectBtn')}
+                    </Menu.Item>
+                  )}
+                  {hasCap('cow_clone') && (
+                    <Menu.Item className="menu-item" disabled={running || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
+                      <CopyPlus size={14} /> {tr('cloneVM')}
+                    </Menu.Item>
+                  )}
                 </>
               )}
               <Menu.Item className="menu-item" onSelect={onOpenAffinity}>
@@ -885,12 +903,12 @@ export const VMPage: React.FC<Props> = ({
           <span data-rg-slot="vm.preview.br" className="rg-preview-anchor br" />
         <VMScreen
           thumb={thumb}
-          art={<VersionArt shape="screen" className="vm-screen-art" major={macosMajor} name={shownName} />}
+          art={<VersionArt shape="screen" className="vm-screen-art" major={isMacOS ? macosMajor : null} osKind={detail?.os_kind} name={shownName} />}
           running={running}
           startLabel={suspended ? tr('resume') : tr('start')}
           showLabel={tr('showWindow')}
           shotLabel={tr('copyScreenshot')}
-          onStart={!busy && (state === 'stopped' || (suspended && canSuspend)) ? () => onAction(suspended ? 'resume' : 'start') : undefined}
+          onStart={!busy && (state === 'stopped' || (suspended && vmCanSuspend)) ? () => onAction(suspended ? 'resume' : 'start') : undefined}
           onShow={running && !busy ? () => onAction('focus') : undefined}
           onScreenshot={running && !busy ? () => onAction('screenshot') : undefined}
         />
@@ -1039,7 +1057,19 @@ export const VMPage: React.FC<Props> = ({
         </div>
       )}
 
-      {detail && !detail.has_installer && detail.disk_controller === 'ahci' && (
+      {detail && !isMacOS && detail.has_installer && (
+        <div className="notice notice-info">
+          <span className="notice-main">
+            <Disc size={15} className="notice-icon" aria-hidden="true" />
+            <span>{tr('isoAttachedNotice', { file: (detail.installer_path ?? '').split(/[\\/]/).pop() || detail.installer_path || '' })}</span>
+          </span>
+          <Button busy={busyAction === 'eject'} disabled={busy} onClick={() => onAction('eject')}>
+            {tr('isoEjectBtn')}
+          </Button>
+        </div>
+      )}
+
+      {detail && isMacOS && !detail.has_installer && detail.disk_controller === 'ahci' && (
         <div className="notice notice-info">
           <span className="notice-main">
             <Info size={15} className="notice-icon" aria-hidden="true" />
@@ -1172,7 +1202,7 @@ export const VMPage: React.FC<Props> = ({
       })()}
 
       {detail && (() => {
-        const tools = !installing
+        const tools = hasCap('guest_tools') && !installing
         if (!tools && detail.ssh_port <= 0) return null
         const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''

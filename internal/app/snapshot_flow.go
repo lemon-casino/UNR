@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/i18n"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
@@ -15,6 +16,17 @@ import (
 
 // ListSnapshots returns all internal qcow2 restore points for a VM, newest first.
 func (a *App) ListSnapshots(name string) ([]reims.DiskSnapshot, error) {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		ad, ok := drv.(driver.ActionDriver)
+		if !ok {
+			return nil, nil
+		}
+		raw, err := ad.InvokeAction(a.baseCtx(), name, "snapshot_list", nil)
+		if err != nil {
+			return nil, err
+		}
+		return decodeDriverSnapshots(raw), nil
+	}
 	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
@@ -65,6 +77,28 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	}
 	if _, err := reims.ValidateSnapshotName(cleanSnap); err != nil {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_INVALID", "err.snapshot.name_invalid", nil, err)
+	}
+
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		ad, ok := drv.(driver.ActionDriver)
+		if !ok {
+			return fmt.Errorf("driver %s does not support snapshots", drv.ID())
+		}
+		action := "snapshot_create"
+		switch flag {
+		case "-a":
+			action = "snapshot_restore"
+		case "-d":
+			action = "snapshot_delete"
+		}
+		if _, err := ad.InvokeAction(a.baseCtx(), name, action, map[string]any{"snapshot": cleanSnap}); err != nil {
+			return err
+		}
+		a.emitLog(name, fmt.Sprintf("%s %q", verb, cleanSnap))
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		}
+		return nil
 	}
 
 	cfgCopy := a.runtimeConfig()

@@ -19,6 +19,8 @@ import (
 const (
 	// BuiltinReimsMacOSDriverID is the default driver for all unmarked/existing VMs.
 	BuiltinReimsMacOSDriverID = "builtin.driver.reims-macos"
+	// BuiltinQemuLinuxDriverID is the built-in VirtIO-GPU Linux driver.
+	BuiltinQemuLinuxDriverID = "builtin.driver.qemu-linux"
 	// OwnerMarkerFile persists the owning driver ID inside a VM directory.
 	OwnerMarkerFile = ".lemon-unr-driver"
 )
@@ -36,6 +38,11 @@ const (
 	CapRecovery   = "recovery"
 	CapCloudInit  = "cloud_init"
 	CapUEFIISO    = "uefi_iso"
+	CapVirtioGPU  = "virtio_gpu"
+	CapClipboard  = "clipboard"
+	CapADB        = "adb"
+	CapRDP        = "rdp"
+	CapVirtioWin  = "virtio_win"
 )
 
 // ValidationIssue reports a field-level validation error before Create/Set.
@@ -162,16 +169,53 @@ func WriteOwnerDriver(vmDir, driverID string) error {
 // Router aggregates active guest drivers from the plugin Registry and routes
 // VM operations by ownership (§5.3).
 type Router struct {
-	reg       *plugin.Registry
-	vmRootDir func() string // optional directory to scan orphaned/unavailable driver VMs
+	reg        *plugin.Registry
+	vmRootDirs []func() string // optional directories to scan orphaned/unavailable driver VMs
 }
 
 // NewRouter creates a driver Router backed by reg.
 func NewRouter(reg *plugin.Registry, vmRootDir func() string) *Router {
-	return &Router{reg: reg, vmRootDir: vmRootDir}
+	r := &Router{reg: reg}
+	if vmRootDir != nil {
+		r.vmRootDirs = append(r.vmRootDirs, vmRootDir)
+	}
+	return r
 }
 
-// Drivers returns all active Guest Drivers sorted with builtin first.
+// AddVMRootDir appends an additional VM root directory to scan for unavailable
+// drivers (e.g. <DataRoot>/data/qemu/vms alongside <DataRoot>/data/reims/vms).
+func (rt *Router) AddVMRootDir(fn func() string) {
+	if rt != nil && fn != nil {
+		rt.vmRootDirs = append(rt.vmRootDirs, fn)
+	}
+}
+
+func (rt *Router) rootDirs() []string {
+	if rt == nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool, len(rt.vmRootDirs))
+	for _, fn := range rt.vmRootDirs {
+		if fn == nil {
+			continue
+		}
+		dir := strings.TrimSpace(fn())
+		if dir == "" {
+			continue
+		}
+		clean := filepath.Clean(dir)
+		if seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		out = append(out, clean)
+	}
+	return out
+}
+
+// Drivers returns all active Guest Drivers sorted with built-in drivers first
+// (macOS first, then other built-ins alphabetically, then third-party drivers).
 func (rt *Router) Drivers() []Driver {
 	if rt == nil || rt.reg == nil {
 		return nil
@@ -184,8 +228,14 @@ func (rt *Router) Drivers() []Driver {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
-		bi := out[i].ID() == BuiltinReimsMacOSDriverID
-		bj := out[j].ID() == BuiltinReimsMacOSDriverID
+		if out[i].ID() == BuiltinReimsMacOSDriverID {
+			return true
+		}
+		if out[j].ID() == BuiltinReimsMacOSDriverID {
+			return false
+		}
+		bi := strings.HasPrefix(out[i].ID(), "builtin.")
+		bj := strings.HasPrefix(out[j].ID(), "builtin.")
 		if bi != bj {
 			return bi
 		}
@@ -207,7 +257,7 @@ func (rt *Router) Summaries() []DriverSummary {
 			Capabilities:    d.Capabilities(),
 			CreateSchema:    d.CreateSchema(),
 			SettingsSchema:  d.SettingsSchema(),
-			Builtin:         d.ID() == BuiltinReimsMacOSDriverID,
+			Builtin:         strings.HasPrefix(d.ID(), "builtin."),
 		})
 	}
 	return out
@@ -257,31 +307,29 @@ func (rt *Router) ListAllVMs(ctx context.Context) ([]VMInfo, error) {
 		}
 	}
 
-	// Scan vmRootDir for VMs whose driver is disabled/missing so they show as
+	// Scan vmRootDirs for VMs whose driver is disabled/missing so they show as
 	// driver_unavailable without breaking other VMs (§4.2).
-	if rt.vmRootDir != nil {
-		root := rt.vmRootDir()
-		if root != "" {
-			if entries, err := os.ReadDir(root); err == nil {
-				for _, e := range entries {
-					if !e.IsDir() || seen[strings.ToLower(e.Name())] {
-						continue
-					}
-					vmDir := filepath.Join(root, e.Name())
-					markerPath := filepath.Join(vmDir, OwnerMarkerFile)
-					if _, err := os.Stat(markerPath); err != nil {
-						continue
-					}
-					owner := ReadOwnerDriver(vmDir)
-					if _, ok := rt.reg.GuestDriver(owner); !ok {
-						out = append(out, VMInfo{
-							Name:              e.Name(),
-							DriverID:          owner,
-							State:             "driver_unavailable",
-							Directory:         vmDir,
-							DriverUnavailable: true,
-						})
-					}
+	for _, root := range rt.rootDirs() {
+		if entries, err := os.ReadDir(root); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() || seen[strings.ToLower(e.Name())] {
+					continue
+				}
+				vmDir := filepath.Join(root, e.Name())
+				markerPath := filepath.Join(vmDir, OwnerMarkerFile)
+				if _, err := os.Stat(markerPath); err != nil {
+					continue
+				}
+				owner := ReadOwnerDriver(vmDir)
+				if _, ok := rt.reg.GuestDriver(owner); !ok {
+					seen[strings.ToLower(e.Name())] = true
+					out = append(out, VMInfo{
+						Name:              e.Name(),
+						DriverID:          owner,
+						State:             "driver_unavailable",
+						Directory:         vmDir,
+						DriverUnavailable: true,
+					})
 				}
 			}
 		}
@@ -306,8 +354,8 @@ func (rt *Router) ResolveVM(ctx context.Context, vmName string) (Driver, VMInfo,
 		}
 	}
 	// Check whether it exists as an unavailable-driver VM.
-	if rt.vmRootDir != nil && vmName != "" && vmName != "." && vmName != ".." && !strings.ContainsAny(vmName, `/\`) && filepath.Base(vmName) == vmName {
-		if root := rt.vmRootDir(); root != "" {
+	if vmName != "" && vmName != "." && vmName != ".." && !strings.ContainsAny(vmName, `/\`) && filepath.Base(vmName) == vmName {
+		for _, root := range rt.rootDirs() {
 			vmDir := filepath.Join(root, vmName)
 			if _, err := os.Stat(filepath.Join(vmDir, OwnerMarkerFile)); err == nil {
 				owner := ReadOwnerDriver(vmDir)
@@ -340,18 +388,16 @@ func (rt *Router) CheckDriverInUse(ctx context.Context, driverID string) (bool, 
 			}
 		}
 	}
-	if rt.vmRootDir != nil {
-		if root := rt.vmRootDir(); root != "" {
-			if entries, err := os.ReadDir(root); err == nil {
-				for _, e := range entries {
-					if !e.IsDir() {
-						continue
-					}
-					vmDir := filepath.Join(root, e.Name())
-					if _, err := os.Stat(filepath.Join(vmDir, OwnerMarkerFile)); err == nil {
-						if ReadOwnerDriver(vmDir) == driverID {
-							return true, fmt.Sprintf("VM %s owned by %s", e.Name(), driverID), nil
-						}
+	for _, root := range rt.rootDirs() {
+		if entries, err := os.ReadDir(root); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				vmDir := filepath.Join(root, e.Name())
+				if _, err := os.Stat(filepath.Join(vmDir, OwnerMarkerFile)); err == nil {
+					if ReadOwnerDriver(vmDir) == driverID {
+						return true, fmt.Sprintf("VM %s owned by %s", e.Name(), driverID), nil
 					}
 				}
 			}

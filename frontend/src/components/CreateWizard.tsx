@@ -47,7 +47,7 @@ import {
   switchWizardGraphics,
   toggleWizardBorderless,
 } from '../lib/displayResolution'
-import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, ProvisionRequest, Release, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
+import { CachedInstaller, CreateOpts, DriverSummary, HostReport, InstalledRuntime, Locale, ProvisionRequest, Release, RemoteRuntime, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
 import { findActiveOfflineTask, taskInstallerPhase } from '../lib/tasks'
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
@@ -113,6 +113,10 @@ interface Props {
   captureSupported?: boolean
   tasks?: Task[]
   existingVMNames?: string[]
+  activeRuntimes?: Record<string, InstalledRuntime>
+  runtimeTask?: Task | null
+  onInstallRuntimeForKind?: (kind: string, commit: string) => void
+  onDriverCreated?: (name: string, startAfter: boolean) => void
   draft?: WizardDraft | null
   onClose: () => void
   /** Called with the cleaned payload; the caller runs the create in the background. */
@@ -141,7 +145,11 @@ const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideI
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported = false, captureSupported = false, tasks = [], existingVMNames = [], draft, onClose, onSubmit, onImported }) => {
+export const CreateWizard: React.FC<Props> = ({
+  locale, host, fixedModeSupported = false, captureSupported = false, tasks = [], existingVMNames = [],
+  activeRuntimes = {}, runtimeTask = null, onInstallRuntimeForKind, onDriverCreated,
+  draft, onClose, onSubmit, onImported,
+}) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [step, setStep] = useState(draft?.step ?? 1)
   // Once the user has reached the review step, keep validating so step markers stay current.
@@ -151,9 +159,15 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
   const [issues, setIssues] = useState<ValidationIssue[]>([])
   const [cmdPreview, setCmdPreview] = useState('')
   const [drivers, setDrivers] = useState<DriverSummary[]>([])
-  const [driverID, setDriverID] = useState(BUILTIN_MACOS_DRIVER)
+  const [driverID, setDriverID] = useState(() => (
+    !draft && !activeRuntimes['reims-vgpu'] && activeRuntimes['qemu-virtio']
+      ? 'builtin.driver.qemu-linux'
+      : BUILTIN_MACOS_DRIVER
+  ))
   const [driverOpts, setDriverOpts] = useState<Record<string, unknown>>({})
+  const [driverStartAfter, setDriverStartAfter] = useState(true)
   const [driverCreating, setDriverCreating] = useState(false)
+  const [driverRemoteRuntime, setDriverRemoteRuntime] = useState<RemoteRuntime | null>(null)
   const [importMode, setImportMode] = useState(false)
   const [importDir, setImportDir] = useState('')
   const [importInfo, setImportInfo] = useState<VMFolderInfo | null>(null)
@@ -171,6 +185,45 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
   }, [])
   const activeDriver = drivers.find((d) => d.id === driverID)
   const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && !!activeDriver
+  const driverRuntimeKind = activeDriver?.runtime_kind ?? ''
+  const driverRuntimeReady = !isCustomDriver || !driverRuntimeKind || !!activeRuntimes[driverRuntimeKind]
+  const driverRuntimeInstalling = !!runtimeTask && runtimeTask.status === 'running' && (
+    !driverRuntimeKind || runtimeTask.subject.startsWith(`${driverRuntimeKind}/`)
+  )
+
+  // Seed default option values and a sensible non-colliding VM name when selecting a non-macOS driver.
+  useEffect(() => {
+    if (!isCustomDriver || !activeDriver) return
+    const defaults: Record<string, unknown> = {}
+    const props = activeDriver.create_schema?.properties ?? {}
+    for (const [k, prop] of Object.entries(props)) {
+      if (prop.default !== undefined) defaults[k] = prop.default
+    }
+    setDriverOpts((prev) => ({ ...defaults, ...prev }))
+    setOpts((cur) => {
+      if (!cur.name || /^macos-/i.test(cur.name)) {
+        const taken = new Set(existingVMNames.map((n) => n.toLowerCase()))
+        let base = activeDriver.id.includes('linux') ? 'linux-vm' : 'guest-vm'
+        let cand = base
+        for (let i = 2; taken.has(cand.toLowerCase()); i++) cand = `${base}-${i}`
+        return { ...cur, name: cand }
+      }
+      return cur
+    })
+  }, [isCustomDriver, activeDriver?.id])
+
+  // Look up published runtime releases when a selected non-macOS driver needs its runtime installed.
+  useEffect(() => {
+    if (!isCustomDriver || !driverRuntimeKind || driverRuntimeReady) {
+      setDriverRemoteRuntime(null)
+      return
+    }
+    let live = true
+    api.ListRemoteRuntimesForKindChannel(driverRuntimeKind, true)
+      .then((list) => { if (live) setDriverRemoteRuntime(list?.[0] ?? null) })
+      .catch(() => { if (live) setDriverRemoteRuntime(null) })
+    return () => { live = false }
+  }, [isCustomDriver, driverRuntimeKind, driverRuntimeReady, runtimeTask?.status])
 
   const defaultGraphics = host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
   const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
@@ -472,10 +525,37 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
             )}
             {isCustomDriver ? (
               <div className="stack-3">
+                {!driverRuntimeReady && (
+                  <div className="notice notice-info">
+                    <span className="notice-main">
+                      <CircleAlert size={15} className="notice-icon" aria-hidden="true" />
+                      <span className="notice-text">
+                        <span className="notice-title">{tr('runtimeKindMissingNotice', { kind: driverRuntimeKind })}</span>
+                        {driverRemoteRuntime?.channel === 'alpha' && (
+                          <span className="notice-sub">{tr('runtimeKindAlphaHint')}</span>
+                        )}
+                      </span>
+                    </span>
+                    {onInstallRuntimeForKind && (
+                      <Button
+                        variant="primary"
+                        busy={driverRuntimeInstalling}
+                        disabled={driverRuntimeInstalling || !driverRemoteRuntime}
+                        onClick={() => onInstallRuntimeForKind(driverRuntimeKind, driverRemoteRuntime?.commit || 'latest')}
+                      >
+                        {tr(driverRemoteRuntime?.channel === 'alpha' ? 'runtimeKindEnableAlphaInstall' : 'runtimeKindInstallBtn')}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <SetGroup title={tr('wizardBasics')}>
                   <SetRow
                     title={tr('vmName')}
-                    control={<input className="input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
+                    control={<input className="input name-input" value={opts.name} onChange={(e) => set({ name: e.target.value })} spellCheck={false} />}
+                  />
+                  <SetRow
+                    title={tr('startAfterCreate')}
+                    control={<Switch label={tr('startAfterCreate')} checked={driverStartAfter} onChange={setDriverStartAfter} />}
                   />
                 </SetGroup>
                 {activeDriver.create_schema && (
@@ -485,6 +565,11 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                       schema={activeDriver.create_schema}
                       values={driverOpts}
                       onChange={setDriverOpts}
+                      onPickFile={async (key, title) => {
+                        const pattern = key === 'iso_path' ? '*.iso' : '*.qcow2;*.img;*.raw'
+                        const p = await api.PickFile(title, pattern)
+                        return p || null
+                      }}
                     />
                   </Suspense>
                 )}
@@ -1135,18 +1220,23 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
           <Button
             variant="primary"
             busy={driverCreating}
-            disabled={!opts.name.trim() || driverCreating}
+            disabled={!opts.name.trim() || driverCreating || !driverRuntimeReady}
             onClick={async () => {
               setDriverCreating(true)
               setErr('')
+              const createdName = opts.name.trim()
               try {
                 await api.CreateVMWithDriver({
                   driver_id: driverID,
-                  name: opts.name.trim(),
+                  name: createdName,
                   dir: opts.dir,
                   options: driverOpts,
                 })
-                onClose()
+                if (onDriverCreated) {
+                  onDriverCreated(createdName, driverStartAfter)
+                } else {
+                  onClose()
+                }
               } catch (e) {
                 setErr(parseAppError(e).summary)
               } finally {

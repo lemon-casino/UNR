@@ -62,8 +62,9 @@ type AppState struct {
 	Config         *config.Config             `json:"config"`
 	Host           host.Report                `json:"host"`
 	Optimizations  []host.Optimization        `json:"optimizations"`
-	Runtimes       []rt.Installed             `json:"runtimes"`
+	Runtimes                []rt.Installed             `json:"runtimes"`
 	ActiveRuntime           *rt.Installed              `json:"active_runtime,omitempty"`
+	ActiveRuntimes          map[string]*rt.Installed   `json:"active_runtimes,omitempty"`
 	RuntimeCaptureSupported bool                       `json:"runtime_capture_supported"`
 	CanSuspend              bool                       `json:"can_suspend"`
 	CurrentAgentVersion     int                        `json:"current_agent_version"`
@@ -362,15 +363,10 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		a.mu.Unlock()
 		timer.Reset(next)
-		c, err := a.client()
+		vms, err := a.listVMsInternal(ctx)
 		if err != nil {
 			continue
 		}
-		vms, err := c.List(ctx)
-		if err != nil {
-			continue
-		}
-		enrichVMListStates(vms)
 		a.syncComputerUseOwnership(vms)
 		watchExits(ctx, vms, exitWatched, a.wakePoll)
 		type pinCandidate struct {
@@ -516,8 +512,9 @@ func (a *App) pollVMs(ctx context.Context) {
 			}
 		}
 		shownDetails := make(map[string]reims.VMDetail, len(toPin))
+		reimsClient, _ := a.client()
 		for _, cand := range toPin {
-			det, err := c.Show(ctx, cand.name)
+			det, err := a.GetVMDetail(cand.name)
 			if err != nil {
 				// Retry boot discovery if the runtime was still starting.
 				delete(pinnedPIDs, cand.pid)
@@ -535,9 +532,12 @@ func (a *App) pollVMs(ctx context.Context) {
 				a.emitLog(cand.name, line)
 			}
 		}
-		if guideMgr != nil {
+		if guideMgr != nil && reimsClient != nil {
 			for _, vm := range vms {
 				if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+					continue
+				}
+				if vm.DriverID != "" && vm.DriverID != driver.BuiltinReimsMacOSDriverID {
 					continue
 				}
 				pid := *vm.PID
@@ -546,7 +546,7 @@ func (a *App) pollVMs(ctx context.Context) {
 				}
 				det, ok := shownDetails[vm.Name]
 				if !ok {
-					d, err := c.Show(ctx, vm.Name)
+					d, err := reimsClient.Show(ctx, vm.Name)
 					if err != nil {
 						continue
 					}
@@ -578,16 +578,44 @@ func (a *App) client() (*reims.Client, error) {
 }
 
 func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
-	c, err := a.client()
-	if err != nil {
-		return nil, err
+	var merged []reims.VMListItem
+	var reimsErr error
+	if c, err := a.client(); err == nil {
+		if vms, lerr := c.List(ctx); lerr == nil {
+			enrichVMListStates(vms)
+			for i := range vms {
+				if vms[i].DriverID == "" {
+					vms[i].DriverID = driver.BuiltinReimsMacOSDriverID
+					vms[i].DriverName = "macOS (Reims vGPU)"
+					vms[i].OSKind = "macos"
+					vms[i].Capabilities = driver.ReimsMacOSCapabilities
+				}
+			}
+			merged = append(merged, vms...)
+		} else {
+			reimsErr = lerr
+		}
+	} else {
+		reimsErr = err
 	}
-	vms, err := c.List(ctx)
-	if err != nil {
-		return nil, err
+
+	otherVMs := a.listNonMacOSVMs(ctx)
+	if len(otherVMs) > 0 {
+		seen := make(map[string]bool, len(merged))
+		for _, vm := range merged {
+			seen[strings.ToLower(vm.Name)] = true
+		}
+		for _, vm := range otherVMs {
+			if !seen[strings.ToLower(vm.Name)] {
+				seen[strings.ToLower(vm.Name)] = true
+				merged = append(merged, vm)
+			}
+		}
 	}
-	enrichVMListStates(vms)
-	return vms, nil
+	if len(merged) == 0 && reimsErr != nil && a.driverRouterRef() == nil {
+		return nil, reimsErr
+	}
+	return merged, nil
 }
 
 // qemuImage is the executable reims-ctl reports as a running VM's PID.
@@ -752,6 +780,7 @@ func (a *App) GetState() AppState {
 	}
 	runtimes, _ := rt.List(&cfgCopy)
 	active, _ := rt.ResolveActive(&cfgCopy)
+	activeMap := a.activeRuntimesMap(&cfgCopy)
 	// The poller's list (≤ polledMaxAge old, and invalidated by wakePoll after
 	// start/stop/delete) instead of another `reims-ctl list` per refresh.
 	vms, _ := a.polledVMs(context.Background())
@@ -791,6 +820,7 @@ func (a *App) GetState() AppState {
 		Optimizations:       opts,
 		Runtimes:                runtimes,
 		ActiveRuntime:           active,
+		ActiveRuntimes:          activeMap,
 		RuntimeCaptureSupported: !needsSetup && active != nil && runtimeAllowsCapture(*active),
 		CanSuspend:              active != nil && active.Manifest.HasCapability("vm-suspend"),
 		CurrentAgentVersion:     guesttools.CurrentAgentVersion,
@@ -814,6 +844,9 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 }
 
 func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
+	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		return vmInfoToDetail(drv, info), nil
+	}
 	c, err := a.client()
 	if err != nil {
 		return reims.VMDetail{}, err
@@ -821,6 +854,12 @@ func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	d, err := c.Show(context.Background(), name)
 	if err != nil {
 		return d, err
+	}
+	if d.DriverID == "" {
+		d.DriverID = driver.BuiltinReimsMacOSDriverID
+		d.DriverName = "macOS (Reims vGPU)"
+		d.OSKind = "macos"
+		d.Capabilities = driver.ReimsMacOSCapabilities
 	}
 	a.populateVMDetail(&d, epoch)
 	return d, nil
@@ -880,6 +919,7 @@ func (a *App) updateSelection(persist func(*config.Config) error) error {
 	a.mu.Lock()
 	latest := *a.cfg
 	latest.ActiveRuntime, latest.QEMUASLR = cfg.ActiveRuntime, cfg.QEMUASLR
+	latest.ActiveRuntimes = maps.Clone(cfg.ActiveRuntimes)
 	a.cfg = &latest
 	a.mu.Unlock()
 	return nil
@@ -1288,21 +1328,29 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 		}
 		return nil, err
 	}
-	if err := a.activateInstalledRuntime(&cfg, inst.Commit); err != nil {
+	if err := a.activateInstalledRuntimeForKind(&cfg, inst.Kind, inst.Commit); err != nil {
 		inst.Active = false
 		a.emitLog("runtime", err.Error())
 		return inst, err
 	}
-	a.emitLog("runtime", fmt.Sprintf("Runtime %s installed & activated -> %s", inst.Commit, inst.Dir))
+	a.emitLog("runtime", fmt.Sprintf("Runtime %s/%s installed & activated -> %s", inst.Kind, inst.Commit, inst.Dir))
 	return inst, nil
 }
 
 func (a *App) UseRuntime(commit string) error {
-	return a.activateRuntime("", commit)
+	return a.activateRuntimeForKind("", "", commit)
+}
+
+func (a *App) UseRuntimeForKind(kind, commit string) error {
+	return a.activateRuntimeForKind("", kind, commit)
 }
 
 func (a *App) activateInstalledRuntime(cfg *config.Config, commit string) error {
-	if err := a.activateRuntime(cfg.DataRoot, commit); err != nil {
+	return a.activateInstalledRuntimeForKind(cfg, rt.DefaultKind, commit)
+}
+
+func (a *App) activateInstalledRuntimeForKind(cfg *config.Config, kind, commit string) error {
+	if err := a.activateRuntimeForKind(cfg.DataRoot, kind, commit); err != nil {
 		return i18n.NewCodedError(i18n.EffectiveLocale(cfg.Locale), "E_RUNTIME_ACTIVATION",
 			"runtime.installed_not_activated", i18n.Vars{"commit": commit}, err)
 	}
@@ -1310,9 +1358,16 @@ func (a *App) activateInstalledRuntime(cfg *config.Config, commit string) error 
 }
 
 func (a *App) activateRuntime(dataRoot, commit string) error {
+	return a.activateRuntimeForKind(dataRoot, "", commit)
+}
+
+func (a *App) activateRuntimeForKind(dataRoot, kind, commit string) error {
 	return a.updateSelection(func(cfg *config.Config) error {
 		if dataRoot != "" && cfg.DataRoot != dataRoot {
 			return errors.New("data folder changed during runtime install")
+		}
+		if strings.TrimSpace(kind) != "" {
+			return rt.ActivateForKind(a.baseCtx(), cfg, kind, commit, a.warnRuntime)
 		}
 		return rt.Activate(a.baseCtx(), cfg, commit, a.warnRuntime)
 	})
@@ -1333,6 +1388,10 @@ func (a *App) SetQEMUASLR(enabled bool) error {
 }
 
 func (a *App) RemoveRuntime(commit string) error {
+	return a.RemoveRuntimeForKind("", commit)
+}
+
+func (a *App) RemoveRuntimeForKind(kind, commit string) error {
 	a.mu.Lock()
 	if a.needsSetup {
 		a.mu.Unlock()
@@ -1343,7 +1402,7 @@ func (a *App) RemoveRuntime(commit string) error {
 	ctx := a.ctx
 	a.mu.Unlock()
 
-	inst, err := rt.Remove(&cfg, commit)
+	inst, err := rt.RemoveForKind(&cfg, kind, commit)
 	if err != nil {
 		switch {
 		case errors.Is(err, rt.ErrNotFound):
@@ -1775,6 +1834,9 @@ func (a *App) StartVM(name string) error {
 		return err
 	}
 	defer a.vmStarts.Done()
+	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		return a.startDriverVM(drv, info)
+	}
 	epoch := a.vmDeleteEpoch(name)
 	prep, err := a.prep(name)
 	if err != nil {
@@ -1977,6 +2039,9 @@ func (a *App) StartVM(name string) error {
 }
 
 func (a *App) StopVM(name string, force bool) error {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		return a.stopDriverVM(drv, name, force)
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -2060,6 +2125,22 @@ func (a *App) restartVM(name string) (stopped bool, err error) {
 }
 
 func (a *App) EjectInstaller(name string) error {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		if ad, ok := drv.(driver.ActionDriver); ok {
+			a.emitLog(name, "Ejecting ISO from "+name+"...")
+			if _, err := ad.InvokeAction(a.baseCtx(), name, "eject_iso", nil); err != nil {
+				a.emitLog(name, "Eject error: "+err.Error())
+				return err
+			}
+			a.emitLog(name, "ISO ejected.")
+			a.wakePoll()
+			if a.ctx != nil {
+				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+			}
+			return nil
+		}
+		return fmt.Errorf("driver %s does not support ejecting media", drv.ID())
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -2084,6 +2165,9 @@ func (a *App) EjectInstaller(name string) error {
 }
 
 func (a *App) DeleteVM(name string, keepFiles bool) error {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		return a.deleteDriverVM(drv, name, keepFiles)
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -2178,6 +2262,18 @@ func (a *App) OpenVMFolder(name string) error {
 }
 
 func (a *App) ReadVMLogs(name string, serial bool) (string, error) {
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
+		if ad, ok := drv.(driver.ActionDriver); ok {
+			res, err := ad.InvokeAction(a.baseCtx(), name, "read_logs", map[string]any{"lines": 400})
+			if err != nil {
+				return "", err
+			}
+			if s, ok := res.(string); ok {
+				return s, nil
+			}
+		}
+		return "", nil
+	}
 	c, err := a.client()
 	if err != nil {
 		return "", err

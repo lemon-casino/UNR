@@ -42,25 +42,45 @@ func resolveVMDiskPath(d reims.VMDetail) string {
 // virtual capacity, and live Guest Tools status.
 func (a *App) GetVMStats(name string) (VMStats, error) {
 	stats := VMStats{Name: name}
-	c, err := a.client()
-	if err != nil {
-		return stats, err
-	}
 	ctx := context.Background()
+	c, clientErr := a.client()
 	vms, _ := a.polledVMs(ctx)
 	var pid int
+	var vmDir string
+	isNonMac := false
 	for _, vm := range vms {
 		if vm.Name == name {
 			stats.Running = vm.State == "running"
+			vmDir = vm.Dir
 			if vm.PID != nil {
 				pid = *vm.PID
+			}
+			if vm.DriverID != "" && vm.DriverID != "builtin.driver.reims-macos" {
+				isNonMac = true
 			}
 			break
 		}
 	}
+	if !isNonMac {
+		if _, _, ok := a.resolveNonMacOSDriver(ctx, name); ok {
+			isNonMac = true
+		}
+	}
+	if clientErr != nil && !isNonMac {
+		return stats, clientErr
+	}
 	stats.PID = pid
 
-	if diskPath := a.vmDiskPath(ctx, c, name); diskPath != "" {
+	var diskPath string
+	if isNonMac {
+		if det, err := a.GetVMDetail(name); err == nil {
+			diskPath = resolveVMDiskPath(det)
+		}
+		_ = vmDir
+	} else if c != nil {
+		diskPath = a.vmDiskPath(ctx, c, name)
+	}
+	if diskPath != "" {
 		if du, err := host.InspectDiskUsage(diskPath); err == nil {
 			stats.DiskActualBytes = du.ActualBytes
 			stats.DiskVirtualBytes = du.VirtualBytes

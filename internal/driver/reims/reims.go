@@ -89,10 +89,14 @@ func (d VMDetail) DiskPath() string {
 }
 
 type VMListItem struct {
-	Name  string `json:"name"`
-	Dir   string `json:"dir"`
-	PID   *int   `json:"pid"`
-	State string `json:"state"`
+	Name         string   `json:"name"`
+	Dir          string   `json:"dir"`
+	PID          *int     `json:"pid"`
+	State        string   `json:"state"`
+	DriverID     string   `json:"driver_id,omitempty"`
+	DriverName   string   `json:"driver_name,omitempty"`
+	OSKind       string   `json:"os_kind,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 type VMDetail struct {
@@ -142,9 +146,15 @@ type VMDetail struct {
 	SharedDir          string       `json:"shared_dir,omitempty"`
 	GuestLang          string       `json:"guest_lang,omitempty"`
 	// NestedVirt is the VM's nested-virtualization switch (vmstart.ReadVMNestedVirt).
-	NestedVirt        bool         `json:"nested_virt"`
-	NestedVirtInvalid bool         `json:"nested_virt_invalid,omitempty"`
-	SuspendInfo       *SuspendInfo `json:"suspend_info,omitempty"`
+	NestedVirt        bool           `json:"nested_virt"`
+	NestedVirtInvalid bool           `json:"nested_virt_invalid,omitempty"`
+	SuspendInfo       *SuspendInfo   `json:"suspend_info,omitempty"`
+	DriverID          string         `json:"driver_id,omitempty"`
+	DriverName        string         `json:"driver_name,omitempty"`
+	OSKind            string         `json:"os_kind,omitempty"`
+	Firmware          string         `json:"firmware,omitempty"`
+	Capabilities      []string       `json:"capabilities,omitempty"`
+	DriverData        map[string]any `json:"driver_data,omitempty"`
 }
 
 type ValidationIssue struct {

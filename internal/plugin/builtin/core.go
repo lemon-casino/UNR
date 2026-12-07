@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/qemu"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -180,6 +181,8 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 		Activate: func(_ context.Context, sc *plugin.Scope) error {
 			drv := driver.NewReimsMacOSDriver(cb.GetConfig)
 			sc.Registry().RegisterGuestDriver(sc, IDDriverReimsMacOS, drv)
+			linuxDrv := qemu.NewLinuxDriver(cb.GetConfig)
+			sc.Registry().RegisterGuestDriver(sc, IDDriverQemuLinux, linuxDrv)
 
 			hooks := sc.Registry().Hooks()
 			hooks.Subscribe(sc, plugin.HookRegistration{

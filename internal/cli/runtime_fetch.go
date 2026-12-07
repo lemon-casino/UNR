@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -14,14 +15,19 @@ import (
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 )
 
-// runtime available [--alpha]: published runtimes.
+// runtime available [--kind reims-vgpu|qemu-virtio|all] [--alpha]: published runtimes.
 func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime available", flag.ContinueOnError)
 	alpha := alphaFlag(fs, cfg, "Include alpha runtimes")
+	kindFlag := fs.String("kind", rt.DefaultKind, "Runtime kind: reims-vgpu | qemu-virtio | all")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
-	list, err := rt.ListDefaultRemote(context.Background(), *alpha)
+	wantKind := strings.TrimSpace(*kindFlag)
+	if strings.EqualFold(wantKind, "all") {
+		wantKind = ""
+	}
+	list, err := rt.ListDefaultRemoteForKind(context.Background(), wantKind, *alpha)
 	if err != nil {
 		return err
 	}
@@ -29,35 +35,48 @@ func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) err
 		fmt.Println(i18n.T(loc, "runtime.remote.empty"))
 		return nil
 	}
-	fmt.Printf("%-12s %-10s %-11s %9s  %s\n", "COMMIT", "CHANNEL", "PUBLISHED", "SIZE", "INSTALLED")
+	fmt.Printf("%-12s %-12s %-10s %-11s %9s  %s\n", "KIND", "COMMIT", "CHANNEL", "PUBLISHED", "SIZE", "INSTALLED")
 	for _, r := range list {
+		rk := r.Kind
+		if rk == "" {
+			rk = rt.DefaultKind
+		}
 		mark := ""
-		if rt.IsInstalled(cfg, r.Commit) {
+		if rt.IsInstalledForKind(cfg, rk, r.Commit) {
 			mark = "*"
 		}
 		date := r.PublishedAt
 		if len(date) >= 10 {
 			date = date[:10]
 		}
-		fmt.Printf("%-12s %-10s %-11s %9s  %s\n", r.Commit, r.Channel, date, humanBytes(r.ArchiveSize), mark)
+		fmt.Printf("%-12s %-12s %-10s %-11s %9s  %s\n", rk, r.Commit, r.Channel, date, humanBytes(r.ArchiveSize), mark)
 	}
 	return nil
 }
 
-// runtime fetch [commit|latest] [--alpha]: download, verify, install, activate.
+// runtime fetch [commit|latest] [--kind reims-vgpu|qemu-virtio] [--alpha]: download, verify, install, activate.
 func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime fetch", flag.ContinueOnError)
 	alpha := alphaFlag(fs, cfg, "Allow alpha runtimes for \"latest\"")
+	kindFlag := fs.String("kind", rt.DefaultKind, "Runtime kind: reims-vgpu | qemu-virtio")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
+	wantKind := strings.TrimSpace(*kindFlag)
+	if wantKind == "" {
+		wantKind = rt.DefaultKind
+	}
 	want := fs.Arg(0)
+	if idx := strings.IndexByte(want, '/'); idx > 0 {
+		wantKind = strings.TrimSpace(want[:idx])
+		want = strings.TrimSpace(want[idx+1:])
+	}
 	explicit := want != "" && want != "latest"
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	src := rt.DefaultSource()
-	list, err := rt.ListDefaultRemote(ctx, *alpha || explicit)
+	list, err := rt.ListDefaultRemoteForKind(ctx, wantKind, *alpha || explicit)
 	if err != nil {
 		return err
 	}
@@ -65,7 +84,11 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !rt.IsInstalled(cfg, r.Commit) {
+	rk := r.Kind
+	if rk == "" {
+		rk = wantKind
+	}
+	if !rt.IsInstalledForKind(cfg, rk, r.Commit) {
 		fmt.Println(i18n.T(loc, "runtime.remote.downloading", r.Commit, r.Channel, humanBytes(r.ArchiveSize)))
 		bar := newProgressLine()
 		path, err := src.Download(ctx, *r, rt.DownloadsDir(cfg), func(done, total int64) {
@@ -92,11 +115,14 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		_ = os.Remove(path)
 		r.Commit = inst.Commit
+		if inst.Kind != "" {
+			rk = inst.Kind
+		}
 	}
-	if err := activateRuntime(ctx, cfg, loc, r.Commit); err != nil {
+	if err := activateRuntimeForKind(ctx, cfg, loc, rk, r.Commit); err != nil {
 		return err
 	}
-	fmt.Println(i18n.T(loc, "runtime.activated", r.Commit))
+	fmt.Println(i18n.T(loc, "runtime.activated", rk+"/"+r.Commit))
 	return nil
 }
 
@@ -108,14 +134,18 @@ func alphaFlag(fs *flag.FlagSet, cfg *config.Config, usage string) *bool {
 	return v
 }
 
-// flagsFirst moves "-x" arguments before positional ones, so
-// "fetch latest --alpha" works like "fetch --alpha latest" (the flag package
-// stops at the first positional argument).
+// flagsFirst moves "-x" (and "--flag value") arguments before positional ones, so
+// "fetch latest --alpha" and "available --kind qemu-virtio" both work cleanly.
 func flagsFirst(args []string) []string {
 	var flags, rest []string
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if len(a) > 1 && a[0] == '-' {
 			flags = append(flags, a)
+			if (a == "--kind" || a == "-kind") && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
 		} else {
 			rest = append(rest, a)
 		}

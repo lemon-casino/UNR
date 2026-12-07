@@ -10,6 +10,14 @@ export function AddVMSharedFolder(arg1, arg2) {
   return window['go']['app']['App']['AddVMSharedFolder'](arg1, arg2);
 }
 
+export function ApplyDriverSettings(arg1, arg2) {
+  return window['go']['app']['App']['ApplyDriverSettings'](arg1, arg2);
+}
+
+export function ApplyVMNetwork(arg1, arg2, arg3) {
+  return window['go']['app']['App']['ApplyVMNetwork'](arg1, arg2, arg3);
+}
+
 export function ApplyVMSMBIOS(arg1, arg2) {
   return window['go']['app']['App']['ApplyVMSMBIOS'](arg1, arg2);
 }
@@ -146,18 +154,6 @@ export function EnableWHPX() {
   return window['go']['app']['App']['EnableWHPX']();
 }
 
-export function SetEnableHypervisorSwitch(arg1) {
-  return window['go']['app']['App']['SetEnableHypervisorSwitch'](arg1);
-}
-
-export function SetHypervisorBoot(arg1) {
-  return window['go']['app']['App']['SetHypervisorBoot'](arg1);
-}
-
-export function OpenWindowsCoreIsolation() {
-  return window['go']['app']['App']['OpenWindowsCoreIsolation']();
-}
-
 export function EnterRecovery(arg1) {
   return window['go']['app']['App']['EnterRecovery'](arg1);
 }
@@ -190,6 +186,10 @@ export function GetDefenderExclusionCommand() {
   return window['go']['app']['App']['GetDefenderExclusionCommand']();
 }
 
+export function GetFullscreenHotkey() {
+  return window['go']['app']['App']['GetFullscreenHotkey']();
+}
+
 export function GetGuestToolsHostDNS(arg1) {
   return window['go']['app']['App']['GetGuestToolsHostDNS'](arg1);
 }
@@ -212,10 +212,6 @@ export function GetPluginSettings(arg1, arg2) {
 
 export function GetPluginUIContributions() {
   return window['go']['app']['App']['GetPluginUIContributions']();
-}
-
-export function GetFullscreenHotkey() {
-  return window['go']['app']['App']['GetFullscreenHotkey']();
 }
 
 export function GetShortcutRemap() {
@@ -252,6 +248,14 @@ export function GetVMDriveShareSettings(arg1) {
 
 export function GetVMMacOS(arg1) {
   return window['go']['app']['App']['GetVMMacOS'](arg1);
+}
+
+export function GetVMNetworkPlan(arg1, arg2, arg3) {
+  return window['go']['app']['App']['GetVMNetworkPlan'](arg1, arg2, arg3);
+}
+
+export function GetVMNetworkSettings(arg1) {
+  return window['go']['app']['App']['GetVMNetworkSettings'](arg1);
 }
 
 export function GetVMNetworkStatus(arg1) {
@@ -314,6 +318,10 @@ export function InstallMarketPlugin(arg1, arg2) {
   return window['go']['app']['App']['InstallMarketPlugin'](arg1, arg2);
 }
 
+export function InstallNpcap() {
+  return window['go']['app']['App']['InstallNpcap']();
+}
+
 export function InstallPluginArchive(arg1) {
   return window['go']['app']['App']['InstallPluginArchive'](arg1);
 }
@@ -324,6 +332,14 @@ export function InstallRuntimeArchive(arg1) {
 
 export function InstallRuntimeOnline(arg1) {
   return window['go']['app']['App']['InstallRuntimeOnline'](arg1);
+}
+
+export function InstallRuntimeOnlineForKind(arg1, arg2) {
+  return window['go']['app']['App']['InstallRuntimeOnlineForKind'](arg1, arg2);
+}
+
+export function InvokeDriverAction(arg1, arg2, arg3) {
+  return window['go']['app']['App']['InvokeDriverAction'](arg1, arg2, arg3);
 }
 
 export function InvokePluginCommand(arg1, arg2, arg3) {
@@ -342,6 +358,10 @@ export function ListInstallers() {
   return window['go']['app']['App']['ListInstallers']();
 }
 
+export function ListNetworkAdapters() {
+  return window['go']['app']['App']['ListNetworkAdapters']();
+}
+
 export function ListOfflineReleases() {
   return window['go']['app']['App']['ListOfflineReleases']();
 }
@@ -352,6 +372,14 @@ export function ListPlugins() {
 
 export function ListRemoteRuntimes() {
   return window['go']['app']['App']['ListRemoteRuntimes']();
+}
+
+export function ListRemoteRuntimesForKind(arg1) {
+  return window['go']['app']['App']['ListRemoteRuntimesForKind'](arg1);
+}
+
+export function ListRemoteRuntimesForKindChannel(arg1, arg2) {
+  return window['go']['app']['App']['ListRemoteRuntimesForKindChannel'](arg1, arg2);
 }
 
 export function ListRuntimeKinds() {
@@ -384,6 +412,10 @@ export function OpenVMFolder(arg1) {
 
 export function OpenVSCodeSSH(arg1, arg2) {
   return window['go']['app']['App']['OpenVSCodeSSH'](arg1, arg2);
+}
+
+export function OpenWindowsCoreIsolation() {
+  return window['go']['app']['App']['OpenWindowsCoreIsolation']();
 }
 
 export function OpenWindowsSecurityExclusions() {
@@ -450,6 +482,10 @@ export function RemoveRuntime(arg1) {
   return window['go']['app']['App']['RemoveRuntime'](arg1);
 }
 
+export function RemoveRuntimeForKind(arg1, arg2) {
+  return window['go']['app']['App']['RemoveRuntimeForKind'](arg1, arg2);
+}
+
 export function RemoveVMPortForward(arg1, arg2) {
   return window['go']['app']['App']['RemoveVMPortForward'](arg1, arg2);
 }
@@ -510,6 +546,14 @@ export function SetDataRoot(arg1) {
   return window['go']['app']['App']['SetDataRoot'](arg1);
 }
 
+export function SetEnableHypervisorSwitch(arg1) {
+  return window['go']['app']['App']['SetEnableHypervisorSwitch'](arg1);
+}
+
+export function SetFullscreenHotkey(arg1) {
+  return window['go']['app']['App']['SetFullscreenHotkey'](arg1);
+}
+
 export function SetGuestPreventSleep(arg1, arg2) {
   return window['go']['app']['App']['SetGuestPreventSleep'](arg1, arg2);
 }
@@ -520,6 +564,10 @@ export function SetGuestToolsHostDNS(arg1, arg2) {
 
 export function SetHostDNSConfig(arg1) {
   return window['go']['app']['App']['SetHostDNSConfig'](arg1);
+}
+
+export function SetHypervisorBoot(arg1) {
+  return window['go']['app']['App']['SetHypervisorBoot'](arg1);
 }
 
 export function SetLocale(arg1) {
@@ -540,10 +588,6 @@ export function SetQEMUASLR(arg1) {
 
 export function SetRuntimeChannel(arg1) {
   return window['go']['app']['App']['SetRuntimeChannel'](arg1);
-}
-
-export function SetFullscreenHotkey(arg1) {
-  return window['go']['app']['App']['SetFullscreenHotkey'](arg1);
 }
 
 export function SetShortcutRemap(arg1) {
@@ -650,8 +694,16 @@ export function UseRuntime(arg1) {
   return window['go']['app']['App']['UseRuntime'](arg1);
 }
 
+export function UseRuntimeForKind(arg1, arg2) {
+  return window['go']['app']['App']['UseRuntimeForKind'](arg1, arg2);
+}
+
 export function ValidateCreate(arg1) {
   return window['go']['app']['App']['ValidateCreate'](arg1);
+}
+
+export function ValidateDriverSettings(arg1, arg2) {
+  return window['go']['app']['App']['ValidateDriverSettings'](arg1, arg2);
 }
 
 export function ValidateSet(arg1) {
@@ -660,24 +712,4 @@ export function ValidateSet(arg1) {
 
 export function WriteSSHConfig(arg1, arg2) {
   return window['go']['app']['App']['WriteSSHConfig'](arg1, arg2);
-}
-
-export function ApplyVMNetwork(arg1, arg2, arg3) {
-  return window['go']['app']['App']['ApplyVMNetwork'](arg1, arg2, arg3);
-}
-
-export function GetVMNetworkPlan(arg1, arg2, arg3) {
-  return window['go']['app']['App']['GetVMNetworkPlan'](arg1, arg2, arg3);
-}
-
-export function GetVMNetworkSettings(arg1) {
-  return window['go']['app']['App']['GetVMNetworkSettings'](arg1);
-}
-
-export function InstallNpcap() {
-  return window['go']['app']['App']['InstallNpcap']();
-}
-
-export function ListNetworkAdapters() {
-  return window['go']['app']['App']['ListNetworkAdapters']();
 }

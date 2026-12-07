@@ -1,0 +1,308 @@
+package qemu
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/host"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
+)
+
+func setupFakeVirtioRuntime(t *testing.T, root string, caps []string, withVars bool) (*config.Config, rt.Installed) {
+	t.Helper()
+	cfg := &config.Config{DataRoot: root}
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	rtDir := filepath.Join(cfg.RuntimesDir(), rt.KindQemuVirtio, "8499c4e")
+	shareDir := filepath.Join(rtDir, "qemu", "share")
+	binDir := filepath.Join(rtDir, "qemu", "bin")
+	if err := os.MkdirAll(shareDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shareDir, "edk2-x86_64-code.fd"), []byte("ovmf-code"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if withVars {
+		if err := os.WriteFile(filepath.Join(shareDir, "edk2-i386-vars.fd"), []byte("ovmf-vars"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := rt.Manifest{
+		SchemaVersion: 2,
+		Kind:          rt.KindQemuVirtio,
+		RuntimeAPI:    "1.0.0",
+		Origin:        "official",
+		Commit:        "8499c4e",
+		BuiltAt:       "2026-12-07T04:00:00Z",
+		Capabilities:  caps,
+	}
+	raw, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(rtDir, "manifest.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg.SetActiveRuntimeForKind(rt.KindQemuVirtio, "8499c4e")
+	return cfg, rt.Installed{Kind: rt.KindQemuVirtio, Commit: "8499c4e", Dir: rtDir, Active: true, Manifest: m}
+}
+
+func TestBuildLaunchSpecLinuxVenusUEFIAndNVIDIAWorkaround(t *testing.T) {
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{
+		"virtio-gpu-virgl", "virtio-gpu-venus", "virtio-gpu-blob-hostmem", "ovmf-x64", "win32-clipboard",
+	}, true)
+
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "fedora-dev")
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	isoPath := filepath.Join(root, "fedora.iso")
+	if err := os.WriteFile(isoPath, []byte("iso"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	vmCfg := VMConfig{
+		Name:      "fedora-dev",
+		OSKind:    "linux",
+		DriverID:  driver.BuiltinQemuLinuxDriverID,
+		CPUs:      6,
+		Memory:    "6G",
+		DiskFile:  defaultDisk,
+		DiskSize:  "40G",
+		Firmware:  "uefi",
+		Graphics:  "venus",
+		HostMem:   "4G",
+		ISOPath:   isoPath,
+		Network:   true,
+		SSHPort:   2223,
+		Audio:     true,
+		Clipboard: true,
+	}
+	rep := host.Report{
+		GPUs: []host.GPUInfo{{Name: "NVIDIA GeForce RTX 3070 Laptop GPU", VendorID: "0x10de", Kind: host.GPUDiscrete}},
+		WHPXCaps: host.WHPXCapabilities{
+			KernelIrqchipAvailable: true,
+			NestedVirtProperty:     true,
+		},
+	}
+
+	spec, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, vmCfg, rep)
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec: %v", err)
+	}
+	if spec.EffectiveGraphics != "venus" {
+		t.Fatalf("EffectiveGraphics = %q, want venus", spec.EffectiveGraphics)
+	}
+	if spec.Env["WINQ_DMABUF_SHIM_OFF"] != "1" {
+		t.Fatalf("expected WINQ_DMABUF_SHIM_OFF=1 on NVIDIA Linux host, got %v", spec.Env)
+	}
+	joined := strings.Join(spec.Args, " ")
+	for _, want := range []string{
+		"-machine q35,accel=whpx",
+		"-cpu host",
+		"-smp 6",
+		"-m 6G",
+		"if=pflash,format=raw,readonly=on,file=",
+		"efivars.fd",
+		"-device virtio-vga-gl,blob=on,hostmem=4G,venus=on",
+		"-display sdl,gl=on",
+		"-chardev qemu-vdagent,id=ch1,name=vdagent,clipboard=on",
+		"-device virtio-sound-pci",
+		"hostfwd=tcp:127.0.0.1:2223-:22",
+		"drive=cd0,bootindex=1",
+		"drive=hd0,bootindex=2",
+		"-qmp unix:",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args missing %q\nfull args: %s", want, joined)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(vmDir, efiVarsFile)); err != nil {
+		t.Fatalf("expected per-VM efivars.fd created: %v", err)
+	}
+}
+
+func TestBuildLaunchSpecFallbackWhenVenusUnsupportedAndBIOS(t *testing.T) {
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-virgl"}, false)
+
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "ubuntu-bios")
+	_ = os.MkdirAll(vmDir, 0o755)
+	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644)
+
+	vmCfg := VMConfig{
+		Name:     "ubuntu-bios",
+		OSKind:   "linux",
+		DriverID: driver.BuiltinQemuLinuxDriverID,
+		CPUs:     4,
+		Memory:   "4G",
+		DiskFile: defaultDisk,
+		Firmware: "bios",
+		Graphics: "venus",
+		Network:  true,
+	}
+	spec, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, vmCfg, host.Report{})
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec: %v", err)
+	}
+	if spec.EffectiveGraphics != "virgl" {
+		t.Fatalf("EffectiveGraphics = %q, want virgl fallback", spec.EffectiveGraphics)
+	}
+	if len(spec.Warnings) == 0 {
+		t.Fatal("expected fallback warning")
+	}
+	joined := strings.Join(spec.Args, " ")
+	if strings.Contains(joined, "pflash") {
+		t.Fatalf("BIOS mode should not include pflash: %s", joined)
+	}
+	if !strings.Contains(joined, "drive=hd0,bootindex=1") {
+		t.Fatalf("without ISO, hd0 should be bootindex=1: %s", joined)
+	}
+	if _, ok := spec.Env["WINQ_DMABUF_SHIM_OFF"]; ok {
+		t.Fatal("non-NVIDIA / virgl should not set WINQ_DMABUF_SHIM_OFF")
+	}
+}
+
+func TestWriteNoCloudISOFormat(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "cidata.iso")
+	err := WriteNoCloudISO(dest, CloudInitOpts{
+		InstanceID: "test-1",
+		Hostname:   "ubuntu-dev",
+		Username:   "lemon",
+		Password:   "s3cret",
+		SSHPubKey:  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest lemon@host",
+	})
+	if err != nil {
+		t.Fatalf("WriteNoCloudISO: %v", err)
+	}
+	raw, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) < 27*isoSectorSize || len(raw)%isoSectorSize != 0 {
+		t.Fatalf("unexpected ISO size %d", len(raw))
+	}
+	// Verify PVD at sector 16 and Joliet SVD at sector 17.
+	pvd := raw[16*isoSectorSize : 17*isoSectorSize]
+	if pvd[0] != 1 || string(pvd[1:6]) != "CD001" {
+		t.Fatalf("invalid PVD header: %x %q", pvd[0], string(pvd[1:6]))
+	}
+	if strings.TrimSpace(string(pvd[40:72])) != "cidata" {
+		t.Fatalf("PVD volume ID = %q, want cidata", strings.TrimSpace(string(pvd[40:72])))
+	}
+	svd := raw[17*isoSectorSize : 18*isoSectorSize]
+	if svd[0] != 2 || string(svd[1:6]) != "CD001" || !bytes.Equal(svd[88:91], []byte{0x25, 0x2f, 0x45}) {
+		t.Fatalf("invalid Joliet SVD header")
+	}
+	// Verify payloads are embedded.
+	if !bytes.Contains(raw, []byte("instance-id: test-1\nlocal-hostname: ubuntu-dev\n")) {
+		t.Fatal("meta-data missing from ISO")
+	}
+	if !bytes.Contains(raw, []byte("#cloud-config\nhostname: ubuntu-dev\n")) || !bytes.Contains(raw, []byte("name: 'lemon'")) {
+		t.Fatal("user-data missing from ISO")
+	}
+}
+
+func TestLinuxDriverValidationListSetAndActions(t *testing.T) {
+	root := t.TempDir()
+	cfg, _ := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "virtio-gpu-virgl"}, false)
+	drv := NewLinuxDriver(func() config.Config { return *cfg })
+
+	// Validation catches bad names and bad sizes.
+	issues := drv.ValidateCreate(context.Background(), driver.CreateRequest{
+		Name:    "../escape",
+		Options: map[string]any{"cpus": 0, "memory": "128M", "firmware": "invalid"},
+	})
+	if len(issues) < 4 {
+		t.Fatalf("expected >=4 validation issues, got %+v", issues)
+	}
+
+	// Manually seed a valid VM to test List/Show/Set/Delete/eject_iso without real qemu-img.
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "debian-1")
+	_ = os.MkdirAll(vmDir, 0o755)
+	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), make([]byte, 1024), 0o644)
+	_ = driver.WriteOwnerDriver(vmDir, drv.ID())
+	_ = WriteVMConfig(vmDir, VMConfig{
+		SchemaVersion: 1,
+		Name:          "debian-1",
+		OSKind:        "linux",
+		DriverID:      drv.ID(),
+		CPUs:          4,
+		Memory:        "4G",
+		DiskFile:      defaultDisk,
+		DiskSize:      "40G",
+		Firmware:      "uefi",
+		Graphics:      "venus",
+		HostMem:       "4G",
+		ISOPath:       filepath.Join(root, "installer.iso"),
+		Network:       true,
+		SSHPort:       2222,
+		Audio:         true,
+		Clipboard:     true,
+	})
+
+	list, err := drv.List(context.Background())
+	if err != nil || len(list) != 1 || list[0].Name != "debian-1" || list[0].State != "stopped" {
+		t.Fatalf("List = %+v, err=%v", list, err)
+	}
+	if !slices.Contains(list[0].Capabilities, driver.CapVirtioGPU) {
+		t.Fatalf("missing CapVirtioGPU: %v", list[0].Capabilities)
+	}
+
+	// Set updates memory and graphics.
+	if err := drv.Set(context.Background(), driver.SetRequest{
+		Name:    "debian-1",
+		Changes: map[string]any{"cpus": 8, "memory": "8g", "graphics": "virgl", "ssh_port": 2225},
+	}, nil, nil); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	det, err := drv.Show(context.Background(), "debian-1")
+	if err != nil || det.CPUs != 8 || det.Memory != "8G" || det.DriverData["graphics"] != "virgl" {
+		t.Fatalf("Show after Set = %+v, err=%v", det, err)
+	}
+
+	// eject_iso clears ISOPath.
+	if _, err := drv.InvokeAction(context.Background(), "debian-1", "eject_iso", nil); err != nil {
+		t.Fatalf("eject_iso: %v", err)
+	}
+	det, _ = drv.Show(context.Background(), "debian-1")
+	if det.DriverData["iso_path"] != "" {
+		t.Fatalf("expected iso_path cleared, got %v", det.DriverData["iso_path"])
+	}
+
+	// Delete removes the VM cleanly.
+	if err := drv.Delete(context.Background(), "debian-1", false, nil, nil); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	list, _ = drv.List(context.Background())
+	if len(list) != 0 {
+		t.Fatalf("expected 0 VMs after delete, got %d", len(list))
+	}
+}
+
+func TestNormalizeResizeSpec(t *testing.T) {
+	arg, mib, rel, err := NormalizeResizeSpec("+5g")
+	if err != nil || arg != "+5G" || mib != 5*1024 || !rel {
+		t.Fatalf("relative +5g: got (%q, %d, %v, %v)", arg, mib, rel, err)
+	}
+	arg, mib, rel, err = NormalizeResizeSpec("25GB")
+	if err != nil || arg != "25G" || mib != 25*1024 || rel {
+		t.Fatalf("absolute 25GB: got (%q, %d, %v, %v)", arg, mib, rel, err)
+	}
+	if _, _, _, err := NormalizeResizeSpec("-5G"); err == nil {
+		t.Fatalf("expected shrink -5G to be rejected")
+	}
+}

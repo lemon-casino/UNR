@@ -39,8 +39,28 @@ const (
 	DefaultAPIBase      = "https://api.github.com"
 	DefaultWebBase      = "https://github.com"
 	runtimeTagPrefix    = "runtime-"
+	virtioTagPrefix     = "virtio-"
 	sumsAsset           = fetch.SumsAsset
 )
+
+func parseReleaseTag(tag string) (kind, commit, archiveName, srcPrefix string, ok bool) {
+	switch {
+	case strings.HasPrefix(tag, runtimeTagPrefix):
+		commit = strings.TrimPrefix(tag, runtimeTagPrefix)
+		if commit == "" {
+			return "", "", "", "", false
+		}
+		return DefaultKind, commit, "reims-runtime-win-x64-" + commit + ".tar.zst", "reims-runtime-src-", true
+	case strings.HasPrefix(tag, virtioTagPrefix):
+		commit = strings.TrimPrefix(tag, virtioTagPrefix)
+		if commit == "" {
+			return "", "", "", "", false
+		}
+		return KindQemuVirtio, commit, "qemu-virtio-win-x64-" + commit + ".tar.zst", "qemu-virtio-src-", true
+	default:
+		return "", "", "", "", false
+	}
+}
 
 var errRateLimited = errors.New("GitHub API rate limit reached")
 
@@ -97,21 +117,33 @@ func DefaultSources() []Source {
 	return []Source{DefaultSource()}
 }
 
-// ListDefaultRemote queries all DefaultSources concurrently and returns their
-// merged releases sorted newest-first (whichever source has the latest build
-// wins). A single failing source does not block results from healthy sources.
+// ListDefaultRemote queries all DefaultSources concurrently and returns
+// published default ("reims-vgpu") releases sorted newest-first.
 func ListDefaultRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
-	return ListRemoteFromSources(ctx, DefaultSources(), includeAlpha)
+	return ListDefaultRemoteForKind(ctx, DefaultKind, includeAlpha)
+}
+
+// ListDefaultRemoteForKind queries all DefaultSources for releases matching
+// kind ("reims-vgpu", "qemu-virtio", or "" for all supported kinds).
+func ListDefaultRemoteForKind(ctx context.Context, kind string, includeAlpha bool) ([]Remote, error) {
+	return ListRemoteFromSourcesForKind(ctx, DefaultSources(), kind, includeAlpha)
 }
 
 // ListRemoteFromSources queries every source in sources and merges their
-// published runtimes newest-first, deduplicating identical runtime IDs.
+// published default ("reims-vgpu") runtimes newest-first.
 func ListRemoteFromSources(ctx context.Context, sources []Source, includeAlpha bool) ([]Remote, error) {
+	return ListRemoteFromSourcesForKind(ctx, sources, DefaultKind, includeAlpha)
+}
+
+// ListRemoteFromSourcesForKind queries every source in sources for releases
+// matching kind ("reims-vgpu", "qemu-virtio", or "" for all kinds) and merges
+// them newest-first, deduplicating identical (kind, commit) entries.
+func ListRemoteFromSourcesForKind(ctx context.Context, sources []Source, kind string, includeAlpha bool) ([]Remote, error) {
 	if len(sources) == 0 {
 		return nil, nil
 	}
 	if len(sources) == 1 {
-		return sources[0].ListRemote(ctx, includeAlpha)
+		return sources[0].ListRemoteForKind(ctx, kind, includeAlpha)
 	}
 	type result struct {
 		list []Remote
@@ -123,7 +155,7 @@ func ListRemoteFromSources(ctx context.Context, sources []Source, includeAlpha b
 		wg.Add(1)
 		go func(idx int, s Source) {
 			defer wg.Done()
-			list, err := s.ListRemote(ctx, includeAlpha)
+			list, err := s.ListRemoteForKind(ctx, kind, includeAlpha)
 			results[idx] = result{list: list, err: err}
 		}(i, src)
 	}
@@ -152,7 +184,7 @@ func ListRemoteFromSources(ctx context.Context, sources []Source, includeAlpha b
 	for _, item := range merged {
 		seen := false
 		for _, prev := range deduped {
-			if sameRuntimeID(prev.Commit, item.Commit) {
+			if strings.EqualFold(prev.Kind, item.Kind) && sameRuntimeID(prev.Commit, item.Commit) {
 				seen = true
 				break
 			}
@@ -166,6 +198,7 @@ func ListRemoteFromSources(ctx context.Context, sources []Source, includeAlpha b
 
 // Remote is a runtime package published as a release.
 type Remote struct {
+	Kind        string `json:"kind,omitempty"`
 	Commit      string `json:"commit"`
 	Tag         string `json:"tag"`
 	Channel     string `json:"channel"`
@@ -228,13 +261,19 @@ func (s Source) webBase() string {
 	return ""
 }
 
-// ListRemote lists published runtime packages, newest first. Alpha runtimes
-// are included only when includeAlpha is set.
+// ListRemote lists published default ("reims-vgpu") runtime packages, newest
+// first. Alpha runtimes are included only when includeAlpha is set.
 func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
-	return s.listRemote(ctx, includeAlpha)
+	return s.ListRemoteForKind(ctx, DefaultKind, includeAlpha)
 }
 
-func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+// ListRemoteForKind lists published runtime packages matching kind
+// ("reims-vgpu", "qemu-virtio", or "" for all supported kinds), newest first.
+func (s Source) ListRemoteForKind(ctx context.Context, kind string, includeAlpha bool) ([]Remote, error) {
+	return s.listRemote(ctx, strings.TrimSpace(kind), includeAlpha)
+}
+
+func (s Source) listRemote(ctx context.Context, wantKind string, includeAlpha bool) ([]Remote, error) {
 	base := strings.TrimRight(s.APIBase, "/")
 	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", base, s.Repo)
 	var rels []ghRelease
@@ -242,7 +281,7 @@ func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 		batch, next, err := s.releasesPage(ctx, url)
 		if err != nil {
 			if errors.Is(err, errRateLimited) && s.webBase() != "" {
-				if fb, ferr := s.listRemoteWeb(ctx, includeAlpha); ferr == nil {
+				if fb, ferr := s.listRemoteWeb(ctx, wantKind, includeAlpha); ferr == nil {
 					return fb, nil
 				}
 			}
@@ -257,10 +296,16 @@ func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 	}
 	var out []Remote
 	for _, r := range rels {
-		if r.Draft || !strings.HasPrefix(r.TagName, runtimeTagPrefix) {
+		if r.Draft {
 			continue
 		}
-		commit := strings.TrimPrefix(r.TagName, runtimeTagPrefix)
+		kind, commit, archiveName, srcPrefix, ok := parseReleaseTag(r.TagName)
+		if !ok {
+			continue
+		}
+		if wantKind != "" && !strings.EqualFold(kind, wantKind) {
+			continue
+		}
 		pub := r.PublishedAt
 		if pub == "" {
 			pub = r.CreatedAt
@@ -270,6 +315,7 @@ func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 			pageURL = fmt.Sprintf("%s/%s/releases/tag/%s", s.webBase(), s.Repo, r.TagName)
 		}
 		rem := Remote{
+			Kind:        kind,
 			Commit:      commit,
 			Tag:         r.TagName,
 			PublishedAt: pub,
@@ -282,11 +328,11 @@ func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 		}
 		for _, a := range r.Assets {
 			switch {
-			case a.Name == "reims-runtime-win-x64-"+commit+".tar.zst":
+			case a.Name == archiveName:
 				rem.ArchiveName, rem.ArchiveURL, rem.ArchiveSize = a.Name, a.URL, a.Size
 			case a.Name == sumsAsset:
 				rem.SumsURL = a.URL
-			case strings.HasPrefix(a.Name, "reims-runtime-src-"):
+			case strings.HasPrefix(a.Name, srcPrefix):
 				rem.SourceName, rem.SourceURL = a.Name, a.URL
 			}
 		}
@@ -363,7 +409,7 @@ var (
 // listRemoteWeb reads runtime releases from GitHub's public Atom feed and
 // expanded_assets fragments, which do not consume api.github.com's 60 req/hr
 // unauthenticated IP quota.
-func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+func (s Source) listRemoteWeb(ctx context.Context, wantKind string, includeAlpha bool) ([]Remote, error) {
 	web := s.webBase()
 	atomURL := fmt.Sprintf("%s/%s/releases.atom", web, s.Repo)
 	body, err := s.fetchText(ctx, atomURL, "application/atom+xml, application/xml")
@@ -388,10 +434,13 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 			continue
 		}
 		tag := pageURL[idx+len("/releases/tag/"):]
-		if !strings.HasPrefix(tag, runtimeTagPrefix) {
+		kind, commit, archiveName, srcPrefix, ok := parseReleaseTag(tag)
+		if !ok {
 			continue
 		}
-		commit := strings.TrimPrefix(tag, runtimeTagPrefix)
+		if wantKind != "" && !strings.EqualFold(kind, wantKind) {
+			continue
+		}
 		tagURL := fmt.Sprintf("%s/%s/releases/tag/%s", web, s.Repo, tag)
 		channel := ChannelAlpha
 		if tagHTML, err := s.fetchText(ctx, tagURL, "text/html"); err == nil {
@@ -408,6 +457,7 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 			continue
 		}
 		rem := Remote{
+			Kind:        kind,
 			Commit:      commit,
 			Tag:         tag,
 			Channel:     channel,
@@ -420,11 +470,11 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 			name := path.Base(href)
 			dl := web + href
 			switch {
-			case name == "reims-runtime-win-x64-"+commit+".tar.zst":
+			case name == archiveName:
 				rem.ArchiveName, rem.ArchiveURL = name, dl
 			case name == sumsAsset:
 				rem.SumsURL = dl
-			case strings.HasPrefix(name, "reims-runtime-src-"):
+			case strings.HasPrefix(name, srcPrefix):
 				rem.SourceName, rem.SourceURL = name, dl
 			}
 		}
@@ -566,9 +616,19 @@ func sameRuntimeID(a, b string) bool {
 	return strings.HasPrefix(baseA, baseB) || strings.HasPrefix(baseB, baseA)
 }
 
-// IsInstalled reports whether commit is already unpacked under runtimes/.
+// IsInstalled reports whether commit is already unpacked under runtimes/ for
+// the default runtime kind ("reims-vgpu").
 func IsInstalled(cfg *config.Config, commit string) bool {
-	list, err := List(cfg)
+	return IsInstalledForKind(cfg, DefaultKind, commit)
+}
+
+// IsInstalledForKind reports whether commit is already unpacked under runtimes/
+// for the given runtime kind.
+func IsInstalledForKind(cfg *config.Config, kind, commit string) bool {
+	if strings.TrimSpace(kind) == "" {
+		kind = DefaultKind
+	}
+	list, err := ListByKind(cfg, kind)
 	if err != nil {
 		return false
 	}

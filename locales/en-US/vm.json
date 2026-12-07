@@ -316,5 +316,7 @@
   "creatingPreparing": "Preparing the virtual machine and disk…",
   "state_driver_unavailable": "Driver unavailable",
   "bridgeCreateCommandHint": "This command creates the base configuration; the manager applies bridging afterward. Running this command alone does not configure the host uplink.",
-  "failProvision": "Failed to prepare provisioning disk"
+  "failProvision": "Failed to prepare provisioning disk",
+  "isoAttachedNotice": "Attached ISO image: {file}",
+  "isoEjectBtn": "Eject ISO"
 }

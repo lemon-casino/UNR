@@ -123,5 +123,14 @@
   "provisionErrFullName": "Enter non-empty printable ASCII characters",
   "provisionErrAccountName": "Start with a lowercase letter; use a–z, 0–9, _ or - (max 32 chars)",
   "provisionErrPassword": "Enter 4–256 printable ASCII characters",
-  "provisionErrSLA": "Confirm the Apple Software License Agreement to enable provisioning"
+  "provisionErrSLA": "Confirm the Apple Software License Agreement to enable provisioning",
+  "runtimeKindReims": "Reims vGPU Runtime (macOS)",
+  "runtimeKindVirtio": "QEMU VirtIO-GPU Runtime (Linux / Multi-OS)",
+  "runtimeKindMissingNotice": "Install the {kind} runtime before creating this VM.",
+  "runtimeKindInstallBtn": "Install runtime",
+  "runtimeKindAlphaHint": "Currently published on the Alpha channel; install directly below.",
+  "runtimeKindEnableAlphaInstall": "Install Alpha runtime",
+  "driverDiskResizeTitle": "Disk maintenance",
+  "driverDiskResizeBtn": "Resize disk",
+  "driverDiskCompactBtn": "Compact disk"
 }

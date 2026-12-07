@@ -46,6 +46,9 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 	router := driver.NewRouter(mgr.Registry(), func() string {
 		return filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms")
 	})
+	router.AddVMRootDir(func() string {
+		return cfg.QemuVMsDir()
+	})
 	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
 		seen := map[string]bool{}
 		candidates := append([]string{pluginID}, mgr.Registry().DeclaredDriverIDs(pluginID)...)

@@ -179,11 +179,7 @@ func runningDisplayPID(vms []reims.VMListItem, name string) int {
 }
 
 func (a *App) liveDisplayVMPID(ctx context.Context, name string) (int, error) {
-	c, err := a.client()
-	if err != nil {
-		return 0, err
-	}
-	vms, err := c.List(ctx)
+	vms, err := a.listVMsInternal(ctx)
 	if err != nil {
 		return 0, err
 	}

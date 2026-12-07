@@ -1,0 +1,271 @@
+package qemu
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/host"
+	"github.com/lemon-casino/UNR/internal/qmp"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
+)
+
+// LaunchSpec is the fully resolved QEMU invocation for one non-macOS VM start.
+type LaunchSpec struct {
+	Args              []string
+	Env               map[string]string
+	QMPSocket         string
+	EffectiveGraphics string
+	Warnings          []string
+}
+
+// HasNVIDIAGPU reports whether hostRep includes a discrete/active NVIDIA GPU.
+func HasNVIDIAGPU(rep host.Report) bool {
+	for _, g := range rep.GPUs {
+		vid := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(g.VendorID), "0x"))
+		if vid == "10de" || strings.Contains(strings.ToLower(g.Name), "nvidia") {
+			return true
+		}
+	}
+	return false
+}
+
+// BuildLaunchSpec constructs the QEMU command line and environment overrides
+// for vmCfg under profile using rtInstalled.
+func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Installed, vmDir string, vmCfg VMConfig, hostRep host.Report) (LaunchSpec, error) {
+	spec := LaunchSpec{
+		Env: map[string]string{},
+	}
+
+	diskPath := vmCfg.DiskPath(vmDir)
+	if _, err := os.Stat(diskPath); err != nil {
+		return spec, fmt.Errorf("VM disk missing (%s): %w", diskPath, err)
+	}
+
+	cpus := vmCfg.CPUs
+	if cpus <= 0 {
+		cpus = profile.DefaultCPUs
+	}
+	mem := strings.TrimSpace(vmCfg.Memory)
+	if mem == "" {
+		mem = profile.DefaultMemory
+	}
+	fw := strings.ToLower(strings.TrimSpace(vmCfg.Firmware))
+	if fw == "" {
+		fw = profile.DefaultFirmware
+	}
+	gfx := strings.ToLower(strings.TrimSpace(vmCfg.Graphics))
+	if gfx == "" {
+		gfx = profile.DefaultGraphics
+	}
+	hostmem := strings.TrimSpace(vmCfg.HostMem)
+	if hostmem == "" {
+		hostmem = profile.DefaultHostMem
+	}
+
+	// Machine + WHPX acceleration.
+	machine := "q35,accel=whpx"
+	if !hostRep.NeedsColdRebootWorkaround &&
+		hostRep.WHPXCaps.KernelIrqchipAvailable &&
+		!hostRep.WHPXCaps.NestedVirtProperty &&
+		!rtInstalled.Manifest.HasCapability("nested-virt-nonfatal") {
+		machine += ",kernel-irqchip=off"
+		spec.Warnings = append(spec.Warnings, "WHPX nested-virt property unavailable; enabling kernel-irqchip=off")
+	}
+
+	args := []string{
+		"-name", vmCfg.Name,
+		"-L", rtInstalled.QemuShareDir(),
+		"-machine", machine,
+		"-cpu", "host",
+		"-smp", fmt.Sprintf("%d", cpus),
+		"-m", mem,
+	}
+
+	// Firmware: UEFI uses split pflash (edk2-x86_64-code.fd is NOT compatible with -bios).
+	if fw == "uefi" {
+		codePath := rtInstalled.OVMFCodePath()
+		if _, err := os.Stat(codePath); err != nil {
+			return spec, fmt.Errorf("UEFI firmware missing in runtime (%s): %w", codePath, err)
+		}
+		args = append(args, "-drive", fmt.Sprintf("if=pflash,format=raw,readonly=on,file=%s", escapeQemuValue(codePath)))
+		// Attach persistent per-VM efivars.fd when the runtime ships a vars template.
+		varsSrc := rtInstalled.OVMFVarsPath()
+		if _, err := os.Stat(varsSrc); err == nil {
+			varsDst := filepath.Join(vmDir, efiVarsFile)
+			if _, statErr := os.Stat(varsDst); os.IsNotExist(statErr) {
+				if copyErr := copyFile(varsSrc, varsDst); copyErr != nil {
+					return spec, fmt.Errorf("init efivars.fd: %w", copyErr)
+				}
+			}
+			args = append(args, "-drive", fmt.Sprintf("if=pflash,format=raw,file=%s", escapeQemuValue(varsDst)))
+		}
+	}
+
+	// Graphics selection with runtime capability checks and graceful fallback.
+	effectiveGfx := gfx
+	switch gfx {
+	case "venus":
+		if !rtInstalled.Manifest.HasCapability("virtio-gpu-venus") {
+			if rtInstalled.Manifest.HasCapability("virtio-gpu-virgl") {
+				effectiveGfx = "virgl"
+				spec.Warnings = append(spec.Warnings, "runtime does not advertise virtio-gpu-venus; falling back to virgl")
+			} else {
+				effectiveGfx = "safe2d"
+				spec.Warnings = append(spec.Warnings, "runtime does not advertise 3D VirtIO-GPU; falling back to safe2d")
+			}
+		}
+	case "virgl":
+		if !rtInstalled.Manifest.HasCapability("virtio-gpu-virgl") {
+			effectiveGfx = "safe2d"
+			spec.Warnings = append(spec.Warnings, "runtime does not advertise virtio-gpu-virgl; falling back to safe2d")
+		}
+	case "safe2d":
+		effectiveGfx = "safe2d"
+	default:
+		effectiveGfx = "safe2d"
+	}
+	spec.EffectiveGraphics = effectiveGfx
+
+	args = append(args, "-vga", "none")
+	switch effectiveGfx {
+	case "venus":
+		args = append(args,
+			"-device", fmt.Sprintf("virtio-vga-gl,blob=on,hostmem=%s,venus=on", hostmem),
+			"-display", "sdl,gl=on",
+		)
+		// Phase 0 real-host verified NVIDIA Wayland fix: disable winq-emu's
+		// synthetic dma-buf shim on NVIDIA hosts so GNOME/Mutter Wayland does
+		// not deadlock while still using zero-copy GL_EXT_memory_object_win32.
+		if profile.OSKind == "linux" && HasNVIDIAGPU(hostRep) && !strings.EqualFold(os.Getenv("LEMON_UNR_WINQ_DMABUF_SHIM"), "on") {
+			spec.Env["WINQ_DMABUF_SHIM_OFF"] = "1"
+		}
+	case "virgl":
+		args = append(args,
+			"-device", "virtio-vga-gl",
+			"-display", "sdl,gl=on",
+		)
+	default:
+		args = append(args,
+			"-device", "virtio-vga",
+			"-display", "sdl",
+		)
+	}
+
+	// Input devices.
+	args = append(args, "-usb", "-device", "usb-kbd")
+	if profile.UseVirtioTablet {
+		args = append(args, "-device", "virtio-tablet-pci")
+	} else {
+		args = append(args, "-device", "usb-tablet")
+	}
+
+	// Clipboard via qemu-vdagent.
+	if vmCfg.Clipboard && rtInstalled.Manifest.HasCapability("win32-clipboard") {
+		args = append(args,
+			"-device", "virtio-serial-pci",
+			"-chardev", "qemu-vdagent,id=ch1,name=vdagent,clipboard=on",
+			"-device", "virtserialport,chardev=ch1,id=ch1,name=com.redhat.spice.0",
+		)
+	}
+
+	// Audio via virtio-sound-pci.
+	if vmCfg.Audio {
+		args = append(args, "-device", "virtio-sound-pci")
+	}
+
+	// Networking + optional SSH host forward.
+	if vmCfg.Network {
+		netdev := "user,id=net0"
+		if vmCfg.SSHPort > 0 {
+			netdev += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:22", vmCfg.SSHPort)
+		}
+		args = append(args, "-netdev", netdev, "-device", "virtio-net-pci,netdev=net0")
+	}
+
+	// Storage: attach ISO first (bootindex=1) when present, else primary disk boots first.
+	hasISO := false
+	isoPath := strings.TrimSpace(vmCfg.ISOPath)
+	if isoPath != "" {
+		if _, err := os.Stat(isoPath); err == nil {
+			hasISO = true
+		} else {
+			spec.Warnings = append(spec.Warnings, fmt.Sprintf("configured ISO not found (%s); skipping CD-ROM attach", isoPath))
+		}
+	}
+
+	hdBootIndex := 1
+	if hasISO {
+		hdBootIndex = 2
+	}
+	args = append(args,
+		"-drive", fmt.Sprintf("if=none,id=hd0,format=qcow2,file=%s", escapeQemuValue(diskPath)),
+		"-device", fmt.Sprintf("virtio-blk-pci,drive=hd0,bootindex=%d", hdBootIndex),
+	)
+	if hasISO {
+		args = append(args,
+			"-drive", fmt.Sprintf("if=none,id=cd0,media=cdrom,readonly=on,file=%s", escapeQemuValue(isoPath)),
+			"-device", "ide-cd,drive=cd0,bootindex=1",
+		)
+	}
+
+	if ciPath := vmCfg.CloudInitPath(vmDir); ciPath != "" {
+		if _, err := os.Stat(ciPath); err == nil {
+			args = append(args,
+				"-drive", fmt.Sprintf("if=none,id=cidata,media=cdrom,readonly=on,file=%s", escapeQemuValue(ciPath)),
+				"-device", "ide-cd,drive=cidata",
+			)
+		}
+	}
+
+	// QMP AF_UNIX control socket.
+	tmpDir := ""
+	if cfg != nil {
+		tmpDir = cfg.TempDir()
+	}
+	qmpSock := QMPSocketPath(vmDir, tmpDir, vmCfg.Name)
+	spec.QMPSocket = qmpSock
+	args = append(args, "-qmp", fmt.Sprintf("unix:%s,server=on,wait=off", escapeQemuValue(qmpSock)))
+	args = append(args, "-boot", "menu=on")
+
+	// User-supplied extra args.
+	if extra := strings.TrimSpace(vmCfg.ExtraArgs); extra != "" {
+		args = append(args, qmp.SplitArgs(extra)...)
+	}
+
+	spec.Args = args
+	return spec, nil
+}
+
+// escapeQemuValue escapes commas inside QEMU key=value option parameters by
+// doubling them, per QEMU's QemuOpts grammar.
+func escapeQemuValue(v string) string {
+	return strings.ReplaceAll(v, ",", ",,")
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = os.Remove(tmp)
+		return copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmp)
+		return closeErr
+	}
+	return os.Rename(tmp, dst)
+}

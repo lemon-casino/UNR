@@ -1,8 +1,10 @@
 import React from 'react'
 import '../i18n/domains/plugins.gen'
 import '../i18n/domains/settings.gen'
+import '../i18n/domains/wizard.gen'
 import { locText, t } from '../i18n'
 import { Locale, SettingProperty, SettingsSchema } from '../types'
+import { Button } from '../ui/controls'
 import { NumberField, PopupSelect, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
 
 export { locText }
@@ -14,6 +16,7 @@ interface Props {
   scopeFilter?: 'app' | 'vm'
   groupFilter?: string
   onChange: (next: Record<string, unknown>) => void
+  onPickFile?: (key: string, title: string) => Promise<string | null>
   hideGroupHeader?: boolean
 }
 
@@ -22,7 +25,7 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 /** Lazy-loaded JSON Schema form renderer supporting x-secret, x-effect, x-scope (§6.2, §8.1, §10). */
 export const SchemaForm: React.FC<Props> = ({
-  locale, schema, values, scopeFilter, groupFilter, onChange, hideGroupHeader,
+  locale, schema, values, scopeFilter, groupFilter, onChange, onPickFile, hideGroupHeader,
 }) => {
   const propsMap = schema.properties ?? {}
   const keys = (schema['x-order'] && schema['x-order'].length > 0
@@ -121,6 +124,29 @@ export const SchemaForm: React.FC<Props> = ({
           value={isMasked ? '' : String(cur ?? '')}
           onChange={(e) => setKey(k, e.target.value)}
         />
+      )
+    }
+
+    const isFileKey = k === 'iso_path' || k === 'cloud_image'
+    if (isFileKey && onPickFile) {
+      return (
+        <div className="hstack" style={{ gap: 'var(--sp-2)' }}>
+          <input
+            type="text"
+            className="input"
+            aria-label={label}
+            value={String(cur ?? '')}
+            onChange={(e) => setKey(k, e.target.value)}
+          />
+          <Button
+            onClick={async () => {
+              const picked = await onPickFile(k, label)
+              if (picked) setKey(k, picked)
+            }}
+          >
+            {t(locale, 'wizChooseFile')}
+          </Button>
+        </div>
       )
     }
 

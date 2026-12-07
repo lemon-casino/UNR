@@ -71,4 +71,5 @@
 - [`docs/design-guidelines.md`](docs/design-guidelines.md) — 产品与界面设计规范（配置原语、状态模型、视觉与文案）
 - [`docs/portable-runtime-spec.md`](docs/portable-runtime-spec.md) — 便携运行时打包、发布通道与合规规范
 - [`docs/plugin-architecture.md`](docs/plugin-architecture.md) — 插件系统架构与扩展接口规范
+- [`docs/multi-os-vgpu-plan.md`](docs/multi-os-vgpu-plan.md) — 多平台（macOS / Linux / Android / Windows）虚拟机与 vGPU 运行时演进方案
 - [运行时补丁与上游跟踪](https://github.com/lemon-casino/vgpu/blob/master/packaging/windows-runtime/patches/README.md) — 运行时源码入口与依赖补丁

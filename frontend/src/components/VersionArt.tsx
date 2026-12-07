@@ -23,8 +23,16 @@ const FUTURE: Palette[] = [
   ['#fff0e0', '#f3b98d', '#d77a74', '#6e3f72'],
 ]
 const NEUTRAL: Palette = ['#eef0f4', '#c9ceda', '#8d95a9', '#4b5266']
+const OS_PALETTES: Record<string, Palette> = {
+  linux: ['#dcf7e8', '#68cc9f', '#2b8a6e', '#14443b'],
+  android: ['#e5f8d8', '#89d46e', '#3c9948', '#1b5028'],
+  windows: ['#dff0ff', '#7cb9f5', '#2f78d6', '#163d7a'],
+}
 
-function paletteFor(major: number | null): Palette {
+function paletteFor(major: number | null, osKind?: string): Palette {
+  if (osKind && osKind !== 'macos' && OS_PALETTES[osKind]) {
+    return OS_PALETTES[osKind]
+  }
   if (major === null) return NEUTRAL
   if (PALETTES[major]) return PALETTES[major]
   if (major > 26) return FUTURE[(major - 27) % FUTURE.length]
@@ -45,14 +53,17 @@ const SHAPES = {
 
 export const VersionArt: React.FC<{
   major: number | null
+  osKind?: string
   name: string
   shape: 'tile' | 'screen'
   className?: string
-}> = ({ major, name, shape, className }) => {
+}> = ({ major, osKind, name, shape, className }) => {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const p = paletteFor(major)
+  const p = paletteFor(major, osKind)
   const s = SHAPES[shape]
-  const label = major !== null ? String(major) : initial(name)
+  const label = osKind && osKind !== 'macos'
+    ? (osKind === 'linux' ? 'LX' : osKind === 'android' ? 'AN' : osKind === 'windows' ? 'WN' : initial(name))
+    : (major !== null ? String(major) : initial(name))
   const size = label.length > 2 ? s.size * 0.72 : label.length === 1 ? s.size * 1.08 : s.size
   const text = {
     x: s.w / 2,

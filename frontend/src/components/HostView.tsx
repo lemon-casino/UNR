@@ -22,20 +22,28 @@ interface Props {
   runtimeTask: Task | null
   onChannel: (alpha: boolean) => void
   onInstallRuntime: (commit: string) => void
+  onInstallRuntimeForKind?: (kind: string, commit: string) => void
   onImportRuntime: () => Promise<void>
   onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onInstallRuntime, onImportRuntime, onCancelTask }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onInstallRuntime, onInstallRuntimeForKind, onImportRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
   const [savingASLR, setSavingASLR] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState('')
   const [latestRuntimeCommit, setLatestRuntimeCommit] = useState('')
+  const [latestVirtioCommit, setLatestVirtioCommit] = useState('')
   const [removing, setRemoving] = useState('')
   const [storage, setStorage] = useState<StorageBreakdown | null>(null)
   const { host, config, runtimes } = state
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const reimsRuntimes = (runtimes ?? []).filter((r) => (r.kind || 'reims-vgpu') === 'reims-vgpu')
+  const virtioRuntimes = (runtimes ?? []).filter((r) => r.kind === 'qemu-virtio')
+  const isVirtioTask = !!runtimeTask && runtimeTask.subject.startsWith('qemu-virtio/')
+  const reimsTask = isVirtioTask ? null : runtimeTask
+  const virtioTask = isVirtioTask ? runtimeTask : null
+  const anyActiveRuntime = !!state.active_runtime || !!state.active_runtimes?.['qemu-virtio']
 
   useEffect(() => {
     let live = true
@@ -83,10 +91,11 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
     }
   }
 
-  const removeRuntime = async (commit: string) => {
-    setRemoving(commit)
+  const removeRuntime = async (kind: string, commit: string) => {
+    const key = `${kind}/${commit}`
+    setRemoving(key)
     try {
-      await api.RemoveRuntime(commit)
+      await api.RemoveRuntimeForKind(kind, commit)
       setConfirmDelete('')
       onToast?.(tr('runtimeDeleted', { commit }))
       onRefresh()
@@ -111,7 +120,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
         </div>
       </header>
 
-      {(state.vms?.length ?? 0) === 0 && host.whpx === 'ready' && !!state.active_runtime && onNewVM && (
+      {(state.vms?.length ?? 0) === 0 && host.whpx === 'ready' && anyActiveRuntime && onNewVM && (
         <section className="welcome-card">
           <h1>{tr('welcomeTitle')}</h1>
           <p>{tr('welcomeSub')}</p>
@@ -211,13 +220,31 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
         <div className="list">
           <RuntimeOnline
             locale={locale}
+            kind="reims-vgpu"
+            title={tr('runtimeKindReims')}
             channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
-            installed={runtimes ?? []}
-            task={runtimeTask}
+            installed={reimsRuntimes}
+            task={reimsTask}
             onChannel={onChannel}
             onInstall={onInstallRuntime}
             onCancel={onCancelTask}
             onLatestCommit={setLatestRuntimeCommit}
+          />
+          <RuntimeOnline
+            locale={locale}
+            kind="qemu-virtio"
+            title={tr('runtimeKindVirtio')}
+            hideAlphaSwitch
+            channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
+            installed={virtioRuntimes}
+            task={virtioTask}
+            onChannel={onChannel}
+            onInstall={(commit) => {
+              if (onInstallRuntimeForKind) onInstallRuntimeForKind('qemu-virtio', commit)
+              else void api.InstallRuntimeOnlineForKind('qemu-virtio', commit)
+            }}
+            onCancel={onCancelTask}
+            onLatestCommit={setLatestVirtioCommit}
           />
           <div className="row">
             <div className="row-main">
@@ -228,43 +255,49 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
               <Switch label={tr('qemuASLR')} checked={!!config.qemu_aslr} disabled={savingASLR} onChange={setQEMUASLR} />
             </div>
           </div>
-          {(runtimes ?? []).filter((rt) => !rt.active).map((rt) => (
-            <div className="row" key={rt.commit}>
+          {(runtimes ?? []).filter((rt) => !rt.active).map((rt) => {
+            const rtKind = rt.kind || 'reims-vgpu'
+            const rtKey = `${rtKind}/${rt.commit}`
+            const latestForKind = rtKind === 'qemu-virtio' ? latestVirtioCommit : latestRuntimeCommit
+            return (
+            <div className="row" key={rtKey}>
               <div className="row-main">
                 <div className="row-title">
+                  <span className="badge">{rtKind}</span>
                   <span className="mono">{rt.commit}</span>
-                  {latestRuntimeCommit && sameRuntimeId(rt.commit, latestRuntimeCommit) && (
+                  {latestForKind && sameRuntimeId(rt.commit, latestForKind) && (
                     <span className="badge badge-ok">{tr('runtimeLatestBadge')}</span>
                   )}
                 </div>
                 <div className="row-sub">{rt.manifest.qemu_version.replace(/^QEMU emulator version\s*/i, 'QEMU ')}</div>
               </div>
               <div className="row-right">
-                {confirmDelete === rt.commit ? (
+                {confirmDelete === rtKey ? (
                   <>
-                    <Button variant="ghost" disabled={removing === rt.commit} onClick={() => setConfirmDelete('')}>
+                    <Button variant="ghost" disabled={removing === rtKey} onClick={() => setConfirmDelete('')}>
                       {tr('cancel')}
                     </Button>
-                    <Button variant="danger" busy={removing === rt.commit} onClick={() => removeRuntime(rt.commit)}>
+                    <Button variant="danger" busy={removing === rtKey} onClick={() => removeRuntime(rtKind, rt.commit)}>
                       {tr('runtimeDeleteConfirm')}
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Button disabled={removing === rt.commit} onClick={guard(() => api.UseRuntime(rt.commit))}>
+                    <Button disabled={removing === rtKey} onClick={guard(() => api.UseRuntimeForKind(rtKind, rt.commit))}>
                       {tr('activate')}
                     </Button>
                     <IconButton
                       label={tr('runtimeDelete')}
                       icon={<Trash size={15} />}
                       disabled={removing !== ''}
-                      onClick={() => setConfirmDelete(rt.commit)}
+                      onClick={() => setConfirmDelete(rtKey)}
                     />
                   </>
                 )}
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       </section>
 

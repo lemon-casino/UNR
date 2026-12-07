@@ -34,6 +34,7 @@ import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMax
 // the Engine / Installers / Settings pages.
 const CreateWizard = lazy(() => import('./components/CreateWizard').then((m) => ({ default: m.CreateWizard })))
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })))
+const DriverSettingsModal = lazy(() => import('./components/DriverSettingsModal').then((m) => ({ default: m.DriverSettingsModal })))
 const AffinityDialog = lazy(() => import('./components/AffinityDialog').then((m) => ({ default: m.AffinityDialog })))
 const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
 const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
@@ -414,6 +415,9 @@ export const App: React.FC = () => {
 
   const installRuntime = (commit: string) => {
     api.InstallRuntimeOnline(commit).catch((e) => fail(tr('failRuntime'), e))
+  }
+  const installRuntimeForKind = (kind: string, commit: string) => {
+    api.InstallRuntimeOnlineForKind(kind, commit).catch((e) => fail(tr('failRuntime'), e))
   }
   const setChannel = (alpha: boolean) => {
     api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
@@ -907,7 +911,8 @@ export const App: React.FC = () => {
   }
 
   const openWizard = () => {
-    if (!state?.active_runtime) {
+    const hasAnyRuntime = !!state?.active_runtime || !!state?.active_runtimes?.['qemu-virtio']
+    if (!hasAnyRuntime) {
       setSelected(HOST_ID)
       toasts.push({ kind: 'error', title: tr('noRuntimeAlert') })
       return
@@ -1402,6 +1407,7 @@ export const App: React.FC = () => {
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
                   onInstallRuntime={installRuntime}
+                  onInstallRuntimeForKind={installRuntimeForKind}
                   onImportRuntime={importRuntime}
                   onCancelTask={cancelTask}
                 />
@@ -1449,6 +1455,18 @@ export const App: React.FC = () => {
             captureSupported={state.runtime_capture_supported}
             tasks={Object.values(taskMap)}
             existingVMNames={(state.vms ?? []).map((v) => v.name)}
+            activeRuntimes={state.active_runtimes}
+            runtimeTask={runtimeTask}
+            onInstallRuntimeForKind={installRuntimeForKind}
+            onDriverCreated={(name, startAfter) => {
+              setShowWizard(false)
+              setWizardDraft(null)
+              toasts.push({ kind: 'ok', title: tr('toastCreated', { name }) })
+              setSelected(name)
+              void refresh().then(() => {
+                if (startAfter) onVMActionFor(name, 'start', false)
+              })
+            }}
             draft={wizardDraft}
             onClose={() => { setShowWizard(false); setWizardDraft(null) }}
             onSubmit={submitCreate}
@@ -1467,31 +1485,48 @@ export const App: React.FC = () => {
 
         {showSettings && state && detail && (
           <Suspense fallback={null}>
-          <SettingsModal
-            key={detail.name}
-            locale={locale}
-            detail={detail}
-            stats={latestVMStats(detail.name)}
-            host={state.host}
-            fixedModeSupported={fixedModeSupported}
-            diskCacheSupported={diskCacheSupported}
-            optimizations={state.optimizations}
-            running={effectiveState === 'running'}
-            onCopy={copy}
-            onTypeText={(text) => typeInto(detail.name, () => api.TypeText(detail.name, text))}
-            typingBusy={Object.prototype.hasOwnProperty.call(busy, detail.name) && busy[detail.name] === 'type'}
-            onDiskChanged={refresh}
-            onOpenAffinity={() => setAffinityTarget(detail.name)}
-            affinityVersion={affinityVersion}
-            onHostChanged={refresh}
-            onToast={toasts.push}
-            onClose={() => setShowSettings(false)}
-            onSaved={() => {
-              setShowSettings(false)
-              toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastSavedNextStart' : 'toastSaved') })
-              refresh()
-            }}
-          />
+          {detail.driver_id && detail.driver_id !== 'builtin.driver.reims-macos' ? (
+            <DriverSettingsModal
+              key={detail.name}
+              locale={locale}
+              detail={detail}
+              running={effectiveState === 'running'}
+              onDiskChanged={refresh}
+              onToast={toasts.push}
+              onClose={() => setShowSettings(false)}
+              onSaved={() => {
+                setShowSettings(false)
+                toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastSavedNextStart' : 'toastSaved') })
+                refresh()
+              }}
+            />
+          ) : (
+            <SettingsModal
+              key={detail.name}
+              locale={locale}
+              detail={detail}
+              stats={latestVMStats(detail.name)}
+              host={state.host}
+              fixedModeSupported={fixedModeSupported}
+              diskCacheSupported={diskCacheSupported}
+              optimizations={state.optimizations}
+              running={effectiveState === 'running'}
+              onCopy={copy}
+              onTypeText={(text) => typeInto(detail.name, () => api.TypeText(detail.name, text))}
+              typingBusy={Object.prototype.hasOwnProperty.call(busy, detail.name) && busy[detail.name] === 'type'}
+              onDiskChanged={refresh}
+              onOpenAffinity={() => setAffinityTarget(detail.name)}
+              affinityVersion={affinityVersion}
+              onHostChanged={refresh}
+              onToast={toasts.push}
+              onClose={() => setShowSettings(false)}
+              onSaved={() => {
+                setShowSettings(false)
+                toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastSavedNextStart' : 'toastSaved') })
+                refresh()
+              }}
+            />
+          )}
           </Suspense>
         )}
 

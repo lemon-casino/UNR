@@ -162,6 +162,13 @@ export function formatResolutionLabel(res: string, auto: boolean, tr: Tr): strin
 }
 
 export function graphicsLabel(locale: Locale, d: VMDetail, host: HostReport): string {
+  if (d.graphics === 'venus') {
+    return host.recommended_gpu ? `VirtIO-GPU Venus · ${shortGPUName(host.recommended_gpu.name)}` : 'VirtIO-GPU Venus'
+  }
+  if (d.graphics === 'virgl') {
+    return host.recommended_gpu ? `VirtIO-GPU VirGL · ${shortGPUName(host.recommended_gpu.name)}` : 'VirtIO-GPU VirGL'
+  }
+  if (d.graphics === 'safe2d') return 'VirtIO-GPU 2D'
   if (d.graphics && d.graphics !== 'reims-vgpu') return t(locale, 'softwareGraphics')
   const gpu = gpuLabel(locale, d.gpu, host)
   const tr: Tr = (k, v) => t(locale, k, v)

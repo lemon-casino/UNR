@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lemon-casino/UNR/internal/config"
@@ -16,7 +18,63 @@ import (
 )
 
 func Activate(ctx context.Context, cfg *config.Config, commit string, warn func(error)) error {
-	return saveSelection(ctx, cfg, commit, nil, host.SyncQEMUASLR, warn)
+	want := strings.TrimSpace(commit)
+	if idx := strings.IndexByte(want, '/'); idx > 0 {
+		kind := strings.TrimSpace(want[:idx])
+		id := strings.TrimSpace(want[idx+1:])
+		if kind != "" && !strings.EqualFold(kind, DefaultKind) {
+			return ActivateForKind(ctx, cfg, kind, id, warn)
+		}
+		want = id
+	}
+	return saveSelection(ctx, cfg, want, nil, host.SyncQEMUASLR, warn)
+}
+
+// ActivateForKind selects commit as the active runtime for kind without
+// disturbing other runtime kinds. DefaultKind ("reims-vgpu") also synchronizes
+// the host QEMU ASLR policy via saveSelection.
+func ActivateForKind(ctx context.Context, cfg *config.Config, kind, commit string, warn func(error)) error {
+	kind = strings.TrimSpace(kind)
+	commit = strings.TrimSpace(commit)
+	if idx := strings.IndexByte(commit, '/'); idx > 0 {
+		if kind == "" {
+			kind = strings.TrimSpace(commit[:idx])
+		}
+		commit = strings.TrimSpace(commit[idx+1:])
+	}
+	if kind == "" || strings.EqualFold(kind, DefaultKind) {
+		return saveSelection(ctx, cfg, commit, nil, host.SyncQEMUASLR, warn)
+	}
+	root := cfg.RuntimesDir()
+	unlock, err := LockSelection(ctx, root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	release, err := lockRuntimeDirectoriesContext(ctx, root)
+	if err != nil {
+		return err
+	}
+	defer release()
+	current, err := loadSelection(cfg)
+	if err != nil {
+		return err
+	}
+	installed, err := ListByKind(&current, kind)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(installed, func(r Installed) bool {
+		return r.Commit == commit
+	}) {
+		return fmt.Errorf("%w: %s/%s", ErrNotFound, kind, commit)
+	}
+	current.SetActiveRuntimeForKind(kind, commit)
+	if err := config.Save("", &current); err != nil {
+		return err
+	}
+	cfg.ActiveRuntimes = maps.Clone(current.ActiveRuntimes)
+	return nil
 }
 
 func SetQEMUASLR(ctx context.Context, cfg *config.Config, enabled bool) error {
@@ -46,6 +104,7 @@ func RefreshSelection(cfg *config.Config) error {
 		return err
 	}
 	cfg.ActiveRuntime, cfg.QEMUASLR = saved.ActiveRuntime, saved.QEMUASLR
+	cfg.ActiveRuntimes = maps.Clone(saved.ActiveRuntimes)
 	return nil
 }
 
@@ -92,7 +151,7 @@ func requestedSelection(next config.Config, commit string, aslr *bool) (config.C
 	if aslr != nil {
 		next.QEMUASLR = *aslr
 	} else {
-		installed, err := List(&next)
+		installed, err := ListByKind(&next, DefaultKind)
 		if err != nil {
 			return next, err
 		}
@@ -101,7 +160,7 @@ func requestedSelection(next config.Config, commit string, aslr *bool) (config.C
 		}) {
 			return next, fmt.Errorf("%w: %s", ErrNotFound, commit)
 		}
-		next.ActiveRuntime = commit
+		next.SetActiveRuntimeForKind(DefaultKind, commit)
 	}
 	return next, nil
 }
@@ -192,6 +251,7 @@ func saveSelection(ctx context.Context, cfg *config.Config, commit string, aslr 
 		return err
 	}
 	cfg.ActiveRuntime, cfg.QEMUASLR = next.ActiveRuntime, next.QEMUASLR
+	cfg.ActiveRuntimes = maps.Clone(next.ActiveRuntimes)
 	if warning != nil && warn != nil {
 		warn(warning)
 	}

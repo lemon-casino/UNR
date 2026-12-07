@@ -44,6 +44,7 @@ type Manifest struct {
 	SuspendCompatID  string  `json:"suspend_compat_id,omitempty"`
 	UtilCommit       string  `json:"util_commit,omitempty"`
 	MetalCommit      string  `json:"metal2vulkan_commit,omitempty"`
+	VirglCommit      string  `json:"virglrenderer_commit,omitempty"`
 	Patches          []Patch `json:"patches,omitempty"`
 	Channel          string  `json:"channel,omitempty"`        // channel at build time: alpha (older packages: candidate)
 	SourcePackage    string  `json:"source_package,omitempty"` // file name of the matching source archive
@@ -117,6 +118,32 @@ func (r Installed) QemuImgPath() string {
 	return filepath.Join(r.Dir, "qemu", "bin", name)
 }
 
+func (r Installed) QemuShareDir() string {
+	return filepath.Join(r.Dir, "qemu", "share")
+}
+
+func (r Installed) OVMFCodePath() string {
+	return filepath.Join(r.QemuShareDir(), "edk2-x86_64-code.fd")
+}
+
+func (r Installed) OVMFVarsPath() string {
+	for _, cand := range []string{"edk2-i386-vars.fd", "edk2-x86_64-vars.fd"} {
+		p := filepath.Join(r.QemuShareDir(), cand)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return filepath.Join(r.QemuShareDir(), "edk2-i386-vars.fd")
+}
+
+func isRuntimeActive(cfg *config.Config, kind, commit string) bool {
+	if cfg == nil || commit == "" {
+		return false
+	}
+	active := cfg.ActiveRuntimeForKind(kind)
+	return active != "" && (active == commit || active == kind+"/"+commit)
+}
+
 // List returns all valid portable runtimes installed under cfg.RuntimesDir().
 // Legacy layout `runtimes/<commit>/` is treated as kind "reims-vgpu" (zero
 // migration); additional runtime kinds live under `runtimes/<kind>/<version>/`.
@@ -144,7 +171,7 @@ func List(cfg *config.Config) ([]Installed, error) {
 				Kind:     kind,
 				Commit:   commit,
 				Dir:      dir,
-				Active:   (kind == DefaultKind && commit == cfg.ActiveRuntime) || (kind+"/"+commit) == cfg.ActiveRuntime,
+				Active:   isRuntimeActive(cfg, kind, commit),
 				Manifest: m,
 			})
 			continue
@@ -176,7 +203,7 @@ func List(cfg *config.Config) ([]Installed, error) {
 				Kind:     kind,
 				Commit:   commit,
 				Dir:      subDir,
-				Active:   (kind == DefaultKind && commit == cfg.ActiveRuntime) || (kind+"/"+commit) == cfg.ActiveRuntime,
+				Active:   isRuntimeActive(cfg, kind, commit),
 				Manifest: m,
 			})
 		}
@@ -198,6 +225,17 @@ var (
 	ErrRemoveActive    = errors.New("cannot remove active runtime")
 	ErrRuntimeInUse    = errors.New("runtime files are in use")
 )
+
+// RemoveForKind deletes an installed non-active portable runtime directory for
+// kind. If kind is empty, it falls back to Remove(cfg, commit).
+func RemoveForKind(cfg *config.Config, kind, commit string) (*Installed, error) {
+	kind = strings.TrimSpace(kind)
+	commit = strings.TrimSpace(commit)
+	if kind != "" && !strings.Contains(commit, "/") {
+		return Remove(cfg, kind+"/"+commit)
+	}
+	return Remove(cfg, commit)
+}
 
 // Remove deletes an installed non-active portable runtime directory from
 // cfg.RuntimesDir(). It renames the directory to a .tmp sibling first so an
@@ -242,7 +280,7 @@ func Remove(cfg *config.Config, commit string) (*Installed, error) {
 	if match.Active {
 		return nil, fmt.Errorf("%w: %s", ErrRemoveActive, match.Commit)
 	}
-	active, err := ResolveActive(&current)
+	active, err := ResolveForKind(&current, match.Kind)
 	if err != nil && !errors.Is(err, ErrNoActiveRuntime) {
 		return nil, err
 	}
@@ -337,6 +375,60 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 	return out
 }
 
+// BuildQemuChildEnv returns a clean, isolated environment for direct QEMU / qemu-img
+// invocations (e.g. qemu-virtio runtimes). It prepends qemu/bin to PATH so bundled
+// UCRT64 DLLs and libvirglrenderer resolve cleanly, redirects TEMP/TMP/TMPDIR into
+// DataRoot, and applies any extra per-launch overrides (such as WINQ_DMABUF_SHIM_OFF).
+func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string) []string {
+	qemuBinDir := filepath.Join(rt.Dir, "qemu", "bin")
+	tmpDir := cfg.TempDir()
+	_ = os.MkdirAll(tmpDir, 0o755)
+	overrides := map[string]string{
+		"TEMP":   tmpDir,
+		"TMP":    tmpDir,
+		"TMPDIR": tmpDir,
+	}
+	for k, v := range extra {
+		if strings.TrimSpace(k) != "" {
+			overrides[k] = v
+		}
+	}
+	host.ConfigureVulkanDrivers()
+	env := os.Environ()
+	out := make([]string, 0, len(env)+len(overrides)+1)
+	seenPath := false
+	for _, kv := range env {
+		idx := strings.IndexByte(kv, '=')
+		if idx <= 0 {
+			continue
+		}
+		k := kv[:idx]
+		v := kv[idx+1:]
+		if strings.EqualFold(k, "PATH") {
+			out = append(out, k+"="+qemuBinDir+string(os.PathListSeparator)+v)
+			seenPath = true
+			continue
+		}
+		skip := false
+		for ok := range overrides {
+			if strings.EqualFold(k, ok) {
+				skip = true
+				break
+			}
+		}
+		if !skip {
+			out = append(out, kv)
+		}
+	}
+	if !seenPath {
+		out = append(out, "PATH="+qemuBinDir)
+	}
+	for k, v := range overrides {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
 // InstallFromArchive verifies and atomically extracts a .tar.zst or .zip runtime archive.
 func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, error) {
 	if err := cfg.EnsureDirs(); err != nil {
@@ -395,7 +487,7 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 	if !isSafeRuntimeSegment(m.Commit) {
 		return nil, fmt.Errorf("invalid runtime commit %q in manifest.json", m.Commit)
 	}
-	if kind != DefaultKind || m.Origin == "third-party" {
+	if !IsBuiltinKind(kind) || strings.EqualFold(m.Origin, "third-party") {
 		if err := ValidateThirdPartyProvenance(m); err != nil {
 			return nil, err
 		}

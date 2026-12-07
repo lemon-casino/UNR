@@ -98,6 +98,12 @@ func (a *App) initPlugins() {
 		a.mu.Unlock()
 		return dir
 	})
+	drvRouter.AddVMRootDir(func() string {
+		a.mu.Lock()
+		dir := a.cfg.QemuVMsDir()
+		a.mu.Unlock()
+		return dir
+	})
 
 	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
 		// Must not call Registry.Info/List here: both invoke this checker,

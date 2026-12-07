@@ -295,6 +295,12 @@ func activateRuntime(ctx context.Context, cfg *config.Config, loc i18n.Locale, c
 	})
 }
 
+func activateRuntimeForKind(ctx context.Context, cfg *config.Config, loc i18n.Locale, kind, commit string) error {
+	return rt.ActivateForKind(ctx, cfg, kind, commit, func(warning error) {
+		fmt.Fprintln(os.Stderr, i18n.FormatCLIError(loc, warning))
+	})
+}
+
 func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: lemon-unr runtime <available|fetch|install|list|use|remove>")
@@ -311,7 +317,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 			}
 			return err
 		}
-		if err := activateRuntime(context.Background(), cfg, loc, inst.Commit); err != nil {
+		if err := activateRuntimeForKind(context.Background(), cfg, loc, inst.Kind, inst.Commit); err != nil {
 			return err
 		}
 		fmt.Println(i18n.T(loc, "runtime.installed", inst.Commit, inst.Dir))
@@ -343,30 +349,48 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		return nil
 	case "use":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: lemon-unr runtime use <commit>")
+		fs := flag.NewFlagSet("runtime use", flag.ContinueOnError)
+		kindFlag := fs.String("kind", "", "Optional runtime kind (reims-vgpu | qemu-virtio)")
+		if err := fs.Parse(flagsFirst(args[1:])); err != nil {
+			return err
 		}
-		if err := activateRuntime(context.Background(), cfg, loc, args[1]); err != nil {
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr runtime use [--kind <kind>] <commit>")
+		}
+		target := fs.Arg(0)
+		var err error
+		if strings.TrimSpace(*kindFlag) != "" {
+			err = activateRuntimeForKind(context.Background(), cfg, loc, *kindFlag, target)
+		} else {
+			err = activateRuntime(context.Background(), cfg, loc, target)
+		}
+		if err != nil {
 			if errors.Is(err, rt.ErrNotFound) {
-				return errors.New(i18n.T(loc, "runtime.not_found", args[1]))
+				return errors.New(i18n.T(loc, "runtime.not_found", target))
 			}
 			return err
 		}
-		fmt.Println(i18n.T(loc, "runtime.activated", args[1]))
+		fmt.Println(i18n.T(loc, "runtime.activated", target))
 		return nil
 	case "remove", "rm", "delete":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: lemon-unr runtime remove <commit>")
+		fs := flag.NewFlagSet("runtime remove", flag.ContinueOnError)
+		kindFlag := fs.String("kind", "", "Optional runtime kind (reims-vgpu | qemu-virtio)")
+		if err := fs.Parse(flagsFirst(args[1:])); err != nil {
+			return err
 		}
-		inst, err := rt.Remove(cfg, args[1])
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr runtime remove [--kind <kind>] <commit>")
+		}
+		target := fs.Arg(0)
+		inst, err := rt.RemoveForKind(cfg, *kindFlag, target)
 		if err != nil {
 			switch {
 			case errors.Is(err, rt.ErrNotFound):
-				return fmt.Errorf("%s", i18n.T(loc, "runtime.not_found", args[1]))
+				return fmt.Errorf("%s", i18n.T(loc, "runtime.not_found", target))
 			case errors.Is(err, rt.ErrRemoveActive):
-				return fmt.Errorf("%s", i18n.T(loc, "runtime.remove_active", args[1]))
+				return fmt.Errorf("%s", i18n.T(loc, "runtime.remove_active", target))
 			case errors.Is(err, rt.ErrRuntimeInUse):
-				return fmt.Errorf("%s", i18n.T(loc, "runtime.remove_in_use", args[1]))
+				return fmt.Errorf("%s", i18n.T(loc, "runtime.remove_in_use", target))
 			default:
 				return err
 			}
@@ -382,37 +406,375 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	}
 }
 
+func resolveCLINonMacOSDriver(ctx context.Context, cfg *config.Config, name string) (driver.Driver, driver.VMInfo, func(), bool) {
+	mgr, router, err := openCLIPluginManager(cfg, false)
+	if err != nil || router == nil {
+		if mgr != nil {
+			mgr.Close()
+		}
+		return nil, driver.VMInfo{}, nil, false
+	}
+	for _, drv := range router.Drivers() {
+		if drv.ID() == driver.BuiltinReimsMacOSDriverID {
+			continue
+		}
+		if info, err := drv.Show(ctx, name); err == nil {
+			return drv, info, func() { mgr.Close() }, true
+		}
+	}
+	mgr.Close()
+	return nil, driver.VMInfo{}, nil, false
+}
+
 func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: lemon-unr vm <list|create|import|set|start|stop|suspend|resume|discard-suspend|eject|type>")
+		return fmt.Errorf("usage: lemon-unr vm <list|show|create|import|set|start|stop|delete|suspend|resume|discard-suspend|eject|type|resize|compact>")
 	}
+	ctx := context.Background()
+
+	// Subcommands that can serve non-macOS VMs without requiring reims-vgpu.
+	switch args[0] {
+	case "list":
+		var all []map[string]any
+		if prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) }); err == nil {
+			if vms, lerr := prep.Client.ListRaw(ctx); lerr == nil {
+				for i := range vms {
+					if st, _ := vms[i]["state"].(string); st == "stopped" {
+						if dir, _ := vms[i]["dir"].(string); reims.HasSuspendState(dir) {
+							vms[i]["state"] = "suspended"
+						}
+					}
+					if _, ok := vms[i]["driver_id"]; !ok {
+						vms[i]["driver_id"] = driver.BuiltinReimsMacOSDriverID
+					}
+					all = append(all, vms[i])
+				}
+			}
+		}
+		if mgr, router, err := openCLIPluginManager(cfg, false); err == nil {
+			for _, drv := range router.Drivers() {
+				if drv.ID() == driver.BuiltinReimsMacOSDriverID {
+					continue
+				}
+				if items, lerr := drv.List(ctx); lerr == nil {
+					for _, it := range items {
+						row := map[string]any{
+							"name":      it.Name,
+							"dir":       it.Directory,
+							"state":     it.State,
+							"pid":       it.PID,
+							"driver_id": drv.ID(),
+							"cpus":      it.CPUs,
+							"memory":    it.Memory,
+						}
+						if it.DriverData != nil {
+							if osKind, ok := it.DriverData["os_kind"]; ok {
+								row["os_kind"] = osKind
+							}
+							if gfx, ok := it.DriverData["graphics"]; ok {
+								row["graphics"] = gfx
+							}
+						}
+						all = append(all, row)
+					}
+				}
+			}
+			mgr.Close()
+		}
+		if len(all) == 0 {
+			fmt.Println(i18n.T(loc, "vm.empty"))
+			return nil
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(all)
+
+	case "show":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm show <name>")
+		}
+		if _, info, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(info)
+		}
+		prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
+		if err != nil {
+			return err
+		}
+		det, err := prep.Client.Show(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(det)
+
+	case "start":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm start <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			return drv.Start(ctx, args[1], os.Stdout, os.Stderr)
+		}
+	case "stop":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm stop [--force] <name>")
+		}
+		fs := flag.NewFlagSet("vm stop", flag.ContinueOnError)
+		force := fs.Bool("force", false, "Force stop immediately")
+		if err := fs.Parse(flagsFirst(args[1:])); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr vm stop [--force] <name>")
+		}
+		target := fs.Arg(0)
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, target); ok {
+			defer done()
+			return drv.Stop(ctx, target, *force, os.Stdout, os.Stderr)
+		}
+	case "delete":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm delete [--keep-files] <name>")
+		}
+		fs := flag.NewFlagSet("vm delete", flag.ContinueOnError)
+		keepFiles := fs.Bool("keep-files", false, "Keep disk image files on disk")
+		if err := fs.Parse(flagsFirst(args[1:])); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr vm delete [--keep-files] <name>")
+		}
+		target := fs.Arg(0)
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, target); ok {
+			defer done()
+			return drv.Delete(ctx, target, *keepFiles, os.Stdout, os.Stderr)
+		}
+		prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
+		if err != nil {
+			return err
+		}
+		return prep.Client.Delete(ctx, target, *keepFiles, os.Stdout, os.Stderr)
+	case "eject":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm eject <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			if ad, ok := drv.(driver.ActionDriver); ok {
+				_, err := ad.InvokeAction(ctx, args[1], "eject_iso", nil)
+				return err
+			}
+			return fmt.Errorf("driver %s does not support eject", drv.ID())
+		}
+	case "resize":
+		if len(args) < 3 {
+			return fmt.Errorf("usage: lemon-unr vm resize <name> <size>  (e.g. 256G or +64G)")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			if ad, ok := drv.(driver.ActionDriver); ok {
+				_, err := ad.InvokeAction(ctx, args[1], "resize_disk", map[string]any{"size": args[2]})
+				if err == nil {
+					fmt.Printf("Resized %s disk to %s\n", args[1], args[2])
+				}
+				return err
+			}
+			return fmt.Errorf("driver %s does not support resize", drv.ID())
+		}
+	case "compact":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm compact <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			if ad, ok := drv.(driver.ActionDriver); ok {
+				_, err := ad.InvokeAction(ctx, args[1], "compact_disk", nil)
+				if err == nil {
+					fmt.Printf("Compacted %s disk\n", args[1])
+				}
+				return err
+			}
+			return fmt.Errorf("driver %s does not support compact", drv.ID())
+		}
+	case "create":
+		// Handle non-macOS driver creation before requiring reims-vgpu runtime.
+		fs := flag.NewFlagSet("vm create", flag.ContinueOnError)
+		driverID := fs.String("driver", driver.BuiltinReimsMacOSDriverID, "Guest VM driver ID (default: builtin.driver.reims-macos)")
+		dir := fs.String("dir", "", "Custom VM directory")
+		macos := fs.String("macos", "tahoe", "macOS version (e.g. tahoe)")
+		cpus := fs.Int("cpus", 8, "vCPU count")
+		mem := fs.String("memory", "16G", "RAM size (e.g. 8G, 16G)")
+		diskSize := fs.String("disk-size", "128G", "New disk size (e.g. 128G)")
+		disk := fs.String("disk", "", "Existing disk image or Windows raw partition path")
+		diskMode := fs.String("disk-mode", "", "Existing disk attach mode (copy, in-place)")
+		diskCache := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
+		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
+		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
+		network := fs.Bool("network", true, "Enable virtual NAT network")
+		sshPort := fs.Int("ssh-port", 0, "Forward localhost TCP port to guest SSH (0 for off)")
+		logs := fs.Bool("logs", true, "Keep graphics and serial logs")
+		guestLang := fs.String("guest-lang", opencore.DefaultGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
+		isoPath := fs.String("iso", "", "Installer ISO path (non-macOS drivers)")
+		cloudImage := fs.String("cloud-image", "", "Cloud image path (.qcow2/.img) for Linux driver")
+		firmware := fs.String("firmware", "uefi", "Firmware mode: uefi | bios (non-macOS drivers)")
+		graphics := fs.String("graphics", "venus", "Graphics mode: venus | virgl | safe2d (non-macOS drivers)")
+		hostmem := fs.String("hostmem", "4G", "Venus hostmem window size (e.g. 4G)")
+		ciUser := fs.String("cloud-init-user", "", "Cloud-Init username")
+		ciPass := fs.String("cloud-init-password", "", "Cloud-Init password")
+		ciKey := fs.String("cloud-init-ssh-key", "", "Cloud-Init SSH public key")
+		extraArgs := fs.String("extra-args", "", "Extra QEMU arguments")
+		start := fs.Bool("start", false, "Start VM immediately after creation")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr vm create [flags] <name>")
+		}
+		visited := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+		name := fs.Arg(0)
+		if strings.TrimSpace(*driverID) != "" && *driverID != driver.BuiltinReimsMacOSDriverID {
+			mgr, router, err := openCLIPluginManager(cfg, false)
+			if err != nil {
+				return err
+			}
+			defer mgr.Close()
+			drv, err := router.DriverByID(*driverID)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(*disk) != "" || strings.TrimSpace(*diskMode) != "" || strings.TrimSpace(*diskCache) != "" {
+				return fmt.Errorf("--disk, --disk-mode, and --disk-cache are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
+			}
+			optsMap := map[string]any{
+				"firmware": *firmware,
+				"graphics": *graphics,
+				"hostmem":  *hostmem,
+				"network":  *network,
+			}
+			if visited["cpus"] {
+				optsMap["cpus"] = *cpus
+			}
+			if visited["memory"] {
+				optsMap["memory"] = *mem
+			}
+			if visited["disk-size"] {
+				optsMap["disk_size"] = *diskSize
+			}
+			if visited["ssh-port"] {
+				optsMap["ssh_port"] = *sshPort
+			}
+			if strings.TrimSpace(*isoPath) != "" {
+				optsMap["iso_path"] = strings.TrimSpace(*isoPath)
+			}
+			if strings.TrimSpace(*cloudImage) != "" {
+				optsMap["cloud_image"] = strings.TrimSpace(*cloudImage)
+			}
+			if strings.TrimSpace(*ciUser) != "" {
+				optsMap["cloud_init_user"] = strings.TrimSpace(*ciUser)
+			}
+			if *ciPass != "" {
+				optsMap["cloud_init_password"] = *ciPass
+			}
+			if strings.TrimSpace(*ciKey) != "" {
+				optsMap["cloud_init_ssh_key"] = strings.TrimSpace(*ciKey)
+			}
+			if strings.TrimSpace(*extraArgs) != "" {
+				optsMap["extra_args"] = strings.TrimSpace(*extraArgs)
+			}
+			req := driver.CreateRequest{
+				DriverID: drv.ID(),
+				Name:     name,
+				Dir:      *dir,
+				Options:  optsMap,
+			}
+			if issues := drv.ValidateCreate(ctx, req); len(issues) > 0 {
+				return fmt.Errorf("%s", issues[0].Message)
+			}
+			if err := drv.Create(ctx, req, os.Stdout, os.Stderr); err != nil {
+				return err
+			}
+			if *start {
+				return drv.Start(ctx, name, os.Stdout, os.Stderr)
+			}
+			return nil
+		}
+		// Fall through to macOS creation with already-parsed flags via re-init below.
+		_ = macos
+		_ = gpu
+		_ = capture
+		_ = logs
+		_ = guestLang
+	case "set":
+		// Check if target VM belongs to a non-macOS driver before requiring reims-vgpu.
+		fs := flag.NewFlagSet("vm set", flag.ContinueOnError)
+		cpus := fs.Int("cpus", 0, "vCPU count")
+		mem := fs.String("memory", "", "RAM size")
+		firmware := fs.String("firmware", "", "Firmware mode: uefi | bios")
+		graphics := fs.String("graphics", "", "Graphics mode: venus | virgl | safe2d")
+		hostmem := fs.String("hostmem", "", "Venus hostmem window")
+		isoPath := fs.String("iso", "", "Installer ISO path")
+		networkFlag := fs.String("network", "", "Enable or disable NAT network (true/false)")
+		sshPortFlag := fs.Int("ssh-port", -1, "Forward localhost TCP port to guest SSH (0 to disable)")
+		extraArgs := fs.String("extra-args", "", "Extra QEMU arguments")
+		// Accept macOS flags silently in this pre-check so Parse does not error on macOS VMs.
+		_ = fs.String("disk-cache", "", "")
+		_ = fs.String("gpu", "", "")
+		_ = fs.String("resolution", "", "")
+		_ = fs.String("audio-backend", "", "")
+		_ = fs.String("guest-lang", "", "")
+		_ = fs.Bool("nested-virt", false, "")
+		if err := fs.Parse(args[1:]); err == nil && fs.NArg() >= 1 {
+			target := fs.Arg(0)
+			if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, target); ok {
+				defer done()
+				changes := map[string]any{}
+				visited := map[string]bool{}
+				fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+				if visited["cpus"] {
+					changes["cpus"] = *cpus
+				}
+				if visited["memory"] {
+					changes["memory"] = *mem
+				}
+				if visited["firmware"] {
+					changes["firmware"] = *firmware
+				}
+				if visited["graphics"] {
+					changes["graphics"] = *graphics
+				}
+				if visited["hostmem"] {
+					changes["hostmem"] = *hostmem
+				}
+				if visited["iso"] {
+					changes["iso_path"] = *isoPath
+				}
+				if visited["ssh-port"] && *sshPortFlag >= 0 {
+					changes["ssh_port"] = *sshPortFlag
+				}
+				if visited["network"] {
+					low := strings.ToLower(strings.TrimSpace(*networkFlag))
+					changes["network"] = (low == "true" || low == "on" || low == "1")
+				}
+				if visited["extra-args"] {
+					changes["extra_args"] = *extraArgs
+				}
+				return drv.Set(ctx, driver.SetRequest{Name: target, Changes: changes}, os.Stdout, os.Stderr)
+			}
+		}
+	}
+
 	prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	if err != nil {
 		return err
 	}
 	client, active := prep.Client, &prep.Runtime
-	ctx := context.Background()
 
 	switch args[0] {
-	case "list":
-		vms, err := client.ListRaw(ctx)
-		if err != nil {
-			return err
-		}
-		if len(vms) == 0 {
-			fmt.Println(i18n.T(loc, "vm.empty"))
-			return nil
-		}
-		for i := range vms {
-			if st, _ := vms[i]["state"].(string); st == "stopped" {
-				if dir, _ := vms[i]["dir"].(string); reims.HasSuspendState(dir) {
-					vms[i]["state"] = "suspended"
-				}
-			}
-		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(vms)
 	case "create":
 		fs := flag.NewFlagSet("vm create", flag.ContinueOnError)
 		driverID := fs.String("driver", driver.BuiltinReimsMacOSDriverID, "Guest VM driver ID (default: builtin.driver.reims-macos)")

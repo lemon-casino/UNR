@@ -59,6 +59,7 @@ test('Static Guard (CRITICAL-1): lazy i18n domain keys are always backed by doma
   const lazyEntryBasenames = new Set([
     'CreateWizard.tsx',
     'SettingsModal.tsx',
+    'DriverSettingsModal.tsx',
     'AffinityDialog.tsx',
     'Setup.tsx',
     'RuntimeOnline.tsx',

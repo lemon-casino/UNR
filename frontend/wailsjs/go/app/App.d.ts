@@ -17,6 +17,10 @@ export function AddVMPortForward(arg1:string,arg2:vmstart.PortForwardRule):Promi
 
 export function AddVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
 
+export function ApplyDriverSettings(arg1:string,arg2:Record<string, any>):Promise<void>;
+
+export function ApplyVMNetwork(arg1:string,arg2:string,arg3:string):Promise<app.VMNetworkSettings>;
+
 export function ApplyVMSMBIOS(arg1:string,arg2:opencore.SMBIOSIdentity):Promise<opencore.SMBIOSIdentity>;
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
@@ -84,9 +88,6 @@ export function EjectInstaller(arg1:string):Promise<void>;
 export function EnablePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function EnableWHPX():Promise<void>;
-export function SetEnableHypervisorSwitch(arg1:boolean):Promise<void>;
-export function SetHypervisorBoot(arg1:boolean):Promise<boolean>;
-export function OpenWindowsCoreIsolation():Promise<void>;
 
 export function EnterRecovery(arg1:string):Promise<void>;
 
@@ -104,11 +105,11 @@ export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
 
 export function GetDefenderExclusionCommand():Promise<string>;
 
+export function GetFullscreenHotkey():Promise<app.FullscreenHotkeyStatus>;
+
 export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSStatus>;
 
 export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
-
-export function GetFullscreenHotkey():Promise<app.FullscreenHotkeyStatus>;
 
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
@@ -135,6 +136,10 @@ export function GetVMDisplay(arg1:string):Promise<app.VMDisplayStatus>;
 export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSettings>;
 
 export function GetVMMacOS(arg1:string):Promise<string>;
+
+export function GetVMNetworkPlan(arg1:string,arg2:string,arg3:string):Promise<app.VMNetworkPlan>;
+
+export function GetVMNetworkSettings(arg1:string):Promise<app.VMNetworkSettings>;
 
 export function GetVMNetworkStatus(arg1:string):Promise<app.VMNetworkStatus>;
 
@@ -166,11 +171,17 @@ export function InstallMCPToLCode(arg1:string):Promise<app.MCPClientInfo>;
 
 export function InstallMarketPlugin(arg1:string,arg2:boolean):Promise<plugin.PluginInfo>;
 
+export function InstallNpcap():Promise<void>;
+
 export function InstallPluginArchive(arg1:string):Promise<plugin.PluginInfo>;
 
 export function InstallRuntimeArchive(arg1:string):Promise<runtime.Installed>;
 
 export function InstallRuntimeOnline(arg1:string):Promise<string>;
+
+export function InstallRuntimeOnlineForKind(arg1:string,arg2:string):Promise<string>;
+
+export function InvokeDriverAction(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
 export function InvokePluginCommand(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
@@ -180,11 +191,17 @@ export function ListDrivers():Promise<Array<driver.DriverSummary>>;
 
 export function ListInstallers():Promise<Array<installer.Cached>>;
 
+export function ListNetworkAdapters():Promise<Array<app.NetworkAdapter>>;
+
 export function ListOfflineReleases():Promise<Array<installer.Release>>;
 
 export function ListPlugins():Promise<Array<plugin.PluginInfo>>;
 
 export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
+
+export function ListRemoteRuntimesForKind(arg1:string):Promise<Array<runtime.Remote>>;
+
+export function ListRemoteRuntimesForKindChannel(arg1:string,arg2:boolean):Promise<Array<runtime.Remote>>;
 
 export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
 
@@ -201,6 +218,8 @@ export function OpenURL(arg1:string):Promise<void>;
 export function OpenVMFolder(arg1:string):Promise<void>;
 
 export function OpenVSCodeSSH(arg1:string,arg2:string):Promise<void>;
+
+export function OpenWindowsCoreIsolation():Promise<void>;
 
 export function OpenWindowsSecurityExclusions():Promise<void>;
 
@@ -234,6 +253,8 @@ export function RemovePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function RemoveRuntime(arg1:string):Promise<void>;
 
+export function RemoveRuntimeForKind(arg1:string,arg2:string):Promise<void>;
+
 export function RemoveVMPortForward(arg1:string,arg2:string):Promise<app.VMNetworkStatus>;
 
 export function RemoveVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
@@ -264,13 +285,17 @@ export function SetAutoPinPCores(arg1:boolean):Promise<void>;
 
 export function SetDataRoot(arg1:string):Promise<void>;
 
+export function SetEnableHypervisorSwitch(arg1:boolean):Promise<void>;
+
+export function SetFullscreenHotkey(arg1:app.FullscreenHotkeyConfig):Promise<app.FullscreenHotkeyStatus>;
+
 export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
 
 export function SetGuestToolsHostDNS(arg1:string,arg2:boolean):Promise<void>;
 
-export function SetFullscreenHotkey(arg1:app.FullscreenHotkeyConfig):Promise<app.FullscreenHotkeyStatus>;
-
 export function SetHostDNSConfig(arg1:guesttools.HostDNSConfig):Promise<void>;
+
+export function SetHypervisorBoot(arg1:boolean):Promise<boolean>;
 
 export function SetLocale(arg1:string):Promise<void>;
 
@@ -334,18 +359,12 @@ export function UpgradeDiskToNVMe(arg1:string):Promise<void>;
 
 export function UseRuntime(arg1:string):Promise<void>;
 
+export function UseRuntimeForKind(arg1:string,arg2:string):Promise<void>;
+
 export function ValidateCreate(arg1:reims.CreateOpts):Promise<Array<reims.ValidationIssue>>;
+
+export function ValidateDriverSettings(arg1:string,arg2:Record<string, any>):Promise<Array<driver.ValidationIssue>>;
 
 export function ValidateSet(arg1:reims.SetOpts):Promise<Array<reims.ValidationIssue>>;
 
 export function WriteSSHConfig(arg1:string,arg2:string):Promise<string>;
-
-export function ApplyVMNetwork(arg1:string,arg2:string,arg3:string):Promise<app.VMNetworkSettings>;
-
-export function GetVMNetworkPlan(arg1:string,arg2:string,arg3:string):Promise<app.VMNetworkPlan>;
-
-export function GetVMNetworkSettings(arg1:string):Promise<app.VMNetworkSettings>;
-
-export function InstallNpcap():Promise<void>;
-
-export function ListNetworkAdapters():Promise<Array<app.NetworkAdapter>>;

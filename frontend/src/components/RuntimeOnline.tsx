@@ -11,6 +11,9 @@ import { api } from '../wails'
 
 interface Props {
   locale: Locale
+  kind?: string
+  title?: string
+  hideAlphaSwitch?: boolean
   channel: 'stable' | 'alpha'
   installed: InstalledRuntime[]
   task: Task | null
@@ -29,7 +32,9 @@ const shortQemu = (v: string) => v.replace(/^QEMU emulator version\s*/i, 'QEMU '
  * The runtime rows: the active runtime and whether it is current (or, with
  * none installed, the newest release to install), then the alpha switch.
  */
-export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, task, onChannel, onInstall, onCancel, onLatestCommit }) => {
+export const RuntimeOnline: React.FC<Props> = ({
+  locale, kind = 'reims-vgpu', title, hideAlphaSwitch = false, channel, installed, task, onChannel, onInstall, onCancel, onLatestCommit,
+}) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [remote, setRemote] = useState<RemoteRuntime[] | null>(null)
   const [error, setError] = useState('')
@@ -39,11 +44,14 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
     let live = true
     setRemote(null)
     setError('')
-    api.ListRemoteRuntimes()
+    const fetchList = kind === 'reims-vgpu'
+      ? api.ListRemoteRuntimes()
+      : api.ListRemoteRuntimesForKind(kind)
+    fetchList
       .then((list) => { if (live) setRemote(list ?? []) })
       .catch((e) => { if (live) setError(String(e).replace(/^Error:\s*/, '')) })
     return () => { live = false }
-  }, [channel, task?.status === 'done', reload])
+  }, [kind, channel, task?.status === 'done', reload])
 
   const latest = remote?.[0]
   const { active, latestCommit, activeIsLatest, updatable, switchRecommended } = describeRuntimeStatus(installed, latest)
@@ -97,7 +105,9 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
       <div className="row">
         <div className="row-main">
           <div className="row-title">
-            {active ? <>{tr('runtimeCurrent')} <span className="mono">{active.commit}</span></> : tr('runtimeOnline')}
+            {active
+              ? <>{title ? `${title} · ` : ''}{tr('runtimeCurrent')} <span className="mono">{active.commit}</span></>
+              : (title || tr('runtimeOnline'))}
           </div>
           {sub}
         </div>
@@ -119,15 +129,17 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
           ) : null}
         </div>
       </div>
-      <div className="row">
-        <div className="row-main">
-          <div className="row-title">{tr('runtimeAlpha')}</div>
-          <div className="row-sub">{tr('runtimeAlphaHint')}</div>
+      {!hideAlphaSwitch && (
+        <div className="row">
+          <div className="row-main">
+            <div className="row-title">{tr('runtimeAlpha')}</div>
+            <div className="row-sub">{tr('runtimeAlphaHint')}</div>
+          </div>
+          <div className="row-right">
+            <Switch label={tr('runtimeAlpha')} checked={channel === 'alpha'} onChange={onChannel} />
+          </div>
         </div>
-        <div className="row-right">
-          <Switch label={tr('runtimeAlpha')} checked={channel === 'alpha'} onChange={onChannel} />
-        </div>
-      </div>
+      )}
     </>
   )
 }

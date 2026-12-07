@@ -66,6 +66,7 @@ export type RuntimeManifest = Model<runtime.Manifest>
 export type InstalledRuntime = Model<runtime.Installed>
 
 export type RemoteRuntime = Model<runtime.Remote> & {
+  kind?: string
   channel: 'stable' | 'alpha'
 }
 
@@ -75,12 +76,13 @@ export type VMListItem = Model<reims.VMListItem> & {
 
 export type PendingChange = app.PendingChange
 
-export type AppState = Omit<Model<app.AppState>, 'config' | 'host' | 'optimizations' | 'runtimes' | 'active_runtime' | 'vms'> & {
+export type AppState = Omit<Model<app.AppState>, 'config' | 'host' | 'optimizations' | 'runtimes' | 'active_runtime' | 'active_runtimes' | 'vms'> & {
   config: Config
   host: HostReport
   optimizations?: Optimization[]
   runtimes: InstalledRuntime[] | null
   active_runtime?: InstalledRuntime
+  active_runtimes?: Record<string, InstalledRuntime>
   vms: VMListItem[] | null
 }
 

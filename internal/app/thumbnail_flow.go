@@ -133,17 +133,25 @@ func focusVMWindow(
 	return 0, fmt.Errorf("could not locate display window for %s", name)
 }
 
+type appFullscreenClient struct {
+	app *App
+}
+
+func (fc appFullscreenClient) List(ctx context.Context) ([]reims.VMListItem, error) {
+	return fc.app.listVMsInternal(ctx)
+}
+
+func (fc appFullscreenClient) Show(_ context.Context, name string) (reims.VMDetail, error) {
+	return fc.app.GetVMDetail(name)
+}
+
 // ToggleVMFullscreen switches the running VM's display between full screen and windowed mode.
 func (a *App) ToggleVMFullscreen(name string) (bool, error) {
 	a.mu.Lock()
 	preference := a.cfg.Locale
 	a.mu.Unlock()
 	loc := i18n.EffectiveLocale(preference)
-	c, err := a.client()
-	if err != nil {
-		return false, i18n.NewCodedError(loc, "E_FULLSCREEN_FAILED", "err.fullscreen_failed", i18n.Vars{"name": name}, err)
-	}
-	fullscreen, err := toggleVMFullscreen(context.Background(), name, loc, c, host.ToggleProcessWindowFullscreen)
+	fullscreen, err := toggleVMFullscreen(context.Background(), name, loc, appFullscreenClient{app: a}, host.ToggleProcessWindowFullscreen)
 	if err != nil {
 		return false, err
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -50,6 +51,23 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 	}
 	if strings.EqualFold(sourceName, cloneName) {
 		return i18n.NewCodedError(loc, "E_VM_CLONE_SAME_NAME", "err.clone.same_name", nil, nil)
+	}
+
+	if drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), sourceName); ok {
+		ad, ok := drv.(driver.ActionDriver)
+		if !ok {
+			return fmt.Errorf("driver %s does not support CoW cloning", drv.ID())
+		}
+		a.emitLog(cloneName, fmt.Sprintf("Creating CoW clone %s from %s...", cloneName, sourceName))
+		if _, err := ad.InvokeAction(a.baseCtx(), sourceName, "clone_cow", map[string]any{"target_name": cloneName}); err != nil {
+			return err
+		}
+		a.emitLog(cloneName, fmt.Sprintf("CoW clone %s ready", cloneName))
+		a.wakePoll()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		}
+		return nil
 	}
 
 	cfgCopy := a.runtimeConfig()
