@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/qemu"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -31,39 +32,92 @@ func (a *App) collectExistingVMEntries(ctx context.Context, xdgConfigDir string)
 			}
 		}
 	}
+	for _, vm := range a.listNonMacOSVMs(ctx) {
+		key := strings.ToLower(strings.TrimSpace(vm.Name))
+		if !seen[key] {
+			seen[key] = true
+			entries = append(entries, reims.VMRegistryEntry{Name: vm.Name, Dir: vm.Dir})
+		}
+	}
 	return entries
 }
 
 // InspectVMFolder inspects a user-selected directory to verify it holds an
-// existing reims-ctl / Lemon-UNR VM (vm.toml + disk image) and checks for
-// registration or name collisions against currently managed VMs.
+// existing reims-ctl / Lemon-UNR VM (vm.toml or QEMU vm.json + disk image) and
+// checks for registration or name collisions against currently managed VMs.
 func (a *App) InspectVMFolder(dir string) reims.VMFolderInfo {
 	loc := a.locale()
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
 
-	info := reims.InspectVMFolder(dir, loc)
+	var info reims.VMFolderInfo
+	if qInfo, ok := qemu.InspectVMFolder(dir, loc); ok {
+		info = qInfo
+	} else {
+		info = reims.InspectVMFolder(dir, loc)
+	}
 	existing := a.collectExistingVMEntries(a.baseCtx(), cfgCopy.XDGConfigDir())
 	reims.AnnotateImportConflicts(&info, existing)
 	return info
 }
 
-// ImportVMFolder registers an existing VM folder (containing vm.toml and its
-// disk/OpenCore files) in place inside reims-ctl's vms.toml registry, migrates
-// any legacy `.reims-go-*` sidecar files to `.lemon-unr-*`, and verifies the
-// VM via `reims-ctl show` (rolling back on error).
+// ImportVMFolder registers an existing VM folder (macOS vm.toml or Linux/QEMU
+// vm.json) in place, migrates legacy sidecar files when applicable, and
+// verifies the imported VM (rolling back on error).
 func (a *App) ImportVMFolder(dir, name string) (string, error) {
 	loc := a.locale()
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
 
+	ctx := a.baseCtx()
+	if qInfo, ok := qemu.InspectVMFolder(dir, loc); ok {
+		existing := a.collectExistingVMEntries(ctx, cfgCopy.XDGConfigDir())
+		reims.AnnotateImportConflicts(&qInfo, existing)
+		if !qInfo.Valid {
+			return "", i18n.NewCodedError(loc, "E_VM_IMPORT_INVALID", "import.err.wrap", i18n.Vars{"detail": qInfo.Error}, nil)
+		}
+		if qInfo.AlreadyImported {
+			return "", i18n.NewCodedError(loc, "E_VM_IMPORT_DUPLICATE_DIR", "import.err.already_imported", i18n.Vars{"name": qInfo.ExistingName}, nil)
+		}
+		finalName := strings.TrimSpace(name)
+		if finalName == "" {
+			finalName = qInfo.AvailableName
+			if finalName == "" {
+				finalName = qInfo.SuggestedName
+			}
+		}
+		if err := qemu.ValidateName(finalName); err != nil {
+			return "", i18n.NewCodedError(loc, "E_VM_IMPORT_INVALID_NAME", "import.err.wrap", i18n.Vars{"detail": err.Error()}, err)
+		}
+		for _, e := range existing {
+			if strings.EqualFold(strings.TrimSpace(e.Name), finalName) {
+				return "", i18n.NewCodedError(loc, "E_VM_NAME_TAKEN", "validate.name_taken", i18n.Vars{"name": finalName}, nil)
+			}
+		}
+		importedName, rollback, err := qemu.ImportExternalVMFolder(cfgCopy.QemuVMsDir(), qInfo.Dir, finalName)
+		if err != nil {
+			return "", i18n.NewCodedError(loc, "E_VM_IMPORT_VERIFY", "import.err.verify_failed", i18n.Vars{"detail": err.Error()}, err)
+		}
+		if _, _, found := a.resolveNonMacOSDriver(ctx, importedName); !found {
+			if rollback != nil {
+				rollback()
+			}
+			return "", i18n.NewCodedError(loc, "E_VM_IMPORT_VERIFY", "import.err.verify_failed", i18n.Vars{"detail": "imported VM not found by driver"}, nil)
+		}
+		a.emitLog(importedName, fmt.Sprintf("Imported existing %s VM %s from %s", qInfo.OSKind, importedName, qInfo.Dir))
+		a.wakePoll()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		}
+		return importedName, nil
+	}
+
 	c, err := a.client()
 	if err != nil {
 		return "", err
 	}
-	ctx := a.baseCtx()
 
 	finalName, err := importVMFolderCore(ctx, cfgCopy.XDGConfigDir(), dir, name, loc, a.collectExistingVMEntries(ctx, cfgCopy.XDGConfigDir()), func(ctx context.Context, vmName string) error {
 		_, showErr := c.Show(ctx, vmName)

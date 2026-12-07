@@ -235,6 +235,8 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 		return err
 	}
 
+	a.cancelRebootWatcher(name)
+
 	a.mu.Lock()
 	a.transitions[name] = "starting"
 	delete(a.pendingChanges, name)
@@ -256,16 +258,29 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 		}
 		return err
 	}
-	if osKind := driverOSKind(drv, info); osicons.Has(osKind) {
-		if live, showErr := drv.Show(a.baseCtx(), name); showErr == nil && live.PID != nil && *live.PID > 0 {
-			go a.watchVMWindowIcon(a.baseCtx(), osKind, *live.PID)
+	var rebootQMPAddr string
+	if live, showErr := drv.Show(a.baseCtx(), name); showErr == nil {
+		if live.PID != nil && *live.PID > 0 {
+			a.applySavedVMAffinity(name, live.Directory, rep, *live.PID, live.CPUs)
+			if osKind := driverOSKind(drv, live); osicons.Has(osKind) {
+				go a.watchVMWindowIcon(a.baseCtx(), osKind, *live.PID)
+			}
 		}
+		if live.DriverData != nil {
+			if rs, ok := live.DriverData["reboot_qmp_socket"].(string); ok && strings.TrimSpace(rs) != "" {
+				rebootQMPAddr = "unix:" + strings.TrimSpace(rs)
+			}
+		}
+	}
+	if rebootQMPAddr != "" {
+		a.watchWin10ColdReboot(name, rebootQMPAddr)
 	}
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStart, plugin.VMEventPayload{
 			VMName:   name,
 			VMDir:    info.Directory,
 			DriverID: drv.ID(),
+			QMPAddr:  rebootQMPAddr,
 		})
 	}
 	a.wakePoll()
@@ -276,6 +291,7 @@ func (a *App) startDriverVM(drv driver.Driver, info driver.VMInfo) error {
 }
 
 func (a *App) stopDriverVM(drv driver.Driver, name string, force bool) error {
+	a.cancelRebootWatcher(name)
 	a.mu.Lock()
 	mgr := a.pluginMgr
 	a.transitions[name] = "stopping"
@@ -315,6 +331,7 @@ func (a *App) stopDriverVM(drv driver.Driver, name string, force bool) error {
 }
 
 func (a *App) deleteDriverVM(drv driver.Driver, name string, keepFiles bool) error {
+	a.cancelRebootWatcher(name)
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, fmt.Sprintf("Deleting %s (keepFiles=%v)...", name, keepFiles))
 	if err := drv.Delete(a.baseCtx(), name, keepFiles, w, w); err != nil {

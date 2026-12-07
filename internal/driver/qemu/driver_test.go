@@ -455,3 +455,76 @@ func TestWaitForQemuReady(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildLaunchSpecWin10ColdRebootWorkaround(t *testing.T) {
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "ovmf-x64"}, true)
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "fedora-win10")
+	_ = os.MkdirAll(vmDir, 0o755)
+	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644)
+
+	spec, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, VMConfig{
+		Name: "fedora-win10", OSKind: "linux", DriverID: driver.BuiltinQemuLinuxDriverID,
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, Firmware: "uefi", Graphics: "venus", HostMem: "4G",
+	}, host.Report{NeedsColdRebootWorkaround: true})
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec: %v", err)
+	}
+	if spec.RebootQMPSocket == "" {
+		t.Fatal("expected RebootQMPSocket when NeedsColdRebootWorkaround is true")
+	}
+	joined := strings.Join(spec.Args, " ")
+	if !strings.Contains(joined, "-no-reboot") || !strings.Contains(joined, spec.RebootQMPSocket) {
+		t.Fatalf("expected -no-reboot and reboot QMP socket in args: %s", joined)
+	}
+}
+
+func TestInspectAndImportExternalLinuxVMFolder(t *testing.T) {
+	root := t.TempDir()
+	cfg, _ := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus"}, false)
+	drv := NewLinuxDriver(func() config.Config { return *cfg })
+
+	extDir := filepath.Join(t.TempDir(), "external-fedora")
+	_ = os.MkdirAll(extDir, 0o755)
+	_ = os.WriteFile(filepath.Join(extDir, defaultDisk), make([]byte, 4096), 0o644)
+	if err := WriteVMConfig(extDir, VMConfig{
+		SchemaVersion: 1,
+		Name:          "fedora-old",
+		OSKind:        "linux",
+		DriverID:      drv.ID(),
+		CPUs:          6,
+		Memory:        "8G",
+		DiskFile:      defaultDisk,
+		DiskSize:      "60G",
+		Firmware:      "uefi",
+		Graphics:      "venus",
+		Network:       true,
+		SSHPort:       2224,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	info, ok := InspectVMFolder(extDir, "")
+	if !ok || !info.Valid || info.DriverID != drv.ID() || info.OSKind != "linux" || info.CPUs != 6 {
+		t.Fatalf("InspectVMFolder = (%+v, %v)", info, ok)
+	}
+	imported, _, err := ImportExternalVMFolder(cfg.QemuVMsDir(), extDir, "fedora-imported")
+	if err != nil || imported != "fedora-imported" {
+		t.Fatalf("ImportExternalVMFolder = (%q, %v)", imported, err)
+	}
+	list, err := drv.List(context.Background())
+	if err != nil || len(list) != 1 || list[0].Name != "fedora-imported" {
+		t.Fatalf("List after import = (%+v, %v)", list, err)
+	}
+	// Delete with keepFiles=true unregisters without deleting external vm.json or disk.
+	if err := drv.Delete(context.Background(), "fedora-imported", true, nil, nil); err != nil {
+		t.Fatalf("Delete keepFiles: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(extDir, vmConfigFile)); err != nil {
+		t.Fatalf("external vm.json should be preserved on keepFiles=true: %v", err)
+	}
+	list, _ = drv.List(context.Background())
+	if len(list) != 0 {
+		t.Fatalf("expected 0 VMs after unregister, got %d", len(list))
+	}
+}

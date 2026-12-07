@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
@@ -37,6 +38,12 @@ type VMAffinityStatus struct {
 }
 
 func (a *App) findRunningVMPID(ctx context.Context, name string) int {
+	if _, info, ok := a.resolveNonMacOSDriver(ctx, name); ok {
+		if info.State == "running" && info.PID != nil && *info.PID > 0 {
+			return *info.PID
+		}
+		return 0
+	}
 	if c, err := a.client(); err == nil {
 		if vms, lerr := c.List(ctx); lerr == nil {
 			for _, vm := range vms {
@@ -55,6 +62,25 @@ func (a *App) findRunningVMPID(ctx context.Context, name string) int {
 		}
 	}
 	return 0
+}
+
+// applySavedVMAffinity applies the persisted per-VM (or global auto P-core)
+// CPU affinity and EcoQoS policy to a newly started VM process.
+func (a *App) applySavedVMAffinity(name, vmDir string, rep host.Report, pid, vcpus int) {
+	if pid <= 0 || strings.TrimSpace(vmDir) == "" {
+		return
+	}
+	a.mu.Lock()
+	globalAutoPin := a.cfg.AutoPinPCores
+	loc := a.cfg.Locale
+	a.mu.Unlock()
+	line, err := vmstart.ApplyVMAffinity(loc, rep, vmDir, globalAutoPin, pid, vcpus, false)
+	if line != "" {
+		a.emitLog(name, line)
+	}
+	if err != nil {
+		a.emitLog(name, "CPU affinity warning: "+err.Error())
+	}
 }
 
 func buildVMAffinityStatus(detail reims.VMDetail, rep host.Report, globalAutoPin bool, pid int) VMAffinityStatus {

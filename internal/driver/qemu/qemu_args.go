@@ -18,6 +18,7 @@ type LaunchSpec struct {
 	Args              []string
 	Env               map[string]string
 	QMPSocket         string
+	RebootQMPSocket   string
 	EffectiveGraphics string
 	Warnings          []string
 }
@@ -240,6 +241,13 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	qmpSock := QMPSocketPath(vmDir, tmpDir, vmCfg.Name)
 	spec.QMPSocket = qmpSock
 	args = append(args, "-qmp", fmt.Sprintf("unix:%s,server=on,wait=off", escapeQemuValue(qmpSock)))
+	// Windows 10 WHPX lacks WHvResetPartition: use -no-reboot plus a dedicated
+	// QMP monitor socket so Lemon-UNR can detect guest-reset and cold-restart.
+	if hostRep.NeedsColdRebootWorkaround {
+		rebootSock := qmp.RebootSocketPath(vmDir, tmpDir, vmCfg.Name)
+		spec.RebootQMPSocket = rebootSock
+		args = append(args, "-no-reboot", "-qmp", fmt.Sprintf("unix:%s,server=on,wait=off", escapeQemuValue(rebootSock)))
+	}
 	args = append(args, "-boot", "menu=on")
 
 	// User-supplied extra args.

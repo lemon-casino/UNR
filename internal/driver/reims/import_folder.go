@@ -52,6 +52,8 @@ type VMFolderInfo struct {
 	ExistingName      string `json:"existing_name,omitempty"`
 	NameTaken         bool   `json:"name_taken"`
 	DetectedDiskFile  string `json:"detected_disk_file,omitempty"`
+	DriverID          string `json:"driver_id,omitempty"`
+	OSKind            string `json:"os_kind,omitempty"`
 }
 
 // legacySidecarMapping maps pre-rename Reims-Go per-VM sidecar files to their

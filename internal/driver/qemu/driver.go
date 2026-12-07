@@ -91,7 +91,11 @@ func (d *Driver) vmsRoot() string {
 }
 
 func (d *Driver) vmDir(name string) string {
-	return filepath.Join(d.vmsRoot(), name)
+	root := d.vmsRoot()
+	if ext, ok := LookupExternalVMDir(root, name); ok {
+		return ext
+	}
+	return filepath.Join(root, name)
 }
 
 func qemuImageSuffix() string {
@@ -149,6 +153,7 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 		"disk_path":          diskPath,
 		"disk_size":          vmCfg.DiskSize,
 		"qmp_socket":         qmpSock,
+		"reboot_qmp_socket":  rtState.RebootQMPSocket,
 		"runtime_commit":     rtState.RuntimeCommit,
 		"created_at":         vmCfg.CreatedAt,
 	}
@@ -169,34 +174,57 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 
 func (d *Driver) List(_ context.Context) ([]driver.VMInfo, error) {
 	root := d.vmsRoot()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+	var dirs []struct {
+		name string
+		dir  string
+	}
+	seenDirs := map[string]bool{}
+	seenNames := map[string]bool{}
+	addCandidate := func(name, dir string) {
+		keyDir := strings.ToLower(filepath.Clean(dir))
+		if seenDirs[keyDir] {
+			return
 		}
+		seenDirs[keyDir] = true
+		dirs = append(dirs, struct {
+			name string
+			dir  string
+		}{name: name, dir: dir})
+	}
+	if entries, err := os.ReadDir(root); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				addCandidate(e.Name(), filepath.Join(root, e.Name()))
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	for regName, regDir := range ReadExternalRegistry(root) {
+		addCandidate(regName, regDir)
+	}
 	var out []driver.VMInfo
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		dir := filepath.Join(root, e.Name())
-		vmCfg, err := ReadVMConfig(dir)
+	for _, cand := range dirs {
+		vmCfg, err := ReadVMConfig(cand.dir)
 		if err != nil {
 			continue
 		}
 		owner := vmCfg.DriverID
 		if owner == "" {
-			owner = driver.ReadOwnerDriver(dir)
+			owner = driver.ReadOwnerDriver(cand.dir)
 		}
 		if owner != d.ID() {
 			continue
 		}
 		if vmCfg.Name == "" {
-			vmCfg.Name = e.Name()
+			vmCfg.Name = cand.name
 		}
-		out = append(out, d.buildVMInfo(dir, vmCfg, false))
+		keyName := strings.ToLower(strings.TrimSpace(vmCfg.Name))
+		if seenNames[keyName] {
+			continue
+		}
+		seenNames[keyName] = true
+		out = append(out, d.buildVMInfo(cand.dir, vmCfg, false))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -418,6 +446,9 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 	if err := WriteVMConfig(vmDir, vmCfg); err != nil {
 		return err
 	}
+	if err := EnsureExternalRegistered(d.vmsRoot(), name, vmDir); err != nil {
+		return err
+	}
 	cleanupOnErr = false
 	writeLine(stdout, fmt.Sprintf("Created %s VM %q in %s", d.profile.OSKind, name, vmDir))
 	return nil
@@ -558,6 +589,10 @@ func (d *Driver) Start(ctx context.Context, name string, stdout, stderr io.Write
 
 	_ = os.MkdirAll(filepath.Dir(spec.QMPSocket), 0o755)
 	_ = os.Remove(spec.QMPSocket)
+	if spec.RebootQMPSocket != "" {
+		_ = os.MkdirAll(filepath.Dir(spec.RebootQMPSocket), 0o755)
+		_ = os.Remove(spec.RebootQMPSocket)
+	}
 
 	if icoPath, ok, err := osicons.Materialize(cfg.XDGCacheDir(), d.profile.OSKind); err == nil && ok {
 		if spec.Env == nil {
@@ -583,6 +618,7 @@ func (d *Driver) Start(ctx context.Context, name string, stdout, stderr io.Write
 		StartedAt:         time.Now().UTC().Format(time.RFC3339),
 		RuntimeCommit:     inst.Commit,
 		QMPSocket:         spec.QMPSocket,
+		RebootQMPSocket:   spec.RebootQMPSocket,
 		EffectiveGraphics: spec.EffectiveGraphics,
 	}
 	if err := WriteRuntimeState(dir, st); err != nil {
@@ -646,6 +682,9 @@ func (d *Driver) Stop(ctx context.Context, name string, force bool, stdout, _ io
 	if sock != "" {
 		_ = os.Remove(sock)
 	}
+	if rtState.RebootQMPSocket != "" {
+		_ = os.Remove(rtState.RebootQMPSocket)
+	}
 	writeLine(stdout, fmt.Sprintf("Stopped VM %q", name))
 	return nil
 }
@@ -658,13 +697,19 @@ func (d *Driver) Delete(_ context.Context, name string, keepFiles bool, stdout, 
 	if state, _, _ := d.liveState(dir); state == "running" {
 		return fmt.Errorf("VM %q is running; stop it before deleting", name)
 	}
+	_, isExternal := LookupExternalVMDir(d.vmsRoot(), name)
 	if keepFiles {
-		_ = os.Remove(filepath.Join(dir, vmConfigFile))
-		_ = os.Remove(filepath.Join(dir, driver.OwnerMarkerFile))
+		if isExternal {
+			_ = UnregisterExternalVM(d.vmsRoot(), name)
+		} else {
+			_ = os.Remove(filepath.Join(dir, vmConfigFile))
+			_ = os.Remove(filepath.Join(dir, driver.OwnerMarkerFile))
+		}
 		ClearRuntimeState(dir)
 		writeLine(stdout, fmt.Sprintf("Unregistered VM %q (kept disk files in %s)", name, dir))
 		return nil
 	}
+	_ = UnregisterExternalVM(d.vmsRoot(), name)
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
@@ -754,6 +799,10 @@ func (d *Driver) InvokeAction(ctx context.Context, vmName, action string, params
 		}
 		cfg := d.config()
 		return QMPSocketPath(dir, cfg.TempDir(), vmName), nil
+
+	case "reboot_qmp_socket":
+		_, _, rtState := d.liveState(dir)
+		return rtState.RebootQMPSocket, nil
 
 	case "snapshot_list":
 		return d.listSnapshots(ctx, vmCfg.DiskPath(dir))

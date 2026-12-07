@@ -14,6 +14,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/datamigrate"
 	"github.com/lemon-casino/UNR/internal/driver"
+	"github.com/lemon-casino/UNR/internal/driver/qemu"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
@@ -428,7 +429,7 @@ func resolveCLINonMacOSDriver(ctx context.Context, cfg *config.Config, name stri
 
 func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: lemon-unr vm <list|show|create|import|set|start|stop|delete|suspend|resume|discard-suspend|eject|type|resize|compact>")
+		return fmt.Errorf("usage: lemon-unr vm <list|show|create|import|set|start|stop|delete|suspend|resume|discard-suspend|eject|type|resize|compact|snapshot|clone|logs>")
 	}
 	ctx := context.Background()
 
@@ -600,6 +601,173 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			}
 			return fmt.Errorf("driver %s does not support compact", drv.ID())
 		}
+	case "snapshot":
+		if len(args) < 3 {
+			return fmt.Errorf("usage: lemon-unr vm snapshot <list|create|restore|delete> <vm> [snapshot-name]")
+		}
+		sub, target := args[1], args[2]
+		snapName := ""
+		if len(args) >= 4 {
+			snapName = args[3]
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, target); ok {
+			defer done()
+			ad, ok := drv.(driver.ActionDriver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support snapshots", drv.ID())
+			}
+			switch sub {
+			case "list":
+				res, err := ad.InvokeAction(ctx, target, "snapshot_list", nil)
+				if err != nil {
+					return err
+				}
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(res)
+			case "create":
+				if snapName == "" {
+					return fmt.Errorf("usage: lemon-unr vm snapshot create <vm> <snapshot-name>")
+				}
+				_, err := ad.InvokeAction(ctx, target, "snapshot_create", map[string]any{"snapshot": snapName})
+				if err == nil {
+					fmt.Printf("Created snapshot %q for %s\n", snapName, target)
+				}
+				return err
+			case "restore":
+				if snapName == "" {
+					return fmt.Errorf("usage: lemon-unr vm snapshot restore <vm> <snapshot-name>")
+				}
+				_, err := ad.InvokeAction(ctx, target, "snapshot_restore", map[string]any{"snapshot": snapName})
+				if err == nil {
+					fmt.Printf("Restored snapshot %q for %s\n", snapName, target)
+				}
+				return err
+			case "delete":
+				if snapName == "" {
+					return fmt.Errorf("usage: lemon-unr vm snapshot delete <vm> <snapshot-name>")
+				}
+				_, err := ad.InvokeAction(ctx, target, "snapshot_delete", map[string]any{"snapshot": snapName})
+				if err == nil {
+					fmt.Printf("Deleted snapshot %q for %s\n", snapName, target)
+				}
+				return err
+			default:
+				return fmt.Errorf("unknown snapshot subcommand %q (expected list, create, restore, delete)", sub)
+			}
+		}
+		prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
+		if err != nil {
+			return err
+		}
+		d, err := prep.Client.Show(ctx, target)
+		if err != nil {
+			return err
+		}
+		switch sub {
+		case "list":
+			snaps, err := reims.ListDiskSnapshots(ctx, prep.Runtime.QemuImgPath(), prep.Client.Env, d.DiskPath())
+			if err != nil {
+				return err
+			}
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(snaps)
+		case "create":
+			if snapName == "" {
+				return fmt.Errorf("usage: lemon-unr vm snapshot create <vm> <snapshot-name>")
+			}
+			return reims.RunDiskSnapshot(ctx, prep.Runtime.QemuImgPath(), prep.Client.Env, "-c", snapName, d.DiskPath())
+		case "restore":
+			if snapName == "" {
+				return fmt.Errorf("usage: lemon-unr vm snapshot restore <vm> <snapshot-name>")
+			}
+			return reims.RunDiskSnapshot(ctx, prep.Runtime.QemuImgPath(), prep.Client.Env, "-a", snapName, d.DiskPath())
+		case "delete":
+			if snapName == "" {
+				return fmt.Errorf("usage: lemon-unr vm snapshot delete <vm> <snapshot-name>")
+			}
+			return reims.RunDiskSnapshot(ctx, prep.Runtime.QemuImgPath(), prep.Client.Env, "-d", snapName, d.DiskPath())
+		default:
+			return fmt.Errorf("unknown snapshot subcommand %q (expected list, create, restore, delete)", sub)
+		}
+	case "clone":
+		if len(args) < 3 {
+			return fmt.Errorf("usage: lemon-unr vm clone <source-vm> <new-vm>")
+		}
+		srcName, dstName := args[1], args[2]
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, srcName); ok {
+			defer done()
+			ad, ok := drv.(driver.ActionDriver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support CoW clone", drv.ID())
+			}
+			if _, err := ad.InvokeAction(ctx, srcName, "clone_cow", map[string]any{"target_name": dstName}); err != nil {
+				return err
+			}
+			fmt.Printf("Cloned %s -> %s\n", srcName, dstName)
+			return nil
+		}
+		return fmt.Errorf("CLI clone for macOS VMs is available in the desktop app (or use CoW clone for non-macOS VMs)")
+	case "logs":
+		fs := flag.NewFlagSet("vm logs", flag.ContinueOnError)
+		lines := fs.Int("lines", 200, "Number of trailing log lines to print")
+		serial := fs.Bool("serial", false, "Read serial.log instead of qemu.log (macOS VMs)")
+		if err := fs.Parse(flagsFirst(args[1:])); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr vm logs [--lines 200] [--serial] <name>")
+		}
+		target := fs.Arg(0)
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, target); ok {
+			defer done()
+			ad, ok := drv.(driver.ActionDriver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support logs", drv.ID())
+			}
+			raw, err := ad.InvokeAction(ctx, target, "read_logs", map[string]any{"lines": *lines})
+			if err != nil {
+				return err
+			}
+			if text, ok := raw.(string); ok && text != "" {
+				fmt.Println(text)
+			}
+			return nil
+		}
+		prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
+		if err != nil {
+			return err
+		}
+		text, err := prep.Client.ReadLogs(ctx, target, *serial)
+		if err != nil {
+			return err
+		}
+		if text != "" {
+			fmt.Println(text)
+		}
+		return nil
+	case "import":
+		fs := flag.NewFlagSet("vm import", flag.ContinueOnError)
+		nameFlag := fs.String("name", "", "Optional VM name override")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: lemon-unr vm import [--name <name>] <dir>")
+		}
+		vmDir := strings.TrimSpace(fs.Arg(0))
+		if qInfo, ok := qemu.InspectVMFolder(vmDir, loc); ok {
+			if !qInfo.Valid {
+				return fmt.Errorf("%s", qInfo.Error)
+			}
+			importedName, _, err := qemu.ImportExternalVMFolder(cfg.QemuVMsDir(), qInfo.Dir, *nameFlag)
+			if err != nil {
+				return err
+			}
+			fmt.Println(i18n.T(loc, "vm.imported", importedName, qInfo.Dir))
+			return nil
+		}
 	case "create":
 		// Handle non-macOS driver creation before requiring reims-vgpu runtime.
 		fs := flag.NewFlagSet("vm create", flag.ContinueOnError)
@@ -647,14 +815,20 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			if err != nil {
 				return err
 			}
-			if strings.TrimSpace(*disk) != "" || strings.TrimSpace(*diskMode) != "" || strings.TrimSpace(*diskCache) != "" {
-				return fmt.Errorf("--disk, --disk-mode, and --disk-cache are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
-			}
 			optsMap := map[string]any{
 				"firmware": *firmware,
 				"graphics": *graphics,
 				"hostmem":  *hostmem,
 				"network":  *network,
+			}
+			if strings.TrimSpace(*disk) != "" {
+				optsMap["disk_path"] = strings.TrimSpace(*disk)
+			}
+			if strings.TrimSpace(*diskMode) != "" {
+				optsMap["disk_mode"] = strings.TrimSpace(*diskMode)
+			}
+			if strings.TrimSpace(*diskCache) != "" {
+				optsMap["disk_cache"] = strings.TrimSpace(*diskCache)
 			}
 			if visited["cpus"] {
 				optsMap["cpus"] = *cpus
@@ -722,9 +896,11 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		sshPortFlag := fs.Int("ssh-port", -1, "Forward localhost TCP port to guest SSH (0 to disable)")
 		extraArgs := fs.String("extra-args", "", "Extra QEMU arguments")
 		// Accept macOS flags silently in this pre-check so Parse does not error on macOS VMs.
-		_ = fs.String("disk-cache", "", "")
+		diskCacheFlag := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
 		_ = fs.String("gpu", "", "")
-		_ = fs.String("resolution", "", "")
+		resolutionFlag := fs.String("resolution", "", "Display resolution (e.g. 1920x1080)")
+		displaysFlag := fs.Int("displays", 0, "Display count (1-4)")
+		borderlessFlag := fs.String("borderless", "", "Launch fullscreen (true/false)")
 		_ = fs.String("audio-backend", "", "")
 		_ = fs.String("guest-lang", "", "")
 		_ = fs.Bool("nested-virt", false, "")
@@ -759,6 +935,19 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 				if visited["network"] {
 					low := strings.ToLower(strings.TrimSpace(*networkFlag))
 					changes["network"] = (low == "true" || low == "on" || low == "1")
+				}
+				if visited["disk-cache"] {
+					changes["disk_cache"] = strings.TrimSpace(*diskCacheFlag)
+				}
+				if visited["resolution"] {
+					changes["resolution"] = strings.TrimSpace(*resolutionFlag)
+				}
+				if visited["displays"] && *displaysFlag > 0 {
+					changes["displays"] = *displaysFlag
+				}
+				if visited["borderless"] {
+					low := strings.ToLower(strings.TrimSpace(*borderlessFlag))
+					changes["borderless"] = (low == "true" || low == "on" || low == "1")
 				}
 				if visited["extra-args"] {
 					changes["extra_args"] = *extraArgs

@@ -1761,14 +1761,19 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 
 		a.emitLog(name, "Win10 WHPX cold-reboot: guest requested reboot (guest-reset), restarting in a fresh Hyper-V partition...")
 		oldPID := a.cachedVMPID(name)
-		c, err := a.client()
-		if err != nil {
-			a.emitLog(name, "Win10 WHPX cold-reboot aborted: "+err.Error())
-			return
+		_, _, isNonMacOS := a.resolveNonMacOSDriver(watchCtx, name)
+		var c *reims.Client
+		if !isNonMacOS {
+			var cerr error
+			c, cerr = a.client()
+			if cerr != nil {
+				a.emitLog(name, "Win10 WHPX cold-reboot aborted: "+cerr.Error())
+				return
+			}
 		}
 		// Wait for QEMU to finish exiting cleanly under -no-reboot. Wait on the
 		// OS process handle when known so we don't race against QEMU teardown
-		// even if `reims-ctl list` reports stopped early.
+		// even if the driver list reports stopped early.
 		deadline := time.Now().Add(vmExitWaitTimeout)
 		waitedPID := 0
 		if oldPID > 0 {
@@ -1779,7 +1784,15 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 			if watchCtx.Err() != nil {
 				return
 			}
-			vms, err := c.List(watchCtx)
+			var (
+				vms []reims.VMListItem
+				err error
+			)
+			if isNonMacOS {
+				vms = a.listNonMacOSVMs(watchCtx)
+			} else {
+				vms, err = c.List(watchCtx)
+			}
 			if err == nil {
 				stopped := false
 				for _, vm := range vms {
@@ -1815,7 +1828,9 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		if watchCtx.Err() != nil {
 			return
 		}
-		a.waitForCommitMemoryReclaim(watchCtx, c, name, "Win10 WHPX cold-reboot")
+		if c != nil {
+			a.waitForCommitMemoryReclaim(watchCtx, c, name, "Win10 WHPX cold-reboot")
+		}
 		if watchCtx.Err() != nil {
 			return
 		}

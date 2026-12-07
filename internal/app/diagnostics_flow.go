@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/plugin"
@@ -411,6 +412,18 @@ func (a *App) ExportDiagnostics(name string) (DiagnosticsExportResult, error) {
 		label = trimmed
 		if d, derr := a.GetVMDetail(trimmed); derr == nil {
 			bundle.VMDetail = &d
+			if drv, _, ok := a.resolveNonMacOSDriver(context.Background(), trimmed); ok {
+				if kind := strings.TrimSpace(drv.RuntimeKind()); kind != "" {
+					if inst, rerr := rt.ResolveForKind(&cfgCopy, kind); rerr == nil && inst != nil {
+						bundle.Runtime = inst
+						var patches []string
+						for _, p := range inst.Manifest.Patches {
+							patches = append(patches, p.Name)
+						}
+						bundle.Optimizations = host.EvaluateOptimizations(rep, patches)
+					}
+				}
+			}
 		}
 		bundle.SerialLog, bundle.SerialTruncated = a.readDiagnosticsLog(trimmed, bundle.VMDetail, true)
 		bundle.QEMULog, bundle.QEMUTruncated = a.readDiagnosticsLog(trimmed, bundle.VMDetail, false)
@@ -437,6 +450,22 @@ func (a *App) readDiagnosticsLog(vmName string, det *reims.VMDetail, serial bool
 		if text, truncated, ok := readBoundedLogFile(filepath.Join(det.Directory, "logs", logName)); ok {
 			return text, truncated
 		}
+		if text, truncated, ok := readBoundedLogFile(filepath.Join(det.Directory, logName)); ok {
+			return text, truncated
+		}
+	}
+	if drv, _, ok := a.resolveNonMacOSDriver(context.Background(), vmName); ok {
+		if serial {
+			return "", false
+		}
+		if ad, ok := drv.(driver.ActionDriver); ok {
+			if raw, err := ad.InvokeAction(context.Background(), vmName, "read_logs", map[string]any{"lines": 2000}); err == nil {
+				if text, ok := raw.(string); ok {
+					return text, false
+				}
+			}
+		}
+		return "", false
 	}
 	c, err := a.client()
 	if err != nil {

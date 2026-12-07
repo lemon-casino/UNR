@@ -54,6 +54,7 @@ type RuntimeState struct {
 	StartedAt         string `json:"started_at"`
 	RuntimeCommit     string `json:"runtime_commit,omitempty"`
 	QMPSocket         string `json:"qmp_socket,omitempty"`
+	RebootQMPSocket   string `json:"reboot_qmp_socket,omitempty"`
 	EffectiveGraphics string `json:"effective_graphics,omitempty"`
 }
 
