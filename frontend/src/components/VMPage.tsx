@@ -27,15 +27,18 @@ import {
   MemoryStick,
   Minimize2,
   Monitor,
+  Moon,
   Network,
   Pause,
   Pencil,
   Play,
+  Plug,
   Plus,
   Power,
   RotateCcw,
   RotateCw,
   Settings,
+  Smartphone,
   Square,
   Terminal,
   Trash,
@@ -175,12 +178,13 @@ function ShutdownButton({ locale, busyAction, onAction }: Pick<Props, 'locale' |
 
 interface Spec {
   key: string
-  /** Shown only in the wide, single-column layout. */
+  /** Shown on each hardware Bento KPI tile. */
   label: string
   icon: React.ReactNode
   value: string
+  meta?: string
   tip: string
-  /** Cells in the first row reserve a meter slot so the row keeps its height. */
+  /** Cells with utilization carry a live or disk usage bar. */
   meter?: { pct: number; tone: Tone; idle: boolean }
 }
 
@@ -917,17 +921,20 @@ export const VMPage: React.FC<Props> = ({
     specs.push(
       {
         key: 'cpu', label: tr('factCPU'), icon: <Cpu size={15} aria-hidden="true" />, value: tr('cores', { n: detail.cpus }),
+        meta: live ? `${Math.round(cpuPct)}%` : undefined,
         tip: live ? tr('specCPULiveTip', { n: detail.cpus, pct: Math.round(cpuPct) }) : tr('specCPUTip', { n: detail.cpus }),
         meter: { pct: cpuPct, tone: meterTone(cpuPct), idle: !live },
       },
       {
         key: 'mem', label: tr('factMemory'), icon: <MemoryStick size={15} aria-hidden="true" />, value: mem,
+        meta: live && rss > 0 ? formatBytes(rss, locale) : undefined,
         tip: live && rss > 0 ? tr('specMemLiveTip', { mem, used: formatBytes(rss, locale) }) : tr('specMemTip', { mem }),
         meter: { pct: memPct, tone: '', idle: !live },
       },
       {
         key: 'disk', label: tr('factDisk'), icon: <HardDrive size={15} aria-hidden="true" />,
         value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes, locale) : controllerLabel(detail.disk_controller),
+        meta: diskKnown ? `${Math.round(diskPct)}%` : undefined,
         tip: diskKnown
           ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats!.disk_actual_bytes, locale), max: formatBytes(stats!.disk_virtual_bytes, locale) })
           : tr('specDiskTip', { ctl: controllerLabel(detail.disk_controller) }),
@@ -941,6 +948,9 @@ export const VMPage: React.FC<Props> = ({
       {
         key: 'net', label: tr('fieldNetwork'), icon: <Network size={15} aria-hidden="true" />,
         value: detail.network_mode === 'bridge' ? tr('netBridged') : detail.network ? tr('netShared') : tr('netOff'),
+        meta: detail.network && detail.network_mode !== 'bridge'
+          ? (detail.ssh_port > 0 ? `:${detail.ssh_port}` : adbPort > 0 ? `:${adbPort}` : undefined)
+          : undefined,
         tip: !detail.network
           ? tr('specNetOffTip')
           : detail.network_mode === 'bridge'
@@ -986,6 +996,18 @@ export const VMPage: React.FC<Props> = ({
   }
 
   const pillClass = running ? ' is-running' : suspended ? ' is-suspended' : state === 'broken' ? ' is-broken' : transitioning ? ' is-busy' : ''
+  const osKind: 'macos' | 'linux' | 'android' = isMacOS
+    ? 'macos'
+    : detail?.os_kind === 'android'
+      ? 'android'
+      : 'linux'
+  const osLabel = osKind === 'macos' ? 'macOS' : osKind === 'android' ? 'Android' : 'Linux'
+  const osIcon = osKind === 'macos'
+    ? <Monitor size={12} aria-hidden="true" />
+    : osKind === 'android'
+      ? <Smartphone size={12} aria-hidden="true" />
+      : <Terminal size={12} aria-hidden="true" />
+  const hasConnectCard = !!detail && ((hasCap('guest_tools') && !installing) || detail.ssh_port > 0 || adbPort > 0)
   const dropStyle = detail && !installing
     ? ({ '--wails-drop-target': 'drop' } as React.CSSProperties)
     : undefined
@@ -1003,85 +1025,126 @@ export const VMPage: React.FC<Props> = ({
   }
 
   return (
-    <div className="page vm-page vm-page-drop rg-p-vm-page" style={dropStyle}>
+    <div className="studio-page page vm-page vm-page-drop rg-p-vm-page" style={dropStyle}>
       {dropping && (
         <div className="drop-banner" role="status" aria-live="polite">
           <Upload size={16} aria-hidden="true" />
           <span>{tr('dropFilesHint')}</span>
         </div>
       )}
-      {/* Screen + summary: stacked, or side by side when the column is wide (container query in app.css). */}
-      <div className="vm-top">
-      <section className="vm-hero rg-p-vm-header" aria-labelledby="vm-name">
-        <div className="rg-p-vm-preview" style={{ position: 'relative' }}>
-          <span data-rg-slot="vm.preview.tl" className="rg-preview-anchor tl" />
-          <span data-rg-slot="vm.preview.tr" className="rg-preview-anchor tr" />
-          <span data-rg-slot="vm.preview.bl" className="rg-preview-anchor bl" />
-          <span data-rg-slot="vm.preview.br" className="rg-preview-anchor br" />
-        <VMScreen
-          thumb={thumb}
-          art={<VersionArt shape="screen" className="vm-screen-art" major={isMacOS ? macosMajor : null} osKind={detail?.os_kind} name={shownName} />}
-          running={running}
-          startLabel={suspended ? tr('resume') : tr('start')}
-          showLabel={tr('showWindow')}
-          shotLabel={tr('copyScreenshot')}
-          onStart={!busy && (state === 'stopped' || (suspended && vmCanSuspend)) ? () => onAction(suspended ? 'resume' : 'start') : undefined}
-          onShow={running && !busy ? () => onAction('focus') : undefined}
-          onScreenshot={running && !busy ? () => onAction('screenshot') : undefined}
-        />
-        </div>
-        {editingName ? (
-          <input
-            ref={nameInputRef}
-            className="vm-name-input"
-            value={nameDraft}
-            maxLength={60}
-            placeholder={name}
-            aria-label={tr('displayNameLabel')}
-            autoFocus
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => setNameDraft(e.target.value)}
-            onBlur={() => void saveName()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); void saveName() }
-              if (e.key === 'Escape') { e.preventDefault(); setEditingName(false) }
-            }}
-          />
-        ) : (
-          <h1 className="vm-hero-name" id="vm-name">
-            <Tip label={displayName ? tr('displayNameTip', { name }) : tr('displayNameEdit')}>
-              <button type="button" className="vm-name-btn" onClick={startRename}>
-                <span>{shownName}</span>
-                <Pencil size={15} className="vm-name-pencil" aria-hidden="true" />
-              </button>
-            </Tip>
-          </h1>
-        )}
-        <div className={`vm-hero-pill${pillClass}`} role="status">
-          <StatusShape kind={statusKind(state)} />
-          <span>{tr(`state_${state}` as I18nKey)}</span>
-          {running && stats && stats.uptime_seconds > 0 && <span className="vm-hero-uptime">· {formatUptime(stats.uptime_seconds, locale)}</span>}
-        </div>
-        <div className="vm-hero-actions">
-          {primary}
-          {secondary}
-          <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
-            <span>
-              <Button icon={<Settings size={14} aria-hidden="true" />} disabled={!detail || suspended || transitioning} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
-            </span>
-          </Tip>
-          {menu}
+
+      {/* Band 1: Liquid Glass Hero Stage Card (Preview + Identity + Action Deck) */}
+      <section className="studio-card vm-stage-card rg-p-vm-header" aria-labelledby="vm-name">
+        <div className={`vm-stage-accent is-${osKind}`} aria-hidden="true" />
+        <div className="vm-stage-grid">
+          <div className="vm-stage-preview rg-p-vm-preview">
+            <span data-rg-slot="vm.preview.tl" className="rg-preview-anchor tl" />
+            <span data-rg-slot="vm.preview.tr" className="rg-preview-anchor tr" />
+            <span data-rg-slot="vm.preview.bl" className="rg-preview-anchor bl" />
+            <span data-rg-slot="vm.preview.br" className="rg-preview-anchor br" />
+            <VMScreen
+              thumb={thumb}
+              art={<VersionArt shape="screen" className="vm-screen-art" major={isMacOS ? macosMajor : null} osKind={detail?.os_kind} name={shownName} />}
+              portrait={(() => {
+                const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec((detail?.resolution ?? '').trim())
+                return !!m && Number(m[2]) > Number(m[1])
+              })()}
+              running={running}
+              stateLabel={tr(`state_${state}` as I18nKey)}
+              startLabel={suspended ? tr('resume') : tr('start')}
+              showLabel={tr('showWindow')}
+              shotLabel={tr('copyScreenshot')}
+              onStart={!busy && (state === 'stopped' || (suspended && vmCanSuspend)) ? () => onAction(suspended ? 'resume' : 'start') : undefined}
+              onShow={running && !busy ? () => onAction('focus') : undefined}
+              onScreenshot={running && !busy ? () => onAction('screenshot') : undefined}
+            />
+          </div>
+
+          <div className="vm-stage-info">
+            <div className="vm-stage-badges">
+              <span className={`fleet-pill pill-os-${osKind}`}>
+                {osIcon}
+                <span>{osLabel}</span>
+              </span>
+              <div className={`vm-hero-pill${pillClass}`} role="status">
+                <StatusShape kind={statusKind(state)} />
+                <span>{tr(`state_${state}` as I18nKey)}</span>
+                {running && stats && stats.uptime_seconds > 0 && (
+                  <span className="vm-hero-uptime mono tnum">· {formatUptime(stats.uptime_seconds, locale)}</span>
+                )}
+              </div>
+              {detail && resolutionValue && (
+                <span className="fleet-pill pill-neutral mono">
+                  {detail.displays > 1 ? `${detail.displays} × ` : ''}{resolutionValue}
+                </span>
+              )}
+            </div>
+
+            <div className="vm-stage-title-block">
+              {editingName ? (
+                <input
+                  ref={nameInputRef}
+                  className="vm-name-input"
+                  value={nameDraft}
+                  maxLength={60}
+                  placeholder={name}
+                  aria-label={tr('displayNameLabel')}
+                  autoFocus
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onBlur={() => void saveName()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') { e.preventDefault(); void saveName() }
+                    if (e.key === 'Escape') { e.preventDefault(); setEditingName(false) }
+                  }}
+                />
+              ) : (
+                <h1 className="vm-hero-name" id="vm-name">
+                  <Tip label={displayName ? tr('displayNameTip', { name }) : tr('displayNameEdit')}>
+                    <button type="button" className="vm-name-btn" onClick={startRename}>
+                      <span>{shownName}</span>
+                      <Pencil size={15} className="vm-name-pencil" aria-hidden="true" />
+                    </button>
+                  </Tip>
+                </h1>
+              )}
+              {detail && (
+                <div className="vm-stage-sub mono">
+                  {displayName && <span>{name}</span>}
+                  {displayName && <span className="vm-stage-sep">·</span>}
+                  <span>{graphicsLabel(locale, detail, host)}</span>
+                  <span className="vm-stage-sep">·</span>
+                  <span>{controllerLabel(detail.disk_controller)}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="vm-hero-actions">
+              {primary}
+              {secondary}
+              <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
+                <span>
+                  <Button icon={<Settings size={14} aria-hidden="true" />} disabled={!detail || suspended || transitioning} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
+                </span>
+              </Tip>
+              {menu}
+            </div>
+          </div>
         </div>
       </section>
 
+      {/* Band 2: Hardware Bento Metric Strip */}
       {specs.length > 0 && (
         <div className={`vm-spec-card rg-p-vm-summary${running ? ' is-live' : ''}`} role="list" data-rg-slot="vm.card">
           {specs.map((s) => (
             <Tip key={s.key} label={s.tip}>
-              <div className="vm-spec-cell" role="listitem" tabIndex={0}>
-                <span className="vm-spec-icon">{s.icon}</span>
-                <span className="vm-spec-label">{s.label}</span>
-                <span className="vm-spec-val">{s.value}</span>
+              <div className="studio-card vm-spec-cell" role="listitem" tabIndex={0}>
+                <div className="vm-spec-head">
+                  <span className={`vm-spec-icon tone-${s.key}`}>{s.icon}</span>
+                  <span className="vm-spec-label">{s.label}</span>
+                  {s.meta && <span className="vm-spec-meta mono tnum">{s.meta}</span>}
+                </div>
+                <div className="vm-spec-val" title={s.value}>{s.value}</div>
                 {s.meter && (
                   <span className="vm-spec-meter" data-idle={s.meter.idle || undefined} aria-hidden="true">
                     <span className={`meter-fill${s.meter.tone}`} style={{ transform: `scaleX(${s.meter.idle ? 0 : s.meter.pct / 100})` }} />
@@ -1092,7 +1155,6 @@ export const VMPage: React.FC<Props> = ({
           ))}
         </div>
       )}
-      </div>
 
       {state === 'broken' && (
         <div className="notice notice-error" role="alert">
@@ -1318,7 +1380,10 @@ export const VMPage: React.FC<Props> = ({
         )
       })()}
 
-      {detail && (() => {
+      {/* Band 3: 2-Column Studio Bento Workspace Grid (Connect + Snapshots & Tech) */}
+      {detail && (
+      <div className={`vm-bento-grid${hasConnectCard ? '' : ' is-single'}`}>
+      {hasConnectCard && (() => {
         const tools = hasCap('guest_tools') && !installing
         if (!tools && detail.ssh_port <= 0 && adbPort <= 0) return null
         const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
@@ -1420,13 +1485,27 @@ export const VMPage: React.FC<Props> = ({
                 : tr('adbStatusIdleTip')
 
         return (
-          <section className="section" aria-labelledby="conn-title">
-            <h2 className="section-title" id="conn-title">{tr('connGroup')}</h2>
-            <div className="conn-list">
+          <section className="studio-card vm-bento-card vm-bento-main" aria-labelledby="conn-title">
+            <div className="vm-bento-head">
+              <div className="vm-bento-head-left">
+                <span className="vm-bento-icon tone-connect" aria-hidden="true"><Plug size={15} /></span>
+                <h2 className="vm-bento-title" id="conn-title">{tr('connGroup')}</h2>
+              </div>
+              {tools && (
+                <Tip label={gtTip}>
+                  <span className={`conn-status is-${gtTone}`} tabIndex={0}>
+                    <span className="conn-status-dot" aria-hidden="true" />
+                    {gtStatus}
+                  </span>
+                </Tip>
+              )}
+            </div>
+            <div className="conn-list vm-bento-list">
               {adbPort > 0 && (
                 <>
                   <div className="conn-row">
                     <div className="conn-main">
+                      <span className="conn-row-icon" aria-hidden="true"><Smartphone size={14} /></span>
                       <span className="conn-title">{tr('adbTitle')}</span>
                       {running && adbNetOn && (
                         <Tip label={adbStatusTip}>
@@ -1491,6 +1570,7 @@ export const VMPage: React.FC<Props> = ({
                 <>
                   <div className="conn-row">
                     <div className="conn-main">
+                      <span className="conn-row-icon" aria-hidden="true"><Terminal size={14} /></span>
                       <span className="conn-title">SSH</span>
                       {running && sshNetOn && (
                         <Tip label={sshStatusTip}>
@@ -1632,6 +1712,7 @@ export const VMPage: React.FC<Props> = ({
               {tools && (
                 <div className="conn-row">
                   <div className="conn-main">
+                    <span className="conn-row-icon" aria-hidden="true"><Plug size={14} /></span>
                     <span className="conn-title">{tr('guestToolsTitle')}</span>
                     <Tip label={gtTip}>
                       <span className={`conn-status is-${gtTone}`} tabIndex={0}>
@@ -1706,6 +1787,7 @@ export const VMPage: React.FC<Props> = ({
               {tools && !gtOff && (
                 <div className="conn-row">
                   <div className="conn-main">
+                    <span className="conn-row-icon" aria-hidden="true"><FolderOpen size={14} /></span>
                     <span className="conn-title">{tr('sharedFolder')}</span>
                     <span className="conn-meta mono" title={guestShareLabel}>{guestShareLabel}</span>
                   </div>
@@ -1718,6 +1800,7 @@ export const VMPage: React.FC<Props> = ({
               {tools && !gtOff && (
                 <div className="conn-row">
                   <div className="conn-main">
+                    <span className="conn-row-icon" aria-hidden="true"><Moon size={14} /></span>
                     <span className="conn-title">{tr(isMacOS ? 'guestToolsPreventSleep' : 'linuxGuestToolsPreventSleep')}</span>
                     {gtSleepActive && (
                       <span className="conn-meta ok-text"><Activity size={12} aria-hidden="true" /> {tr('guestToolsSleepActive')}</span>
@@ -1785,6 +1868,7 @@ export const VMPage: React.FC<Props> = ({
                   <>
                     <div className="conn-row">
                       <div className="conn-main">
+                        <span className="conn-row-icon" aria-hidden="true"><Globe size={14} /></span>
                         <span className="conn-title">{tr('guestToolsHostDNS')}</span>
                         {dnsStatus}
                       </div>
@@ -1847,18 +1931,24 @@ export const VMPage: React.FC<Props> = ({
         )
       })()}
 
+      <div className="vm-bento-side">
       {showSnapshots && (
-        <section className="section">
-          <div className="section-title">
-            <span className="hstack">
-              <History size={14} aria-hidden="true" />
-              <span>{tr('snapshotsTitle')}</span>
-              <span className="snap-meta-hint">· {tr('snapshotHint')}</span>
-            </span>
+        <section className="studio-card vm-bento-card">
+          <div className="vm-bento-head">
+            <div className="vm-bento-head-left">
+              <span className="vm-bento-icon tone-snap" aria-hidden="true"><History size={15} /></span>
+              <div className="vm-bento-head-copy">
+                <div className="vm-bento-title-row">
+                  <h2 className="vm-bento-title">{tr('snapshotsTitle')}</h2>
+                  <span className="section-count mono tnum">{snapshots.length}</span>
+                </div>
+                <span className="vm-bento-sub">{tr('snapshotHint')}</span>
+              </div>
+            </div>
             <Tip label={running || suspended || transitioning ? tr('snapshotStopFirst') : tr('snapshotCreate')}>
               <span>
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   icon={<Plus size={13} aria-hidden="true" />}
                   disabled={running || suspended || transitioning || !!snapBusy}
                   onClick={() => setCreatingSnap((v) => !v)}
@@ -1868,7 +1958,7 @@ export const VMPage: React.FC<Props> = ({
               </span>
             </Tip>
           </div>
-          <div className="conn-list">
+          <div className="conn-list vm-bento-list">
             {creatingSnap && (
               <div className="snap-create-bar">
                 <input
@@ -1892,8 +1982,9 @@ export const VMPage: React.FC<Props> = ({
               </div>
             )}
             {snapshots.length === 0 ? (
-              <div className="conn-row">
-                <span className="conn-meta">{tr('snapshotEmpty')}</span>
+              <div className="vm-snap-empty">
+                <span className="vm-snap-empty-icon" aria-hidden="true"><History size={18} /></span>
+                <span className="vm-snap-empty-text">{tr('snapshotEmpty')}</span>
               </div>
             ) : (
               snapshots.map((s) => (
@@ -1927,27 +2018,41 @@ export const VMPage: React.FC<Props> = ({
         </section>
       )}
 
-      {detail && (
-        <details className="tech">
-          <summary><ChevronRight size={14} aria-hidden="true" /> {tr('techInfo')}</summary>
-          <div className="tech-body">
-            <IconButton small className="tech-copy" label={tr('copyTechInfo')} icon={<Copy size={14} />} onClick={copyTechSummary} />
-            <dl className="kv-list">
-              <dt>{tr('fieldVMName')}</dt><dd className="mono">{name}</dd>
-              <dt>{tr('fieldKind')}</dt><dd>{detail.kind || '—'}</dd>
-              <dt>{tr('fieldCPUModel')}</dt><dd className="mono">{detail.cpu_model || 'auto'}</dd>
-              <dt>{tr('fieldGraphicsBackend')}</dt><dd>{detail.graphics}</dd>
-              {detail.gpu && detail.gpu !== 'auto' && (<><dt>{tr('fieldICD')}</dt><dd className="mono">{detail.gpu}</dd></>)}
-              <dt>{tr('resolution')}</dt><dd>{detail.displays} × {resolutionValue}</dd>
-              <dt>{tr('fieldController')}</dt><dd>{detail.disk_controller}</dd>
-              <dt>{tr('fieldDisk')}</dt><dd className="mono">{detail.disk}</dd>
-              <dt>{tr('fieldNetwork')}</dt><dd className="mono">{detail.network_summary || tr('off')}</dd>
-              <dt>{tr('fieldAudio')}</dt><dd>{detail.audio_raw || tr('off')}</dd>
-              {detail.guest_lang && (<><dt>{tr('guestLang')}</dt><dd className="mono">{detail.guest_lang}</dd></>)}
-              <dt>{tr('fieldDir')}</dt><dd className="mono">{detail.directory}</dd>
-            </dl>
+      <details className="studio-card tech vm-tech-card">
+        <summary className="vm-tech-summary">
+          <span className="vm-bento-head-left">
+            <span className="vm-bento-icon tone-tech" aria-hidden="true"><Info size={15} /></span>
+            <span className="vm-bento-title">{tr('techInfo')}</span>
+          </span>
+          <ChevronRight size={15} className="vm-tech-chevron" aria-hidden="true" />
+        </summary>
+        <div className="tech-body vm-tech-body">
+          <div className="vm-tech-actions">
+            <Button variant="ghost" icon={<FolderOpen size={13} aria-hidden="true" />} onClick={() => onAction('openFolder')}>
+              {tr('openFolder')}
+            </Button>
+            <Button variant="ghost" icon={<Copy size={13} aria-hidden="true" />} onClick={copyTechSummary}>
+              {tr('copyTechInfo')}
+            </Button>
           </div>
-        </details>
+          <dl className="kv-list vm-tech-kv">
+            <dt>{tr('fieldVMName')}</dt><dd className="mono">{name}</dd>
+            <dt>{tr('fieldKind')}</dt><dd>{detail.kind || '—'}</dd>
+            <dt>{tr('fieldCPUModel')}</dt><dd className="mono">{detail.cpu_model || 'auto'}</dd>
+            <dt>{tr('fieldGraphicsBackend')}</dt><dd>{detail.graphics}</dd>
+            {detail.gpu && detail.gpu !== 'auto' && (<><dt>{tr('fieldICD')}</dt><dd className="mono">{detail.gpu}</dd></>)}
+            <dt>{tr('resolution')}</dt><dd>{detail.displays} × {resolutionValue}</dd>
+            <dt>{tr('fieldController')}</dt><dd>{detail.disk_controller}</dd>
+            <dt>{tr('fieldDisk')}</dt><dd className="mono">{detail.disk}</dd>
+            <dt>{tr('fieldNetwork')}</dt><dd className="mono">{detail.network_summary || tr('off')}</dd>
+            <dt>{tr('fieldAudio')}</dt><dd>{detail.audio_raw || tr('off')}</dd>
+            {detail.guest_lang && (<><dt>{tr('guestLang')}</dt><dd className="mono">{detail.guest_lang}</dd></>)}
+            <dt>{tr('fieldDir')}</dt><dd className="mono">{detail.directory}</dd>
+          </dl>
+        </div>
+      </details>
+      </div>
+      </div>
       )}
 
       {/* These keys only work inside the VM window, so they show while it runs. */}
@@ -2070,14 +2175,16 @@ export const VMPage: React.FC<Props> = ({
 const VMScreen: React.FC<{
   thumb: VMThumbnail | null
   art: React.ReactNode
+  portrait?: boolean
   running: boolean
+  stateLabel: string
   startLabel: string
   showLabel: string
   shotLabel: string
   onStart?: () => void
   onShow?: () => void
   onScreenshot?: () => void
-}> = ({ thumb, art, running, startLabel, showLabel, shotLabel, onStart, onShow, onScreenshot }) => {
+}> = ({ thumb, art, portrait = false, running, stateLabel, startLabel, showLabel, shotLabel, onStart, onShow, onScreenshot }) => {
   const prev = useRef<string>('')
   const shown = thumb?.data_url ?? ''
   const under = prev.current !== shown ? prev.current : ''
@@ -2098,11 +2205,15 @@ const VMScreen: React.FC<{
       title={onShow ? showLabel : onStart ? startLabel : undefined}
     >
       <div
-        className={`vm-screen${running ? ' is-live' : ' is-idle'}`}
+        className={`vm-screen${running ? ' is-live' : ' is-idle'}${portrait ? ' is-portrait' : ''}`}
         style={shown && under ? { backgroundImage: `url(${under})` } : undefined}
       >
         {shown ? <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} /> : art}
-        {running && <span className="vm-screen-live" aria-hidden="true" />}
+        <div className="vm-screen-scrim" aria-hidden="true" />
+        <span className={`vm-screen-badge${running ? ' is-live' : ''}`} aria-hidden="true">
+          <span className="vm-screen-badge-dot" />
+          <span>{running ? 'LIVE' : stateLabel}</span>
+        </span>
         {running && shown && onScreenshot && (
           <Tip label={shotLabel} side="left">
             <button
@@ -2117,7 +2228,6 @@ const VMScreen: React.FC<{
         )}
         {overlay}
       </div>
-      <div className="vm-display-stand" aria-hidden="true" />
     </div>
   )
 }

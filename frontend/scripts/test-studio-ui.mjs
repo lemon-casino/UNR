@@ -83,6 +83,21 @@ test('Sidebar preserves UI Contract v1 required empty-state and footer hooks', (
   assert.ok(sidebarTsx.includes('rg-p-empty'), 'Sidebar must preserve rg-p-empty part class')
   assert.ok(sidebarTsx.includes('data-rg-slot="empty.state"'), 'Sidebar must preserve empty.state slot')
   assert.ok(sidebarTsx.includes('data-rg-slot="sidebar.footer"'), 'Sidebar must preserve sidebar.footer slot')
+  assert.ok(
+    sidebarTsx.indexOf('sidebar-quick-head') < sidebarTsx.indexOf('nav-workspace'),
+    'Sidebar must place Running & Pinned quick access above Workspace navigation',
+  )
+})
+
+test('VMPage uses full-width Studio Bento Liquid Glass layout without legacy monitor pedestal', () => {
+  const vmTsx = readFileSync(path.join(srcDir, 'components', 'VMPage.tsx'), 'utf8')
+  for (const part of ['rg-p-vm-page', 'rg-p-vm-header', 'rg-p-vm-preview', 'rg-p-vm-summary']) {
+    assert.ok(vmTsx.includes(part), `VMPage.tsx missing UI Contract part ${part}`)
+  }
+  for (const cls of ['vm-stage-card', 'vm-bento-grid', 'vm-tech-card']) {
+    assert.ok(vmTsx.includes(cls), `VMPage.tsx missing Bento layout class ${cls}`)
+  }
+  assert.ok(!vmTsx.includes('vm-display-stand'), 'VMPage.tsx must not render legacy monitor pedestal')
 })
 
 test('Workspace sidebar navigation labels have uniform 4-character length in zh-CN', () => {

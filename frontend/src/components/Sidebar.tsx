@@ -130,8 +130,8 @@ export const Sidebar: React.FC<Props> = ({
 
   const workspaceIds = [OVERVIEW_ID, FLEET_ID, INSTALLERS_ID, HOST_ID, PLUGINS_ID, SETTINGS_ID]
   const ids = [
-    ...workspaceIds,
     ...(quickOpen ? [...quickVMs.map((v) => v.name), ...creatingVMs.map((v) => v.name)] : []),
+    ...workspaceIds,
   ]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
@@ -204,67 +204,7 @@ export const Sidebar: React.FC<Props> = ({
         </div>
         {updateCard}
 
-        <div className="sidebar-head rg-p-sidebar-head">
-          <span>{tr('navWorkspace')}</span>
-        </div>
-
         <div className="nav rg-p-nav" role="listbox" aria-label={tr('navWorkspace')} ref={listRef} onKeyDown={onKeyDown}>
-          <div className="nav-group nav-workspace" role="group" aria-label={tr('navWorkspace')}>
-            {navBtn(
-              OVERVIEW_ID,
-              tr('navOverview'),
-              <LayoutGrid size={14} />,
-              'nav-icon-overview',
-              '',
-              null,
-            )}
-            {navBtn(
-              FLEET_ID,
-              tr('navFleet'),
-              <Monitor size={14} />,
-              'nav-icon-fleet',
-              runningCount > 0 ? t(locale, 'footerRunningVMs', { n: runningCount }) : '',
-              runningCount > 0 ? 'running' : null,
-              undefined,
-              false,
-              String(vms.length),
-            )}
-            {navBtn(
-              INSTALLERS_ID,
-              tr('navInstallers'),
-              <Download size={14} />,
-              'nav-icon-installers',
-              downloading ? tr('installersDownloading') : '',
-              downloading ? 'busy' : null,
-            )}
-            {navBtn(
-              HOST_ID,
-              tr('navRuntimes'),
-              <Cpu size={14} />,
-              'nav-icon-host',
-              tr(hostReady ? 'hostReady' : 'hostNeedsAction'),
-              hostReady ? 'running' : 'warn',
-            )}
-            {navBtn(
-              PLUGINS_ID,
-              tr('navPlugins'),
-              <Puzzle size={14} />,
-              'nav-icon-plugins',
-              safeMode ? tr('pluginSafeModeShort') : '',
-              safeMode ? 'warn' : null,
-            )}
-            {navBtn(
-              SETTINGS_ID,
-              tr('navSettings'),
-              <Settings size={14} />,
-              'nav-icon-settings',
-              '',
-              null,
-              undefined,
-              updateDot,
-            )}
-          </div>
-
           <div className="sidebar-quick-head">
             <button
               type="button"
@@ -420,6 +360,66 @@ export const Sidebar: React.FC<Props> = ({
               ))}
             </div>
           )}
+
+          <div className="sidebar-head rg-p-sidebar-head">
+            <span>{tr('navWorkspace')}</span>
+          </div>
+
+          <div className="nav-group nav-workspace" role="group" aria-label={tr('navWorkspace')}>
+            {navBtn(
+              OVERVIEW_ID,
+              tr('navOverview'),
+              <LayoutGrid size={14} />,
+              'nav-icon-overview',
+              '',
+              null,
+            )}
+            {navBtn(
+              FLEET_ID,
+              tr('navFleet'),
+              <Monitor size={14} />,
+              'nav-icon-fleet',
+              runningCount > 0 ? t(locale, 'footerRunningVMs', { n: runningCount }) : '',
+              runningCount > 0 ? 'running' : null,
+              undefined,
+              false,
+              String(vms.length),
+            )}
+            {navBtn(
+              INSTALLERS_ID,
+              tr('navInstallers'),
+              <Download size={14} />,
+              'nav-icon-installers',
+              downloading ? tr('installersDownloading') : '',
+              downloading ? 'busy' : null,
+            )}
+            {navBtn(
+              HOST_ID,
+              tr('navRuntimes'),
+              <Cpu size={14} />,
+              'nav-icon-host',
+              tr(hostReady ? 'hostReady' : 'hostNeedsAction'),
+              hostReady ? 'running' : 'warn',
+            )}
+            {navBtn(
+              PLUGINS_ID,
+              tr('navPlugins'),
+              <Puzzle size={14} />,
+              'nav-icon-plugins',
+              safeMode ? tr('pluginSafeModeShort') : '',
+              safeMode ? 'warn' : null,
+            )}
+            {navBtn(
+              SETTINGS_ID,
+              tr('navSettings'),
+              <Settings size={14} />,
+              'nav-icon-settings',
+              '',
+              null,
+              undefined,
+              updateDot,
+            )}
+          </div>
         </div>
 
         <button

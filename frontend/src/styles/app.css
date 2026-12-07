@@ -159,7 +159,8 @@ h1, h2, h3, p { margin: 0; }
 }
 .sidebar-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 4px 6px 4px 10px;
+  margin-top: 8px; padding: 10px 6px 4px 10px;
+  border-top: 1px solid var(--border); flex-shrink: 0;
   font-size: var(--fs-11); font-weight: var(--fw-strong); letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-3);
@@ -231,9 +232,10 @@ h1, h2, h3, p { margin: 0; }
 @keyframes update-capsule-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .update-capsule-bar > span.is-indeterminate { animation: none; width: 100%; opacity: 0.5; } }
 .about-update-progress { display: block; width: 100%; max-width: 280px; margin-top: 6px; }
-.nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; }
+.nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overscroll-behavior: contain; }
 .nav-group { display: flex; flex-direction: column; gap: 3px; }
-.nav-vms { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.nav-workspace { flex-shrink: 0; }
+.nav-vms { flex: 0 1 auto; max-height: 36vh; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .nav-system { flex-shrink: 0; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--accent); }
 .nav-item[aria-selected="true"] .nav-dot,
@@ -277,7 +279,7 @@ h1, h2, h3, p { margin: 0; }
 .nav-icon-overview { background: linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%); }
 .nav-icon-fleet { background: linear-gradient(145deg, #6366f1 0%, #4338ca 100%); }
 .sidebar-quick-head {
-  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+  flex-shrink: 0; padding: 2px 0 3px;
 }
 .sidebar-quick-toggle {
   width: 100%; display: flex; align-items: center; gap: 6px;
@@ -376,10 +378,8 @@ h1, h2, h3, p { margin: 0; }
 .state-text { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--text-2); white-space: nowrap; }
 .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
-/* ── macOS Tahoe "About This Mac" Hero ─────────────────── */
-/* A narrower column than other pages: the summary reads as one block, and the
-   screen scales with window height so "Connection" stays above the fold. */
-.page.vm-page { max-width: 820px; gap: 16px; padding-bottom: 14px; }
+/* ── Studio Bento VM Detail Page ───────────────────────── */
+.page.vm-page { max-width: var(--studio-max); gap: 16px; padding-bottom: 18px; }
 .vm-hero {
   display: flex; flex-direction: column; align-items: center;
   gap: 6px; padding: 4px 0 2px; text-align: center;
@@ -1840,29 +1840,8 @@ button.status-issue + .status-metric { margin-left: 6px; }
   box-shadow: var(--focus-ring);
 }
 
-/* Screen + summary. Stacked by default; once the content column is wide
-   enough the summary becomes one labelled column beside the screen, like
-   "About This Mac". */
+/* Screen + summary responsive container. */
 .scroll { container-type: inline-size; }
-.vm-top { display: flex; flex-direction: column; gap: 14px; }
-.vm-spec-label { display: none; }
-@container (min-width: 760px) {
-  .page.vm-page { max-width: 880px; }
-  .vm-top {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-    align-items: center; gap: 28px; padding: 6px 0 4px;
-  }
-  .vm-spec-card { grid-template-columns: minmax(0, 1fr); row-gap: 12px; padding: 16px 18px; }
-  /* One line per fact: icon · label · value · short usage bar at the end.
-     Every row has the same height, and a bar appearing or hiding when the VM
-     starts or stops doesn't move anything. */
-  .vm-spec-cell { grid-template-columns: auto minmax(4.5em, max-content) minmax(0, 1fr) 56px; column-gap: 10px; min-height: 22px; }
-  .vm-spec-label { display: block; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-13); color: var(--text-3); white-space: nowrap; }
-  .vm-spec-meter { grid-column: 4; grid-row: 1; align-self: center; }
-  /* Rows without a bar (graphics, network, language) give its column to the value. */
-  .vm-spec-cell:not(:has(.vm-spec-meter)) .vm-spec-val { grid-column: 3 / 5; }
-  .vm-screen { width: clamp(220px, 34vh, 300px); }
-}
 
 .vm-page-drop { position: relative; }
 .drop-banner {
@@ -2889,7 +2868,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 @media (max-width: 640px) {
   .source-cards, .field-row, .review-groups { grid-template-columns: 1fr; }
   .review-group:last-child .review-rows { grid-template-columns: max-content 1fr; }
-  .vm-spec-card { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 14px; }
+  .vm-spec-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .affinity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .conn-row, .srow-head, .row, .row-head, .page-head { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
   .row-main, .srow-text { flex: 1 1 220px; }
@@ -3225,6 +3204,417 @@ button.status-issue + .status-metric { margin-left: 6px; }
   gap: 12px;
   padding: 36px 20px;
   text-align: center;
+}
+
+/* ── Studio Bento VM Detail Page (Liquid Glass) ───────────────────────────── */
+.vm-stage-card {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+}
+.vm-stage-accent {
+  height: 3px;
+  width: 100%;
+  background: var(--accent);
+}
+.vm-stage-accent.is-macos {
+  background: linear-gradient(90deg, var(--os-macos) 0%, #818cf8 100%);
+}
+.vm-stage-accent.is-linux {
+  background: linear-gradient(90deg, var(--os-linux) 0%, #fbbf24 100%);
+}
+.vm-stage-accent.is-android {
+  background: linear-gradient(90deg, var(--os-android) 0%, #2dd4bf 100%);
+}
+.vm-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 18px 20px 20px;
+  align-items: stretch;
+}
+@container (min-width: 720px) {
+  .vm-stage-grid {
+    grid-template-columns: minmax(260px, 330px) minmax(0, 1fr);
+    gap: 24px;
+    padding: 20px 24px;
+  }
+}
+.vm-stage-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vm-stage-preview .vm-display-unit {
+  width: 100%;
+  margin-bottom: 0;
+}
+.vm-stage-preview .vm-screen {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: #0b0f19;
+  background-image:
+    linear-gradient(var(--glass-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--glass-grid-line) 1px, transparent 1px);
+  background-size: 20px 20px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.vm-stage-preview .vm-screen.is-portrait .vm-screen-img {
+  object-fit: contain;
+}
+.vm-screen-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.02) 45%, rgba(0, 0, 0, 0.52) 100%);
+}
+.vm-screen-badge {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+.vm-screen-badge.is-live {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.36);
+}
+.vm-screen-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.vm-screen-badge.is-live .vm-screen-badge-dot {
+  animation: pulse 1.8s ease-in-out infinite;
+}
+.vm-stage-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+  text-align: start;
+}
+.vm-stage-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vm-stage-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.vm-stage-info .vm-hero-name {
+  font-size: 26px;
+  line-height: 1.18;
+  text-align: start;
+}
+.vm-stage-info .vm-name-btn {
+  padding: 2px 8px 2px 0;
+  gap: 8px;
+}
+.vm-stage-info .vm-name-pencil {
+  position: static;
+  margin-inline-start: 0;
+  transform: none;
+}
+.vm-stage-info .vm-name-input {
+  text-align: start;
+  width: min(100%, 420px);
+}
+.vm-stage-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+.vm-stage-sep {
+  opacity: 0.55;
+}
+.vm-stage-info .vm-hero-actions {
+  justify-content: flex-start;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+/* Hardware Bento Metric Strip */
+.vm-page .vm-spec-card {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.vm-page .vm-spec-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: var(--r-lg);
+  min-width: 0;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.vm-page .vm-spec-cell:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+.vm-spec-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.vm-page .vm-spec-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.vm-page .vm-spec-icon.tone-cpu { background: var(--os-macos-soft); color: var(--os-macos-text); }
+.vm-page .vm-spec-icon.tone-mem { background: var(--pill-violet-bg); color: var(--pill-violet-text); }
+.vm-page .vm-spec-icon.tone-disk { background: var(--pill-emerald-bg); color: var(--pill-emerald-text); }
+.vm-page .vm-spec-icon.tone-gfx { background: var(--pill-cyan-bg); color: var(--pill-cyan-text); }
+.vm-page .vm-spec-icon.tone-net { background: var(--pill-amber-bg); color: var(--pill-amber-text); }
+.vm-page .vm-spec-icon.tone-lang { background: var(--surface-2); color: var(--text-2); }
+.vm-page .vm-spec-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vm-spec-meta {
+  margin-inline-start: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-soft-text);
+  background: var(--accent-soft);
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  flex-shrink: 0;
+}
+.vm-page .vm-spec-val {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.vm-page .vm-spec-meter {
+  grid-column: auto;
+  width: 100%;
+  height: 4px;
+  margin-top: auto;
+  border-radius: var(--r-pill);
+  background: var(--surface-active);
+  opacity: 1;
+}
+.vm-page .vm-spec-meter[data-idle] {
+  opacity: 0.35;
+}
+
+/* 2-Column Studio Bento Workspace Grid */
+.vm-bento-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@container (min-width: 860px) {
+  .vm-bento-grid:not(.is-single) {
+    grid-template-columns: minmax(0, 1.38fr) minmax(320px, 1fr);
+  }
+}
+.vm-bento-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.vm-bento-card {
+  overflow: hidden;
+  padding: 0;
+}
+.vm-bento-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.vm-bento-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.vm-bento-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.vm-bento-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.vm-bento-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.vm-bento-icon.tone-connect { background: var(--pill-cyan-bg); color: var(--pill-cyan-text); }
+.vm-bento-icon.tone-snap { background: var(--pill-violet-bg); color: var(--pill-violet-text); }
+.vm-bento-icon.tone-tech { background: var(--surface-2); color: var(--text-2); }
+.vm-bento-title {
+  margin: 0;
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+.vm-bento-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.vm-bento-list {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.vm-bento-list .conn-row {
+  padding: 10px 16px;
+  min-height: 48px;
+}
+.vm-bento-list .conn-row.conn-sub {
+  padding-top: 2px;
+  padding-bottom: 10px;
+  padding-inline-start: 42px;
+}
+.conn-row-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.vm-snap-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 26px 18px;
+  text-align: center;
+}
+.vm-snap-empty-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.vm-snap-empty-text {
+  font-size: var(--fs-12);
+  color: var(--text-3);
+  max-width: 280px;
+  line-height: 1.5;
+}
+
+/* Technical Info Bento Card */
+.vm-tech-card {
+  overflow: hidden;
+  padding: 0;
+}
+.vm-tech-card > summary.vm-tech-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 13px 16px;
+  border-radius: 0;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.vm-tech-card > summary.vm-tech-summary:hover {
+  background: var(--surface-hover);
+}
+.vm-tech-card[open] > summary.vm-tech-summary {
+  border-bottom: 1px solid var(--border);
+}
+.vm-tech-card[open] > summary svg {
+  transform: none;
+}
+.vm-tech-card[open] > summary .vm-tech-chevron {
+  transform: rotate(90deg);
+}
+.vm-tech-chevron {
+  color: var(--text-3);
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.vm-tech-body {
+  margin-top: 0;
+  padding: 12px 16px 14px;
+}
+.vm-tech-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.vm-tech-kv {
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  gap: 7px 16px;
+  font-size: var(--fs-12);
 }
 
 }
