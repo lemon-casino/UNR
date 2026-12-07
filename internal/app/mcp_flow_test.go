@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemon-casino/UNR/internal/cli"
 	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/mcp"
 	"github.com/lemon-casino/UNR/internal/plugin/builtin"
 )
 
@@ -58,7 +59,7 @@ func TestBuiltinMCPChannelAndHTTPFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.Enabled || info.HTTPEnabled || info.HTTPRunning || info.ToolCount != 40 {
+	if !info.Enabled || info.HTTPEnabled || info.HTTPRunning || info.ToolCount != mcp.ToolCount() {
 		t.Fatalf("unexpected initial MCPClientInfo: %+v", info)
 	}
 	if !strings.Contains(info.StdioConfigJSON, `"mcp"`) {

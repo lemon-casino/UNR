@@ -168,7 +168,7 @@ func (a *App) GetMCPClientInfo() (MCPClientInfo, error) {
 		LCodeStdioConfigJSON: lcodeStdioJSON,
 		StdioConfigJSON:      string(stdioBytes),
 		CompatCommand:        fmt.Sprintf(`"%s" plugin connect builtin.mcp mcp`, exe),
-		ToolCount:            40,
+		ToolCount:            mcp.ToolCount(),
 	}
 
 	a.mu.Lock()

@@ -2,6 +2,7 @@ package qmp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -199,10 +200,21 @@ func TypeStrokes(ctx context.Context, q Executor, strokes []Stroke, hold, gap ti
 	return nil
 }
 
-// SocketPath is the QMP socket reims-ctl gives every VM it starts: `-qmp
-// unix:<dir>\qmp.sock,server=on,wait=off` (`reims-ctl command`, upstream
-// 3731afd). It exists on every host, unlike the Win10 cold-reboot monitor.
+// SocketPath is the QMP socket path for vmDir. For QEMU-managed Linux/Android
+// VMs whose directory exceeds Windows' 108-byte AF_UNIX path limit or contains
+// non-ASCII characters, the active socket recorded in state.json takes
+// precedence over <vmDir>/qmp.sock.
 func SocketPath(vmDir string) string {
+	if raw, err := os.ReadFile(filepath.Join(vmDir, "state.json")); err == nil {
+		var st struct {
+			QMPSocket string `json:"qmp_socket"`
+		}
+		if json.Unmarshal(raw, &st) == nil {
+			if s := strings.TrimSpace(st.QMPSocket); s != "" {
+				return s
+			}
+		}
+	}
 	return filepath.Join(vmDir, "qmp.sock")
 }
 

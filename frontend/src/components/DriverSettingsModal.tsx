@@ -22,6 +22,7 @@ import {
   DriveShareSettings,
   HostReport,
   Locale,
+  PluginInfo,
   PortConflict,
   PortForwardBindAddr,
   PortForwardItem,
@@ -235,6 +236,9 @@ export const DriverSettingsModal: React.FC<Props> = ({
   // External third-party driver fallback via JSON SchemaForm.
   const [driverSummary, setDriverSummary] = useState<DriverSummary | null>(null)
   const [schemaValues, setSchemaValues] = useState<Record<string, unknown>>(() => ({ ...base }))
+  // Per-VM plugin settings (e.g. builtin.mcp "Allow AI to access this VM").
+  const [vmPlugins, setVmPlugins] = useState<PluginInfo[]>([])
+  const [vmPluginVals, setVmPluginVals] = useState<Record<string, Record<string, unknown>>>({})
 
   useEffect(() => {
     setForm(base)
@@ -246,6 +250,56 @@ export const DriverSettingsModal: React.FC<Props> = ({
   useEffect(() => {
     if (paneRef.current) paneRef.current.scrollTop = 0
   }, [cat])
+
+  useEffect(() => {
+    let live = true
+    Promise.all([api.ListPlugins(), api.GetVMPluginSettings(detail.name)])
+      .then(([list, vals]) => {
+        if (!live) return
+        const activeWithVM = (list ?? []).filter((p) => (p.state === 'active' || p.state === 'degraded') && !!p.settings)
+        setVmPlugins(activeWithVM)
+        setVmPluginVals((vals ?? {}) as Record<string, Record<string, unknown>>)
+      })
+      .catch(() => {})
+    return () => { live = false }
+  }, [detail.name])
+
+  const updateVMPluginSetting = (pluginID: string, next: Record<string, unknown>) => {
+    setVmPluginVals((prev) => ({ ...prev, [pluginID]: next }))
+    void api.SetPluginSettings(pluginID, detail.name, next).catch((e) => setErr(parseAppError(e).summary))
+  }
+
+  const renderVMPluginGroup = (group: string) => {
+    const matched = vmPlugins.filter((p) => p.settings && (p.settings['x-group'] === group || Object.values(p.settings.properties ?? {}).some((prop) => prop['x-group'] === group)))
+    if (matched.length === 0) return null
+    return (
+      <>
+        {matched.map((p) => {
+          let schema = p.settings!
+          // Hide SSH username on non-SSH VMs (e.g. Android) while keeping allow_ai_access and login_password.
+          if (!hasSSH && p.id === 'builtin.mcp' && schema.properties?.username) {
+            const { username: _omit, ...restProps } = schema.properties
+            schema = {
+              ...schema,
+              properties: restProps,
+              'x-order': (schema['x-order'] ?? []).filter((k) => k !== 'username'),
+            } as typeof schema
+          }
+          return (
+            <SchemaForm
+              key={p.id}
+              locale={locale}
+              schema={schema}
+              values={vmPluginVals[p.id] ?? {}}
+              scopeFilter="vm"
+              groupFilter={group}
+              onChange={(next) => updateVMPluginSetting(p.id, next)}
+            />
+          )
+        })}
+      </>
+    )
+  }
 
   useEffect(() => {
     if (isBuiltinQemu) return
@@ -699,6 +753,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
                 }
               />
             </SetGroup>
+            {renderVMPluginGroup('collaboration')}
           </div>
         </div>
         <div className="dialog-foot">
@@ -747,6 +802,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
 
   const pages: Record<Cat, React.ReactNode> = {
     general: (
+      <>
       <SetGroup>
         <SetRow
           title={tr('linuxFirmwareTitle')}
@@ -788,6 +844,8 @@ export const DriverSettingsModal: React.FC<Props> = ({
           }
         />
       </SetGroup>
+      {renderVMPluginGroup('collaboration')}
+      </>
     ),
 
     compute: (

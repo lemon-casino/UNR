@@ -123,8 +123,8 @@ func TestInitializeToolsResourcesAndEnhancements(t *testing.T) {
 	if err := json.Unmarshal(raw, &listResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(listResp.Result.Tools) != 40 {
-		t.Fatalf("tools count = %d, want 40", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != ToolCount() {
+		t.Fatalf("tools count = %d, want %d", len(listResp.Result.Tools), ToolCount())
 	}
 
 	// 3. resources/list and resources/read for both lemon-unr:// and legacy reims:// URIs
@@ -339,8 +339,8 @@ func TestLCodeModern2026AndLegacyProtocolNegotiation(t *testing.T) {
 	if toolsResp.Result.CacheScope != "private" || toolsResp.Result.TTLMs <= 0 || toolsResp.Result.ResultType != "complete" {
 		t.Fatalf("missing 2026 CacheableResult fields in tools/list: %+v", toolsResp.Result)
 	}
-	if len(toolsResp.Result.Tools) != 40 {
-		t.Fatalf("tools count = %d, want 40", len(toolsResp.Result.Tools))
+	if len(toolsResp.Result.Tools) != ToolCount() {
+		t.Fatalf("tools count = %d, want %d", len(toolsResp.Result.Tools), ToolCount())
 	}
 	readOnlyCount := 0
 	for _, tool := range toolsResp.Result.Tools {

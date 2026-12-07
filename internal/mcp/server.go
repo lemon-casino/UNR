@@ -27,7 +27,7 @@ const (
 	metaKeyServerInfo            = "io.modelcontextprotocol/serverInfo"
 	// serverInstructions stays well under LCode's 512-char instruction budget so
 	// models receive full operational guidance without truncation.
-	serverInstructions = "Lemon-UNR controls local macOS VMs on Windows. Call vm_list first; each target VM requires 'Allow AI to access this VM' enabled in Lemon-UNR Settings -> Collaboration. Prefer guest_exec/guest_put/guest_get for shell/file tasks and guest_deliver_files when SSH is off. Use computer/computer_batch/wait_for_screen for GUI automation (default JPEG screenshots stay <=200 KiB inline). Use session_create for isolated CoW test runs."
+	serverInstructions = "Lemon-UNR controls local macOS, Linux, and Android VMs on Windows. Call vm_list first; each VM requires 'Allow AI to access this VM' in VM Settings -> Collaboration. Use guest_exec/guest_put/guest_get (SSH) or guest_deliver_files (Guest Tools) for macOS/Linux, and adb_status/adb_shell/adb_push/adb_pull/adb_install for Android. Use computer/computer_batch/wait_for_screen for GUI (default JPEG <=200 KiB), and session_create for CoW runs."
 )
 
 var supportedLegacyProtocolVersions = []string{
@@ -102,6 +102,7 @@ func isReadOnlyTool(name string) bool {
 		"guest_public_key",
 		"guest_wait_ready",
 		"guest_logs",
+		"adb_status",
 		"test_wait",
 		"test_status",
 		"test_logs",
@@ -127,6 +128,7 @@ type Server struct {
 	root    string
 	state   *agentState
 	screens *screenCache
+	adbRun  adbCommandRunner
 	logFn   func(string)
 }
 
@@ -714,6 +716,16 @@ func (s *Server) invoke(ctx context.Context, name string, raw json.RawMessage) (
 			return nil, err
 		}
 		return textResult(result), nil
+	case "adb_status":
+		return s.adbStatus(ctx, raw)
+	case "adb_shell":
+		return s.adbShell(ctx, raw)
+	case "adb_push":
+		return s.adbPush(ctx, raw)
+	case "adb_pull":
+		return s.adbPull(ctx, raw)
+	case "adb_install":
+		return s.adbInstall(ctx, raw)
 	case "session_create":
 		var args struct {
 			VM           string `json:"vm"`
@@ -1396,8 +1408,8 @@ var toolCatalog = []map[string]any{
 	}, []string{"vm"})},
 	{"name": "vm_focus_window", "title": "Focus VM Window", "description": "Bring a running VM window to the foreground on the host.", "annotations": annWriteIdempotent, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
 	{"name": "vm_toggle_fullscreen", "title": "Toggle VM Fullscreen", "description": "Toggle fullscreen mode for a running VM window.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
-	{"name": "guest_status", "title": "Guest Tools Status", "description": "Inspect Guest Tools health, agent version, mount mode, shared folder path, and live SSH port-22 reachability.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
-	{"name": "guest_deliver_files", "title": "Deliver Files to Guest", "description": "Deliver one or more host files into the macOS VM shared inbox via Lemon-UNR Guest Tools (works without SSH).", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
+	{"name": "guest_status", "title": "Guest Status", "description": "Inspect Guest Tools health, agent version, shared folder path, live SSH port-22 reachability, and Android ADB status.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
+	{"name": "guest_deliver_files", "title": "Deliver Files to Guest", "description": "Deliver one or more host files into the macOS/Linux VM shared inbox via Lemon-UNR Guest Tools (works without SSH; use adb_push for Android).", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
 		"vm":    map[string]any{"type": "string"},
 		"paths": map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string"}, "description": "Host file paths to deliver to the VM shared inbox."},
 	}, []string{"vm", "paths"})},
@@ -1409,7 +1421,7 @@ var toolCatalog = []map[string]any{
 	{"name": "session_create", "title": "Create Isolated Session", "description": "Create an isolated CoW VM session for a test run.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}, "isolation": map[string]any{"type": "string", "enum": []string{"clone", "live"}}}, []string{"vm"})},
 	{"name": "session_list", "title": "List Sessions", "description": "List active MCP sessions managed by Lemon-UNR MCP service.", "annotations": annReadOnly, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 	{"name": "session_dispose", "title": "Dispose Session", "description": "Dispose an MCP-owned temporary VM session.", "annotations": annDestructive, "inputSchema": objectSchema(map[string]any{"session_id": map[string]any{"type": "string"}}, []string{"session_id"})},
-	{"name": "vm_unlock", "title": "Unlock macOS Login", "description": "Enter the host-stored DPAPI macOS login password via QMP, wait for the desktop to settle, and return the screen.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
+	{"name": "vm_unlock", "title": "Unlock VM Login", "description": "Enter the host-stored DPAPI login/unlock password via QMP, wait for the desktop to settle, and return the screen.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
 		"vm":               map[string]any{"type": "string"},
 		"timeout_ms":       map[string]any{"type": "integer", "minimum": 1, "maximum": 60000},
 		"stable_ms":        map[string]any{"type": "integer", "minimum": 0, "maximum": 30000},
@@ -1505,6 +1517,31 @@ var toolCatalog = []map[string]any{
 	{"name": "guest_put", "title": "Upload File via SFTP", "description": "Upload one file over SFTP to a path inside the guest user's home directory.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}, "local_path": map[string]any{"type": "string"}, "remote_path": map[string]any{"type": "string"}}, []string{"vm", "local_path", "remote_path"})},
 	{"name": "guest_get", "title": "Download File via SFTP", "description": "Download one file over SFTP from inside the guest user's home directory.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}, "remote_path": map[string]any{"type": "string"}, "local_path": map[string]any{"type": "string"}}, []string{"vm", "remote_path", "local_path"})},
 	{"name": "guest_logs", "title": "Read Guest Exec Log", "description": "Read a bounded page from the complete output file of a previous guest_exec call.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{"log_id": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer", "minimum": 0}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 65536}}, []string{"log_id"})},
+	{"name": "adb_status", "title": "Android ADB Status", "description": "Probe an authorized Android VM's forwarded ADB port (native handshake, no host adb binary required) and report host adb CLI availability.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
+	{"name": "adb_shell", "title": "Run Android ADB Shell", "description": "Connect to an authorized Android VM over ADB and execute a shell command, returning exit code and bounded stdout/stderr.", "annotations": annExec, "inputSchema": objectSchema(map[string]any{
+		"vm":         map[string]any{"type": "string"},
+		"command":    map[string]any{"type": "string", "description": "Shell command to run inside Android (passed to adb -s 127.0.0.1:<port> shell)."},
+		"timeout_ms": map[string]any{"type": "integer", "minimum": 1, "maximum": 600000},
+	}, []string{"vm", "command"})},
+	{"name": "adb_push", "title": "Push File via ADB", "description": "Push a local host file or directory to an absolute Android path (e.g. /sdcard/Download/...) on an authorized Android VM.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
+		"vm":          map[string]any{"type": "string"},
+		"local_path":  map[string]any{"type": "string"},
+		"remote_path": map[string]any{"type": "string", "description": "Absolute Android target path starting with '/'."},
+		"timeout_ms":  map[string]any{"type": "integer", "minimum": 1, "maximum": 600000},
+	}, []string{"vm", "local_path", "remote_path"})},
+	{"name": "adb_pull", "title": "Pull File via ADB", "description": "Pull a file from an absolute Android path on an authorized Android VM to the Windows host.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
+		"vm":          map[string]any{"type": "string"},
+		"remote_path": map[string]any{"type": "string", "description": "Absolute Android source path starting with '/'."},
+		"local_path":  map[string]any{"type": "string"},
+		"timeout_ms":  map[string]any{"type": "integer", "minimum": 1, "maximum": 600000},
+	}, []string{"vm", "remote_path", "local_path"})},
+	{"name": "adb_install", "title": "Install APK via ADB", "description": "Install a local .apk package onto an authorized running Android VM over ADB.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
+		"vm":                map[string]any{"type": "string"},
+		"apk_path":          map[string]any{"type": "string", "description": "Path to a local .apk file on the host."},
+		"replace":           map[string]any{"type": "boolean", "description": "Pass -r to replace an existing app keeping data (default true)."},
+		"grant_permissions": map[string]any{"type": "boolean", "description": "Pass -g to grant all runtime permissions automatically (default false)."},
+		"timeout_ms":        map[string]any{"type": "integer", "minimum": 1, "maximum": 600000},
+	}, []string{"vm", "apk_path"})},
 	{"name": "test_run", "title": "Start Test Run", "description": "Start a configured test run and return its run id.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
 		"config": map[string]any{
 			"type": "object",
@@ -1529,6 +1566,9 @@ var toolCatalog = []map[string]any{
 	{"name": "test_result", "title": "Read Test Run Result", "description": "Read the structured result of a test run.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{"run_id": map[string]any{"type": "string"}}, []string{"run_id"})},
 	{"name": "test_cancel", "title": "Cancel Test Run", "description": "Cancel an active test run and clean up its temporary VM.", "annotations": annDestructive, "inputSchema": objectSchema(map[string]any{"run_id": map[string]any{"type": "string"}}, []string{"run_id"})},
 }
+
+// ToolCount returns the total number of MCP tools exposed by this server.
+func ToolCount() int { return len(toolCatalog) }
 
 func objectSchema(properties map[string]any, required []string) map[string]any {
 	return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}

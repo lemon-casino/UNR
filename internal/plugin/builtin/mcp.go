@@ -26,8 +26,8 @@ func defMCP(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) plu
 				EnUS: "Lemon-UNR MCP Service",
 			},
 			Description: plugin.LocalizedText{
-				ZhCN: "向 LCode、Claude、Cursor、Codex、Antigravity 等 MCP 客户端提供受宿主授权的虚拟机控制、Guest Tools 协作与 SSH/SFTP 工具",
-				EnUS: "Provides host-authorized VM control, Guest Tools, and SSH/SFTP tools to LCode, Claude, Cursor, Codex, Antigravity, and other MCP clients",
+				ZhCN: "向 LCode、Claude、Cursor、Codex、Antigravity 等 MCP 客户端提供受宿主授权的 macOS / Linux / Android 虚拟机控制、Guest Tools、SSH/SFTP 与 ADB 工具",
+				EnUS: "Provides host-authorized macOS, Linux, and Android VM control, Guest Tools, SSH/SFTP, and ADB tools to LCode, Claude, Cursor, Codex, Antigravity, and other MCP clients",
 			},
 			Publisher: "Lemon-UNR",
 			License:   "Apache-2.0",
@@ -110,8 +110,8 @@ func defMCP(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) plu
 							EnUS: "Allow AI to access this VM",
 						},
 						Description: plugin.LocalizedText{
-							ZhCN: "开启后，Lemon-UNR MCP 服务可查看屏幕、操作桌面、使用 Guest Tools 投递文件并通过 SSH 访问此虚拟机",
-							EnUS: "When enabled, MCP clients can view and control the desktop, deliver files via Guest Tools, and use SSH with this VM",
+							ZhCN: "开启后，Lemon-UNR MCP 服务可查看屏幕、操作桌面，并按系统能力使用 Guest Tools、SSH 或 ADB 访问此虚拟机",
+							EnUS: "When enabled, MCP clients can view and control the display and use Guest Tools, SSH, or ADB according to the VM's capabilities",
 						},
 						Default: false,
 						Scope:   "vm",
@@ -121,12 +121,12 @@ func defMCP(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) plu
 					"username": {
 						Type: "string",
 						Title: plugin.LocalizedText{
-							ZhCN: "macOS 用户名",
-							EnUS: "macOS username",
+							ZhCN: "SSH 登录用户名",
+							EnUS: "SSH username",
 						},
 						Description: plugin.LocalizedText{
-							ZhCN: "MCP SSH 工具使用的默认用户名；留空则沿用虚拟机 SSH 设置中的用户名",
-							EnUS: "Default username for MCP SSH tools; falls back to the VM's SSH username when empty",
+							ZhCN: "MCP SSH 工具使用的默认用户名（macOS / Linux）；留空则沿用虚拟机 SSH 设置中的用户名",
+							EnUS: "Default username for MCP SSH tools (macOS / Linux); falls back to the VM's SSH username when empty",
 						},
 						Scope:  "vm",
 						Group:  "collaboration",
@@ -135,8 +135,8 @@ func defMCP(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) plu
 					"login_password": {
 						Type: "string",
 						Title: plugin.LocalizedText{
-							ZhCN: "macOS 登录密码",
-							EnUS: "macOS login password",
+							ZhCN: "系统登录 / 解锁密码",
+							EnUS: "Login / unlock password",
 						},
 						Description: plugin.LocalizedText{
 							ZhCN: "仅用于 vm_unlock 通过 QMP 直接键入解锁（DPAPI 加密存储，不进入剪贴板或日志）",

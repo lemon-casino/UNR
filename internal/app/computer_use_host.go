@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lemon-casino/UNR/internal/config"
+	"github.com/lemon-casino/UNR/internal/driver"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/plugin"
@@ -113,6 +114,7 @@ func (a *App) computerUseHostHandlers(mgr *plugin.Manager, pluginID string) map[
 		"host/guest.status":        a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/guest.status", a.handleComputerUseGuestStatus),
 		"host/guest.deliverFiles":  a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/guest.deliverFiles", a.handleComputerUseGuestDeliverFiles),
 		"host/guest.sharedFolders": a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/guest.sharedFolders", a.handleComputerUseGuestSharedFolders),
+		"host/adb.status":          a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/adb.status", a.handleComputerUseADBStatus),
 		"host/info":                a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/info", a.handleComputerUseHostInfo),
 	}
 	return handlers
@@ -142,14 +144,44 @@ func isSecretTypingAllowedPlugin(pluginID string) bool {
 
 func normalizeComputerUseVMRef(ref string) string {
 	ref = strings.TrimSpace(ref)
-	prefix := builtin.IDDriverReimsMacOS + ":"
-	if strings.HasPrefix(ref, prefix) {
-		return strings.TrimSpace(strings.TrimPrefix(ref, prefix))
+	for _, id := range []string{
+		builtin.IDDriverReimsMacOS,
+		builtin.IDDriverQemuLinux,
+		builtin.IDDriverQemuAndroid,
+	} {
+		prefix := id + ":"
+		if strings.HasPrefix(ref, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(ref, prefix))
+		}
+	}
+	if strings.HasPrefix(ref, "builtin.driver.") {
+		if idx := strings.IndexByte(ref, ':'); idx > 0 {
+			return strings.TrimSpace(ref[idx+1:])
+		}
 	}
 	return ref
 }
 
+func isMacOSDetail(d reims.VMDetail) bool {
+	if strings.TrimSpace(d.OSKind) != "" {
+		return strings.EqualFold(d.OSKind, "macos")
+	}
+	return d.DriverID == "" || d.DriverID == driver.BuiltinReimsMacOSDriverID
+}
+
+func detailHasCap(d reims.VMDetail, capName string) bool {
+	if isMacOSDetail(d) {
+		return slices.Contains(driver.ReimsMacOSCapabilities, capName)
+	}
+	return slices.Contains(d.Capabilities, capName)
+}
+
 func (a *App) computerUseVMPhase(d reims.VMDetail) string {
+	if !isMacOSDetail(d) {
+		// Linux / Android VMs frequently boot Live ISOs or run interactive setup
+		// while an ISO is mounted; keep computer-use active and expose iso_attached.
+		return "normal"
+	}
 	if d.HasInstaller {
 		return "installer"
 	}
@@ -166,13 +198,20 @@ func (a *App) computerUseVMAccessEnabled(mgr *plugin.Manager, pluginID, vmName s
 	if mgr == nil || strings.TrimSpace(pluginID) == "" || strings.TrimSpace(vmName) == "" {
 		return false
 	}
-	// Accept either bare VM name (saved by Lemon-UNR SettingsModal) or canonical driver:name key.
+	// Accept either bare VM name (saved by SettingsModal / DriverSettingsModal) or driver:name key.
 	if val, _ := mgr.GetSettings(pluginID, vmName, false)["allow_ai_access"].(bool); val {
 		return true
 	}
-	canon := builtin.IDDriverReimsMacOS + ":" + vmName
-	val, _ := mgr.GetSettings(pluginID, canon, false)["allow_ai_access"].(bool)
-	return val
+	for _, drvID := range []string{
+		builtin.IDDriverReimsMacOS,
+		builtin.IDDriverQemuLinux,
+		builtin.IDDriverQemuAndroid,
+	} {
+		if val, _ := mgr.GetSettings(pluginID, drvID+":"+vmName, false)["allow_ai_access"].(bool); val {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) resolveAuthorizedVMDetail(mgr *plugin.Manager, pluginID, ref string) (reims.VMDetail, error) {
@@ -220,14 +259,33 @@ func (a *App) computerUseVMView(d reims.VMDetail, mgr *plugin.Manager, pluginID 
 	if state == "stopped" && d.SuspendInfo != nil {
 		state = "suspended"
 	}
+	drvID := strings.TrimSpace(d.DriverID)
+	if drvID == "" {
+		drvID = builtin.IDDriverReimsMacOS
+	}
+	osKind := strings.TrimSpace(d.OSKind)
+	if osKind == "" {
+		if drvID == builtin.IDDriverReimsMacOS {
+			osKind = "macos"
+		} else if drvID == builtin.IDDriverQemuLinux {
+			osKind = "linux"
+		} else if drvID == builtin.IDDriverQemuAndroid {
+			osKind = "android"
+		}
+	}
 	view := map[string]any{
-		"vm":         d.Name,
-		"name":       d.Name,
-		"driver_id":  builtin.IDDriverReimsMacOS,
-		"state":      state,
-		"authorized": accessEnabled,
-		"phase":      a.computerUseVMPhase(d),
-		"owned":      a.computerUseOwned(pluginID, d.Name),
+		"vm":           d.Name,
+		"name":         d.Name,
+		"driver_id":    drvID,
+		"os_kind":      osKind,
+		"state":        state,
+		"authorized":   accessEnabled,
+		"phase":        a.computerUseVMPhase(d),
+		"iso_attached": d.HasInstaller,
+		"owned":        a.computerUseOwned(pluginID, d.Name),
+	}
+	if len(d.Capabilities) > 0 {
+		view["capabilities"] = d.Capabilities
 	}
 	if d.CPUs > 0 {
 		view["cpus"] = d.CPUs
@@ -246,23 +304,30 @@ func (a *App) computerUseVMView(d reims.VMDetail, mgr *plugin.Manager, pluginID 
 		if d.SSHPort > 0 {
 			view["ssh_port"] = d.SSHPort
 		}
-		username := a.GetVMSSHUser(d.Name)
-		if mgr != nil {
-			settings := mgr.GetSettings(pluginID, d.Name, false)
-			if configured, ok := settings["username"].(string); ok && strings.TrimSpace(configured) != "" {
-				username = strings.TrimSpace(configured)
+		if d.ADBPort > 0 {
+			view["adb_port"] = d.ADBPort
+		}
+		if detailHasCap(d, driver.CapSSH) || d.SSHPort > 0 {
+			username := a.GetVMSSHUser(d.Name)
+			if mgr != nil {
+				settings := mgr.GetSettings(pluginID, d.Name, false)
+				if configured, ok := settings["username"].(string); ok && strings.TrimSpace(configured) != "" {
+					username = strings.TrimSpace(configured)
+				}
+			}
+			if username != "" {
+				view["ssh_username"] = username
 			}
 		}
-		if username != "" {
-			view["ssh_username"] = username
-		}
-		view["guest_tools_attached"] = d.GuestToolsAttached
-		view["guest_tools_connected"] = d.GuestToolsConnected
-		if d.GuestToolsAgentVersion > 0 {
-			view["guest_tools_agent_version"] = d.GuestToolsAgentVersion
-		}
-		if d.SharedDir != "" {
-			view["shared_dir"] = d.SharedDir
+		if detailHasCap(d, driver.CapGuestTools) {
+			view["guest_tools_attached"] = d.GuestToolsAttached
+			view["guest_tools_connected"] = d.GuestToolsConnected
+			if d.GuestToolsAgentVersion > 0 {
+				view["guest_tools_agent_version"] = d.GuestToolsAgentVersion
+			}
+			if d.SharedDir != "" {
+				view["shared_dir"] = d.SharedDir
+			}
 		}
 	}
 	return view
@@ -534,13 +599,31 @@ func (a *App) handleComputerUseVMClone(ctx context.Context, raw json.RawMessage,
 		return nil, err
 	}
 	a.markComputerUseOwnedVM(pluginID, cloneName, true)
-	return map[string]any{
+	drvID := strings.TrimSpace(d.DriverID)
+	if drvID == "" {
+		drvID = builtin.IDDriverReimsMacOS
+	}
+	osKind := strings.TrimSpace(d.OSKind)
+	if osKind == "" {
+		osKind = "macos"
+	}
+	res := map[string]any{
 		"vm":        cloneName,
 		"name":      cloneName,
-		"driver_id": builtin.IDDriverReimsMacOS,
+		"driver_id": drvID,
+		"os_kind":   osKind,
 		"state":     "stopped",
 		"owned":     true,
-	}, nil
+	}
+	if clonedDet, gerr := a.GetVMDetail(cloneName); gerr == nil {
+		if clonedDet.SSHPort > 0 {
+			res["ssh_port"] = clonedDet.SSHPort
+		}
+		if clonedDet.ADBPort > 0 {
+			res["adb_port"] = clonedDet.ADBPort
+		}
+	}
+	return res, nil
 }
 
 func (a *App) handleComputerUseVMDelete(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
@@ -653,9 +736,21 @@ func (a *App) handleComputerUseGuestStatus(_ context.Context, raw json.RawMessag
 	if err != nil {
 		return nil, err
 	}
+	drvID := strings.TrimSpace(d.DriverID)
+	if drvID == "" {
+		drvID = builtin.IDDriverReimsMacOS
+	}
+	osKind := strings.TrimSpace(d.OSKind)
+	if osKind == "" {
+		osKind = "macos"
+	}
 	out := map[string]any{
 		"vm":                        d.Name,
+		"driver_id":                 drvID,
+		"os_kind":                   osKind,
 		"state":                     d.State,
+		"capabilities":              d.Capabilities,
+		"guest_tools_supported":     detailHasCap(d, driver.CapGuestTools),
 		"guest_tools_attached":      d.GuestToolsAttached,
 		"guest_tools_configured":    d.GuestToolsConfigured,
 		"guest_tools_connected":     d.GuestToolsConnected,
@@ -670,6 +765,48 @@ func (a *App) handleComputerUseGuestStatus(_ context.Context, raw json.RawMessag
 		if probe, err := a.ProbeVMSSH(d.Name); err == nil {
 			out["ssh_probe"] = probe
 		}
+	}
+	if detailHasCap(d, driver.CapADB) || d.ADBPort > 0 {
+		out["adb_port"] = d.ADBPort
+		out["adb_available"] = isHostADBInstalled()
+		if d.ADBPort > 0 {
+			out["adb_endpoint"] = fmt.Sprintf("127.0.0.1:%d", d.ADBPort)
+		}
+		if probe, err := a.ProbeVMADB(d.Name); err == nil {
+			out["adb_probe"] = probe
+		}
+	}
+	return out, nil
+}
+
+func (a *App) handleComputerUseADBStatus(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
+	var req struct {
+		VM string `json:"vm"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	d, err := a.resolveAuthorizedVMDetail(mgr, pluginID, req.VM)
+	if err != nil {
+		return nil, err
+	}
+	if !detailHasCap(d, driver.CapADB) && d.ADBPort <= 0 {
+		return nil, fmt.Errorf("adb_unavailable: VM %q (%s) does not have ADB port forwarding enabled", d.Name, d.OSKind)
+	}
+	probe, err := a.ProbeVMADB(d.Name)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{
+		"vm":            d.Name,
+		"os_kind":       d.OSKind,
+		"state":         d.State,
+		"adb_port":      d.ADBPort,
+		"adb_available": probe.ADBAvailable,
+		"probe":         probe,
+	}
+	if d.ADBPort > 0 {
+		out["adb_endpoint"] = fmt.Sprintf("127.0.0.1:%d", d.ADBPort)
 	}
 	return out, nil
 }
@@ -688,6 +825,9 @@ func (a *App) handleComputerUseGuestDeliverFiles(_ context.Context, raw json.Raw
 	d, err := a.resolveAuthorizedVMDetail(mgr, pluginID, req.VM)
 	if err != nil {
 		return nil, err
+	}
+	if !detailHasCap(d, driver.CapGuestTools) {
+		return nil, fmt.Errorf("unsupported: Guest Tools are not available for %s VM %q; use adb_push for Android VMs", d.OSKind, d.Name)
 	}
 	delivered, err := a.DeliverPathsToGuest(d.Name, req.Paths)
 	if err != nil {
@@ -710,6 +850,9 @@ func (a *App) handleComputerUseGuestSharedFolders(_ context.Context, raw json.Ra
 	d, err := a.resolveAuthorizedVMDetail(mgr, pluginID, req.VM)
 	if err != nil {
 		return nil, err
+	}
+	if !detailHasCap(d, driver.CapGuestTools) {
+		return nil, fmt.Errorf("unsupported: Guest Tools shared folders are not available for %s VM %q", d.OSKind, d.Name)
 	}
 	sf, err := a.GetVMSharedFolderSettings(d.Name)
 	if err != nil {
@@ -737,14 +880,24 @@ func (a *App) handleComputerUseHostInfo(_ context.Context, _ json.RawMessage, _ 
 	}
 	rep := host.Inspect(dataRoot)
 	out := map[string]any{
-		"app":          "Lemon-UNR",
-		"app_version":  version.Version,
-		"os":           runtime.GOOS,
-		"arch":         runtime.GOARCH,
-		"logical_cpus": rep.LogicalCPUs,
-		"total_ram_gb": rep.TotalRAMGB,
-		"whpx_state":   rep.WHPX,
-		"can_suspend":  false,
+		"app":           "Lemon-UNR",
+		"app_version":   version.Version,
+		"os":            runtime.GOOS,
+		"arch":          runtime.GOARCH,
+		"logical_cpus":  rep.LogicalCPUs,
+		"total_ram_gb":  rep.TotalRAMGB,
+		"whpx_state":    rep.WHPX,
+		"can_suspend":   false,
+		"adb_available": isHostADBInstalled(),
+	}
+	if dr := a.driverRouterRef(); dr != nil {
+		var drvList []string
+		for _, drv := range dr.Drivers() {
+			drvList = append(drvList, drv.ID())
+		}
+		if len(drvList) > 0 {
+			out["drivers"] = drvList
+		}
 	}
 	if rep.RecommendedGPU != nil {
 		out["recommended_gpu"] = map[string]any{
@@ -762,6 +915,20 @@ func (a *App) handleComputerUseHostInfo(_ context.Context, _ json.RawMessage, _ 
 			}
 			out["can_suspend"] = active.Manifest.HasCapability("vm-suspend")
 		}
+		if byKind := a.activeRuntimesMap(&cfgCopy); len(byKind) > 0 {
+			rtMap := make(map[string]any, len(byKind))
+			for kind, inst := range byKind {
+				if inst == nil {
+					continue
+				}
+				rtMap[kind] = map[string]any{
+					"commit":       inst.Commit,
+					"channel":      inst.Manifest.Channel,
+					"capabilities": inst.Manifest.EffectiveCapabilities(),
+				}
+			}
+			out["active_runtimes"] = rtMap
+		}
 	}
 	return out, nil
 }
@@ -778,6 +945,52 @@ func (a *App) handleComputerUseScreenshot(ctx context.Context, raw json.RawMessa
 	d, err := a.resolveRunningComputerUseVM(mgr, pluginID, req.VM)
 	if err != nil {
 		return nil, err
+	}
+	previewW := computerUsePreviewWidth
+	if req.MaxWidth > 0 {
+		previewW = min(max(req.MaxWidth, 320), computerUseMaxPreviewWidth)
+	}
+	// Non-macOS VirtIO-GPU 3D (Venus/VirGL) renders into an OpenGL scanout on
+	// the SDL2 window; QMP screendump reads only the stale 2D VGA framebuffer.
+	// Prefer live DPI-aware DWM window capture, falling back to QMP screendump.
+	if !isMacOSDetail(d) && !strings.EqualFold(d.Graphics, "safe2d") {
+		pid := 0
+		if cur, ok := a.polledVM(d.Name); ok && cur.PID != nil && *cur.PID > 0 {
+			pid = *cur.PID
+		}
+		if pid <= 0 {
+			if livePID, perr := a.liveDisplayVMPID(ctx, d.Name); perr == nil && livePID > 0 {
+				pid = livePID
+			}
+		}
+		if pid > 0 {
+			if captured, capErr := host.CaptureProcessWindow(uint32(pid)); capErr == nil && captured != nil {
+				sourceSize := captured.Bounds().Size()
+				blank := thumb.Blank(captured)
+				preview := thumb.Scale(captured, previewW)
+				mime := "image/jpeg"
+				var encoded []byte
+				var encErr error
+				if strings.EqualFold(strings.TrimSpace(req.Format), "png") {
+					mime = "image/png"
+					encoded, encErr = thumb.PNG(preview)
+				} else {
+					encoded, encErr = thumb.JPEG(preview, 84)
+				}
+				if encErr == nil {
+					bounds := preview.Bounds()
+					return map[string]any{
+						"mime_type":     mime,
+						"width":         bounds.Dx(),
+						"height":        bounds.Dy(),
+						"source_width":  sourceSize.X,
+						"source_height": sourceSize.Y,
+						"blank":         blank,
+						"data":          base64.StdEncoding.EncodeToString(encoded),
+					}, nil
+				}
+			}
+		}
 	}
 	service, err := a.computerUseService()
 	if err != nil {
@@ -810,10 +1023,6 @@ func (a *App) handleComputerUseScreenshot(ctx context.Context, raw json.RawMessa
 	sourceSize, err := thumb.Size(path, format)
 	if err != nil {
 		return nil, err
-	}
-	previewW := computerUsePreviewWidth
-	if req.MaxWidth > 0 {
-		previewW = min(max(req.MaxWidth, 320), computerUseMaxPreviewWidth)
 	}
 	preview, blank, err := thumb.LoadPreviewFrame(path, format, previewW)
 	if err != nil {
@@ -968,8 +1177,22 @@ func (a *App) handleComputerUseTypeSecret(_ context.Context, raw json.RawMessage
 	}
 	secret, err := mgr.SecretSetting(pluginID, d.Name, req.Setting)
 	if err != nil {
-		// Backward-compatible lookup under canonical driver:name key.
-		secret, err = mgr.SecretSetting(pluginID, builtin.IDDriverReimsMacOS+":"+d.Name, req.Setting)
+		// Backward-compatible lookup under canonical driver:name keys.
+		for _, drvID := range []string{
+			d.DriverID,
+			builtin.IDDriverReimsMacOS,
+			builtin.IDDriverQemuLinux,
+			builtin.IDDriverQemuAndroid,
+		} {
+			if strings.TrimSpace(drvID) == "" {
+				continue
+			}
+			if s, serr := mgr.SecretSetting(pluginID, drvID+":"+d.Name, req.Setting); serr == nil {
+				secret = s
+				err = nil
+				break
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
