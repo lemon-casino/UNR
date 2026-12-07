@@ -177,5 +177,10 @@
   "linuxSummaryCloud": "Cloud image · {file}",
   "linuxSummaryBlank": "Blank disk (attach ISO later)",
   "linuxSummaryCloudInitOn": "Enabled (user {user})",
-  "linuxSourceFileRequired": "Choose an image or disk file first"
+  "linuxSourceFileRequired": "Choose an image or disk file first",
+  "linuxResDefault": "Default (follow window)",
+  "linuxResHint": "Initial VirtIO-GPU resolution; you can still resize the window at any time",
+  "linuxDisplaysHint": "Configure 1–4 VirtIO-GPU display outputs",
+  "linuxFullscreenHint": "Start directly in full-screen mode (toggle with Ctrl+Alt+F)",
+  "importOSType": "Operating system"
 }

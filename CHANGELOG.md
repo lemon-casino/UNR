@@ -2,6 +2,15 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
 
+## 未发布
+
+### 新功能
+
+- **Linux 虚拟机宿主能力全量对齐**：接通 CPU 亲和（大小核绑核）与 EcoQoS 设置、排障支持包自动采集 Linux `qemu.log` 与 `qemu-virtio` 运行时信息、Windows 10 `-no-reboot` 冷重启补偿机制、既有 Linux 虚拟机目录就地导入（`vms-registry.json`），以及全套 CLI 子命令（`vm create --disk/--disk-mode/--disk-cache`、`vm snapshot`、`vm clone`、`vm logs`、`vm import`、`vm suspend`/`resume`/`discard-suspend`）。
+- **Linux 磁盘缓存、显示多屏、热插拔光驱与 Safe 2D 挂起/恢复**：在创建向导、设置弹窗与 CLI 新增磁盘 I/O 缓存策略（默认 / 回写 / 直通 `aio=native` / Unsafe）、VirtIO-GPU 初始分辨率（`xres`/`yres`）、1–4 路多显示器（`max_outputs`）与全屏启动（`-full-screen`）；支持运行中通过 QMP 热换/弹出安装 ISO，并在安全 2D 模式下启用实时 VMState 挂起与恢复。
+- **Linux 高级网络与共享设置**：Linux 设置弹窗「存储与网络」接入 Npcap 物理网卡桥接与运行中热切出口（桥接模式下自动挂接独立 `reimstools-net` 管理网卡保障 Guest Tools 连通）、自定义 SLIRP 端口转发（运行中 QMP 热生效 + 持久化）、宿主代理中继、自定义共享文件夹与只读 Windows 盘符共享。
+- **Linux Guest Tools 能力扩展**：新增 `systemd-inhibit` 防休眠守护、回环 UDP `127.0.0.1:15353` 宿主机 DNS 转发器及启停脚本（虚拟机页直接开关与查看状态）、宿主代理自动同步（`proxy.env` + Shell RC 托管块 + GNOME/KDE 代理设置）、自定义共享目录与 Windows 盘符自动写入 GTK 文件管理器书签，以及面向 KDE Plasma（Dolphin）、wlroots（Hyprland/Sway）与 X11（`xdotool`/`xprop`/`XdndSelection`）的多桌面双向拖放回退链路。
+
 ## v0.3.0 — 2026-12-07
 
 ### 新功能

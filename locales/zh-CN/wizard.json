@@ -177,5 +177,10 @@
   "linuxSummaryCloud": "云镜像 · {file}",
   "linuxSummaryBlank": "空白磁盘（稍后挂载镜像）",
   "linuxSummaryCloudInitOn": "已启用（用户 {user}）",
-  "linuxSourceFileRequired": "请先选择对应的镜像或磁盘文件"
+  "linuxSourceFileRequired": "请先选择对应的镜像或磁盘文件",
+  "linuxResDefault": "默认（跟随窗口）",
+  "linuxResHint": "设置 VirtIO-GPU 初始分辨率；进入系统后仍可随时调整窗口大小",
+  "linuxDisplaysHint": "配置 1–4 路 VirtIO-GPU 显示输出",
+  "linuxFullscreenHint": "启动时直接进入全屏显示（Ctrl+Alt+F 可切换）",
+  "importOSType": "系统类型"
 }

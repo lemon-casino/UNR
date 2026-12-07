@@ -293,7 +293,7 @@ func (a *App) buildVMNetworkStatus(ctx context.Context, loc i18n.Locale, d reims
 	}
 
 	var activeUsernet []qmp.UsernetForward
-	if running && d.Network && d.Directory != "" {
+	if running && d.Network && d.NetworkMode != "bridge" && d.Directory != "" {
 		activeUsernet, _ = qmp.InfoUsernet(ctx, d.Directory)
 	}
 
@@ -341,6 +341,11 @@ func (a *App) buildVMNetworkStatus(ctx context.Context, loc i18n.Locale, d reims
 	}
 
 	mac := reims.ReadVMMACFromConfig(d.Directory)
+	if mac == "" && d.DriverData != nil {
+		if m, ok := d.DriverData["mac_address"].(string); ok {
+			mac = strings.TrimSpace(m)
+		}
+	}
 	var rom string
 	if d.HasOpenCore && d.Directory != "" {
 		if ocPath := opencore.ResolveOpenCorePath(d.Directory); ocPath != "" {
@@ -467,7 +472,7 @@ func (a *App) UpdateVMPortForward(name string, rule vmstart.PortForwardRule) (VM
 		}
 	}
 
-	if running && d.Network {
+	if running && d.Network && d.NetworkMode != "bridge" {
 		removedPrev := false
 		if prev.Enabled && (!norm.Enabled || !sameEndpoint) {
 			if err := qmp.HostfwdRemove(ctx, d.Directory, prev.Protocol, prev.BindAddr, prev.HostPort); err == nil {

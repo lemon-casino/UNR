@@ -179,16 +179,18 @@ qemu-virtio-win-x64-<release-id>/
 | **默认显卡** | `reims-graphics-pci` | `virtio-gpu`（优先 Venus，回退 VirGL，支持纯 2D 安全模式） | `virtio-gpu`（优先 Venus，回退 VirGL，支持 2D 兼容模式） | V1：`virtio-gpu` + 官方签名 `viogpudo`（稳态 2D）<br>V2 实验项：Venus + `viogpu3d/neptune_umd` |
 | **输入设备** | `reims-vgpu-window` 键鼠 | `usb-tablet` / `virtio-tablet` + 键盘 | `virtio-tablet`（触控）+ 横竖屏分辨率档位 | `usb-tablet` / `virtio-tablet` + 键盘 |
 | **音频设备** | `intel-hda` | `virtio-snd` 或 `intel-hda` | `virtio-snd` 或 `intel-hda` | `intel-hda` |
-| **网络与连接** | SLIRP + SSH 转发 | SLIRP + SSH 转发（支持 Cloud-Init 注入公钥） | SLIRP + **默认 ADB `5555` 端口转发** | SLIRP（`virtio-net`）+ 可选 RDP `3389` / SSH 转发 |
-| **宿客互通** | Guest Tools（`REIMSTOOLS`：剪贴板 + WebDAV） | Linux Guest Tools（`LEMONTOOLS`：GNOME Shell Wayland 扩展 / wlroots / X11 双向剪贴板 + 桌面拖放 + `~/Lemon-Shared` & WebDAV） | `qemu-vdagent` 剪贴板 + ADB 文件推送 | 自动挂载 `virtio-win` ISO + `qemu-vdagent` 剪贴板 + WebDAV 盘符共享 |
-| **能力位（`Capabilities`）** | 保留现有全部能力位 | `snapshot` `cow_clone` `resize` `qmp` `ssh` `affinity` `uefi_iso` `cloud_init` `virtio_gpu` `guest_tools` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `adb` `virtio_gpu` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `rdp` `virtio_win` |
+| **网络与连接** | SLIRP / Npcap 物理桥接 + SSH / 自定义端口转发 + 宿主代理中继 | SLIRP / Npcap 物理桥接 + SSH / 自定义端口转发 + 宿主代理中继（支持 Cloud-Init 注入公钥） | SLIRP + **默认 ADB `5555` 端口转发** | SLIRP（`virtio-net`）+ 可选 RDP `3389` / SSH 转发 |
+| **宿客互通** | Guest Tools（`REIMSTOOLS`：剪贴板 + WebDAV） | Linux Guest Tools（`LEMONTOOLS`：GNOME / KDE / wlroots / X11 双向剪贴板与拖放 + `~/Lemon-Shared` & 自定义共享/盘符书签 + 防休眠 + 宿主代理/DNS 转发） | `qemu-vdagent` 剪贴板 + ADB 文件推送 | 自动挂载 `virtio-win` ISO + `qemu-vdagent` 剪贴板 + WebDAV 盘符共享 |
+| **能力位（`Capabilities`）** | 保留现有全部能力位 | `snapshot` `cow_clone` `resize` `qmp` `ssh` `affinity` `uefi_iso` `cloud_init` `virtio_gpu` `guest_tools`（Safe 2D 下额外启用 `suspend`） | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `adb` `virtio_gpu` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `rdp` `virtio_win` |
 
 ### 4.2 非 macOS 客体专属工程要点与「待验证」清单
 
-1. **Linux 客体（Phase 1 已落地并实机验证）**
-   - 支持 4 种创机来源（对齐 macOS 5 步向导与 6 分类设置弹窗）：① 安装镜像 ISO；② 云镜像导入（自动生成 `cloud-init` `cidata.iso` 注入账号与 SSH 公钥）；③ 已有磁盘（复制/原地）；④ 空白磁盘。
-   - 宿客互通通过热插拔 `LEMONTOOLS.iso` 安装 Python 3 Linux Guest Agent，提供双向图文/文件剪贴板（含无窗口 Wayland 注册表探针与原生 GNOME Shell 45–50 D-Bus 剪贴板扩展，避免 GNOME Wayland 下 `wl-clipboard` 弹窗闪烁）、文件拖放直达 `~/Desktop` 与 `~/Lemon-Shared` 双向同步 / WebDAV。
+1. **Linux 客体（Phase 1 与 macOS 能力对齐已全部落地）**
+   - 支持 4 种创机来源 + 既有 Linux 目录就地导入（`vms-registry.json`），对齐 macOS 5 步向导与 6 分类设置弹窗；支持磁盘 I/O 缓存策略（`default` / `writeback` / `none`+`aio=native` / `unsafe`）、初始分辨率（`xres`/`yres`）、1–4 路多显示器（`max_outputs`）、全屏启动（`-full-screen`）、运行中 QMP 光驱热插拔/弹出与 Safe 2D 模式下的实时挂起/恢复（QEMU `virtio-gpu-base.c` 对 3D VirGL/Venus 设有 `migration_blocker`，仅 Safe 2D 开放 `suspend` 能力位）。
+   - 宿主共享能力已全量接通：P/E 核 CPU 亲和与 EcoQoS、排障包自动采集 `qemu.log` 与 `qemu-virtio` 运行时诊断、Win10 `-no-reboot` 冷重启补偿、Npcap 物理网卡桥接与运行中热切出口（附独立 `reimstools-net` 管理网卡）、自定义 SLIRP 端口转发（QMP 热生效 + 持久化）、宿主代理中继以及全套 CLI 子命令（`create`/`set`/`snapshot`/`clone`/`logs`/`import`/`suspend`/`resume`/`discard-suspend`）。
+   - 宿客互通通过热插拔 `LEMONTOOLS.iso` 安装 Python 3 Linux Guest Agent，提供双向图文/文件剪贴板（含无窗口 Wayland 探针与原生 GNOME Shell 45–50 D-Bus 扩展）、跨桌面环境双向拖放（GNOME Shell + KDE Plasma Dolphin + wlroots Hyprland/Sway + X11 `xdotool`/`xprop`/`XdndSelection`）、`systemd-inhibit` 防休眠、宿主代理自动同步（`proxy.env` + Shell RC 托管块 + GNOME/KDE 代理设置）、回环 UDP `127.0.0.1:15353` 宿主机 DNS 转发器及启停脚本、以及 `~/Lemon-Shared` 与自定义共享目录/Windows 盘符 GTK 文件管理器书签。
    - 预览缩略图在 Windows 下优先经 DWM `PrintWindow` 捕获 VirtIO-GPU 3D 实时桌面，并通过 `internal/osicons`（`WM_SETICON` + `LEMON_VM_ICON`）独立呈现 Linux 窗口与任务栏图标。
+   - **真机待验证项**：Intel / AMD Windows 宿主 GPU、36/39-bit 物理地址宿主 `phys-bits` 边界、KDE Plasma / Hyprland / X11 客体真机双向拖拽实测，以及人工确认后将 `qemu-virtio` 从 `alpha` 晋升至 `stable`。
 
 2. **Android 客体（仅 x86-64）**
    - 明确**不做 ARM64 Android**（x86-64 Windows 宿主机运行 `qemu-system-aarch64` 只能走 TCG 软件模拟，不具备实用性能）。
@@ -269,7 +271,7 @@ qemu-virtio-win-x64-<release-id>/
 - **已完成成果**：
   1. **运行时 CI 上线**：`lemon-casino/vgpu` 已上线 `runtime-virtio-preview.yml`，产出主包、符号包、源码包、MSYS2 copyleft 源码包与 `SHA256SUMS.txt` 并通过 `alpha` 准入检查；同时支持 `LEMON_VM_ICON` 首帧窗口图标与中性默认 PE 图标。
   2. **客户端多驱动收口与分类管理**：完成 `driverRouter` 全链路路由、多 `RuntimeKind` 管理与本机页按 `macOS · Lemon vGPU` / `Linux / 通用 · VirtIO-GPU` / `更新通道` 分类展示。
-  3. **完整 Linux 桌面体验**：落地 `internal/driver/qemu` + `builtin.driver.qemu-linux`、5 步向导、6 分类设置弹窗、`LEMONTOOLS.iso`（含原生 GNOME Shell Wayland 剪贴板扩展）、DWM 实时 3D 缩略图、Linux 独立快捷键与 SSH 引导及多分辨率 Linux 窗口/任务栏图标。
+  3. **完整 Linux 桌面与宿主能力对齐**：落地 `internal/driver/qemu` + `builtin.driver.qemu-linux`、5 步向导（含磁盘缓存/分辨率/多屏/全屏与目录就地导入）、6 分类设置弹窗（含 CPU 亲和、Npcap 物理桥接、自定义端口转发、宿主代理中继、自定义共享目录与 Windows 盘符共享）、运行中 QMP 光驱热换盘与 Safe 2D 挂起/恢复、全套 CLI 路由、`LEMONTOOLS.iso`（防休眠、宿主机 DNS、宿主代理、共享书签与 GNOME/KDE/wlroots/X11 双向拖拽）、DWM 实时 3D 缩略图及多分辨率 Linux 窗口/任务栏图标。
   4. **回归守护**：`go vet`（双平台）、Go/前端单测与真机 Fedora Workstation 3D 桌面端到端验收均已通过，macOS 现有链路零回归；`qemu-virtio` 晋升 `stable` 仍遵循人工确认红线。
 
 ### Phase 2：上线 **Android（x86-64）**

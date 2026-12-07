@@ -92,6 +92,8 @@ export type VMAction =
 const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const HOST_DNS_APPLY_CMD = 'sh /Volumes/REIMSTOOLS/Apply-Host-DNS.command'
 const HOST_DNS_DISABLE_CMD = 'sh /Volumes/REIMSTOOLS/Disable-Host-DNS.command'
+const LINUX_HOST_DNS_APPLY_CMD = 'sh "$HOME/.local/share/lemon-guest-tools/enable-host-dns.sh"'
+const LINUX_HOST_DNS_DISABLE_CMD = 'sh "$HOME/.local/share/lemon-guest-tools/disable-host-dns.sh"'
 export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
 
 interface Props {
@@ -189,7 +191,7 @@ export const VMPage: React.FC<Props> = ({
   const busy = busyAction !== undefined
   const isMacOS = !detail?.driver_id || detail.driver_id === 'builtin.driver.reims-macos'
   const hasCap = (c: string) => isMacOS || (detail?.capabilities ?? []).includes(c)
-  const vmCanSuspend = canSuspend && isMacOS
+  const vmCanSuspend = isMacOS ? canSuspend : hasCap('suspend')
   const running = state === 'running'
   const suspended = state === 'suspended'
   const guestToolsLocked = suspended || state === 'suspending' || state === 'resuming'
@@ -197,7 +199,7 @@ export const VMPage: React.FC<Props> = ({
   const guestToolsHintId = useId()
   const installing = isMacOS && !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
-  const canUseHostDNS = isMacOS && !!detail && !installing && !detail.guest_tools_disabled && state !== 'broken'
+  const canUseHostDNS = !!detail && !installing && !detail.guest_tools_disabled && state !== 'broken' && hasCap('guest_tools')
   // Polled here rather than in App so each tick re-renders only this page.
   const stats = useVMStats(name, running)
 
@@ -577,13 +579,13 @@ export const VMPage: React.FC<Props> = ({
     )
   } else if (suspended) {
     primary = (
-      <Tip label={tr('resume')} shortcut={PRIMARY_SHORTCUT} disabled={!canSuspend}>
+      <Tip label={tr('resume')} shortcut={PRIMARY_SHORTCUT} disabled={!vmCanSuspend}>
         <Button
-          variant={canSuspend ? 'primary' : 'secondary'}
+          variant={vmCanSuspend ? 'primary' : 'secondary'}
           icon={<Play size={14} aria-hidden="true" />}
           busy={busyAction === 'resume'}
-          disabled={busy || !canSuspend}
-          aria-describedby={!canSuspend ? resumeHintId : undefined}
+          disabled={busy || !vmCanSuspend}
+          aria-describedby={!vmCanSuspend ? resumeHintId : undefined}
           onClick={() => onAction('resume')}
         >
           {tr('resume')}
@@ -832,8 +834,14 @@ export const VMPage: React.FC<Props> = ({
       },
       {
         key: 'net', label: tr('fieldNetwork'), icon: <Network size={15} aria-hidden="true" />,
-        value: detail.network ? tr('netShared') : tr('netOff'),
-        tip: !detail.network ? tr('specNetOffTip') : detail.ssh_port > 0 ? tr('specNetSSHTip', { port: detail.ssh_port }) : tr('specNetTip'),
+        value: detail.network_mode === 'bridge' ? tr('netBridged') : detail.network ? tr('netShared') : tr('netOff'),
+        tip: !detail.network
+          ? tr('specNetOffTip')
+          : detail.network_mode === 'bridge'
+            ? tr('specNetBridgeTip')
+            : detail.ssh_port > 0
+              ? tr('specNetSSHTip', { port: detail.ssh_port })
+              : tr('specNetTip'),
       },
     )
     if (detail.guest_lang) {
@@ -1003,7 +1011,7 @@ export const VMPage: React.FC<Props> = ({
                     ? tr('suspendedNoticeDescWithTime', { time: suspTime, size: suspSize })
                     : tr('suspendedNoticeDesc', { size: suspSize })}
                 </span>
-                {!canSuspend && <span id={resumeHintId} className="notice-sub">{tr('resumeUnavailable')}</span>}
+                {!vmCanSuspend && <span id={resumeHintId} className="notice-sub">{tr('resumeUnavailable')}</span>}
               </span>
             </span>
           </div>
@@ -1507,16 +1515,16 @@ export const VMPage: React.FC<Props> = ({
                   </div>
                 </div>
               )}
-              {isMacOS && tools && !gtOff && (
+              {tools && !gtOff && (
                 <div className="conn-row">
                   <div className="conn-main">
-                    <span className="conn-title">{tr('guestToolsPreventSleep')}</span>
+                    <span className="conn-title">{tr(isMacOS ? 'guestToolsPreventSleep' : 'linuxGuestToolsPreventSleep')}</span>
                     {gtSleepActive && (
                       <span className="conn-meta ok-text"><Activity size={12} aria-hidden="true" /> {tr('guestToolsSleepActive')}</span>
                     )}
                   </div>
                   <div className="conn-ctrl">
-                    <Switch label={tr('guestToolsPreventSleep')} checked={!!detail.guest_tools_prevent_sleep} onChange={onTogglePreventSleep} />
+                    <Switch label={tr(isMacOS ? 'guestToolsPreventSleep' : 'linuxGuestToolsPreventSleep')} checked={!!detail.guest_tools_prevent_sleep} onChange={onTogglePreventSleep} />
                   </div>
                 </div>
               )}
@@ -1526,9 +1534,11 @@ export const VMPage: React.FC<Props> = ({
                 const dnsStale = hostDNS?.host_dns_config_stale ?? false
                 const dnsReported = hostDNS?.host_dns_reported ?? false
                 const toolsAttached = !!detail.guest_tools_attached
-                const disableCmd = toolsAttached
-                  ? HOST_DNS_DISABLE_CMD
-                  : 'sh /private/etc/reims-host-dns/Disable-Host-DNS.command'
+                const applyReady = !isMacOS || toolsAttached
+                const applyCmd = isMacOS ? HOST_DNS_APPLY_CMD : LINUX_HOST_DNS_APPLY_CMD
+                const disableCmd = isMacOS
+                  ? (toolsAttached ? HOST_DNS_DISABLE_CMD : 'sh /private/etc/reims-host-dns/Disable-Host-DNS.command')
+                  : LINUX_HOST_DNS_DISABLE_CMD
                 const showApplySub = dnsEnabled && (dnsStale || !dnsActive)
                 const showDisableSub = dnsActive || dnsStale || (dnsEnabled && running && !dnsReported)
 
@@ -1560,7 +1570,7 @@ export const VMPage: React.FC<Props> = ({
                   dnsStatus = (
                     <span className="conn-status is-warn">
                       <span className="conn-status-dot" aria-hidden="true" />
-                      {tr('hostDNSStatusStillActive')}
+                      {tr(isMacOS ? 'hostDNSStatusStillActive' : 'linuxHostDNSStatusStillActive')}
                     </span>
                   )
                 } else {
@@ -1591,16 +1601,22 @@ export const VMPage: React.FC<Props> = ({
                       <div className="conn-row conn-sub">
                         <div className="conn-main">
                           <span className="conn-meta">
-                            {tr(!toolsAttached ? 'hostDNSAttachHint' : dnsStale ? 'hostDNSStaleHint' : 'hostDNSApplyHint')}
+                            {tr(
+                              !applyReady
+                                ? 'hostDNSAttachHint'
+                                : dnsStale
+                                  ? (isMacOS ? 'hostDNSStaleHint' : 'linuxHostDNSStaleHint')
+                                  : (isMacOS ? 'hostDNSApplyHint' : 'linuxHostDNSApplyHint'),
+                            )}
                           </span>
                         </div>
-                        {toolsAttached && (
+                        {applyReady && (
                           <div className="conn-ctrl conn-ctrl-grow">
                             <div className="ssh-pill">
-                              <code title={HOST_DNS_APPLY_CMD}>{HOST_DNS_APPLY_CMD}</code>
-                              <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(HOST_DNS_APPLY_CMD)} />
+                              <code title={applyCmd}>{applyCmd}</code>
+                              <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(applyCmd)} />
                               {running && (
-                                <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(HOST_DNS_APPLY_CMD)} />
+                                <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(applyCmd)} />
                               )}
                             </div>
                           </div>
@@ -1610,7 +1626,7 @@ export const VMPage: React.FC<Props> = ({
                     {showDisableSub && (
                       <div className="conn-row conn-sub">
                         <div className="conn-main">
-                          <span className="conn-meta">{tr('hostDNSDisableCmdHint')}</span>
+                          <span className="conn-meta">{tr(isMacOS ? 'hostDNSDisableCmdHint' : 'linuxHostDNSDisableCmdHint')}</span>
                         </div>
                         <div className="conn-ctrl conn-ctrl-grow">
                           <div className="ssh-pill">

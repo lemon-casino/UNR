@@ -349,10 +349,7 @@ func (a *App) InstallNpcap() (err error) {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
+	c, _ := a.client()
 	ctx, cancel := context.WithTimeout(a.baseCtx(), 20*time.Minute)
 	defer cancel()
 	return a.ensureNpcap(ctx, c)
@@ -1123,11 +1120,13 @@ func (a *App) ensureNpcap(ctx context.Context, c networkControlClient, heldDirs 
 	if packetbridge.Available() == nil {
 		return nil
 	}
-	release, _, err := lockNetworkVMs(ctx, c, heldDirs...)
-	if err != nil {
-		return err
+	if c != nil {
+		release, _, err := lockNetworkVMs(ctx, c, heldDirs...)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
-	defer release()
 	checkIdle := func() error {
 		running, err := a.networkRunningVMs(ctx, c)
 		if err != nil {
@@ -1261,10 +1260,6 @@ func lockNetworkVMs(ctx context.Context, c networkControlClient, heldDirs ...str
 
 // 安装驱动前核对所有虚拟机；切换单台网络无需中断其他虚拟机。
 func (a *App) networkRunningVMs(ctx context.Context, c networkControlClient) ([]string, error) {
-	list, err := c.List(ctx)
-	if err != nil {
-		return nil, networkmsg.Error("vm_list_check", err)
-	}
 	a.mu.Lock()
 	transitions := make(map[string]string, len(a.transitions))
 	for name, value := range a.transitions {
@@ -1272,16 +1267,28 @@ func (a *App) networkRunningVMs(ctx context.Context, c networkControlClient) ([]
 	}
 	a.mu.Unlock()
 	running := make([]string, 0)
-	for _, item := range list {
-		detail := reims.VMDetail{Directory: item.Dir}
-		if detail.Directory == "" {
-			var showErr error
-			detail, showErr = c.Show(ctx, item.Name)
-			if showErr != nil {
-				return nil, networkmsg.Error("vm_network_check", showErr, "name", item.Name)
+	if c != nil {
+		list, err := c.List(ctx)
+		if err != nil {
+			return nil, networkmsg.Error("vm_list_check", err)
+		}
+		for _, item := range list {
+			detail := reims.VMDetail{Directory: item.Dir}
+			if detail.Directory == "" {
+				var showErr error
+				detail, showErr = c.Show(ctx, item.Name)
+				if showErr != nil {
+					return nil, networkmsg.Error("vm_network_check", showErr, "name", item.Name)
+				}
+			}
+			if networkVMRunning(item, detail, transitions[item.Name]) {
+				running = append(running, item.Name)
 			}
 		}
-		if networkVMRunning(item, detail, transitions[item.Name]) {
+	}
+	for _, item := range a.listNonMacOSVMs(ctx) {
+		detail := reims.VMDetail{Directory: item.Dir, State: item.State}
+		if networkVMRunning(item, detail, transitions[item.Name]) && !slices.Contains(running, item.Name) {
 			running = append(running, item.Name)
 		}
 	}

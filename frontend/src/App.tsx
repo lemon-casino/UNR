@@ -740,8 +740,16 @@ export const App: React.FC = () => {
     }
   }
 
+  const vmSupportsSuspend = (name: string) => {
+    const vm = vms.find((v) => v.name === name)
+    if (vm?.driver_id && vm.driver_id !== 'builtin.driver.reims-macos') {
+      return (vm.capabilities ?? []).includes('suspend')
+    }
+    return canSuspend
+  }
+
   const onVMActionFor = (name: string, action: VMAction, isRunning: boolean) => {
-    if (!canSuspend && (action === 'suspend' || action === 'resume')) return
+    if (!vmSupportsSuspend(name) && (action === 'suspend' || action === 'resume')) return
     const activeBusy = activeVMBusy(name)
     if (
       activeBusy
@@ -1492,6 +1500,11 @@ export const App: React.FC = () => {
               host={state.host}
               detail={detail}
               running={effectiveState === 'running'}
+              onCopy={copy}
+              onTypeText={(text) => typeInto(detail.name, () => api.TypeText(detail.name, text))}
+              typingBusy={Object.prototype.hasOwnProperty.call(busy, detail.name) && busy[detail.name] === 'type'}
+              onOpenAffinity={() => setAffinityTarget(detail.name)}
+              affinityVersion={affinityVersion}
               onDiskChanged={refresh}
               onToast={toasts.push}
               onClose={() => setShowSettings(false)}

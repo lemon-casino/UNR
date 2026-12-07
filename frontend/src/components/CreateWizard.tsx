@@ -47,7 +47,7 @@ import {
   switchWizardGraphics,
   toggleWizardBorderless,
 } from '../lib/displayResolution'
-import { CachedInstaller, CreateOpts, DriverSummary, HostReport, InstalledRuntime, Locale, ProvisionRequest, Release, RemoteRuntime, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
+import { CachedInstaller, CreateOpts, DiskCache, DriverSummary, HostReport, InstalledRuntime, Locale, ProvisionRequest, Release, RemoteRuntime, Task, ValidationIssue, VMFolderInfo, VMNetworkSettings } from '../types'
 import { findActiveOfflineTask, taskInstallerPhase } from '../lib/tasks'
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
@@ -63,18 +63,24 @@ const PROVISION_ACCOUNT_RE = /^[a-z][a-z0-9_-]{0,31}$/
 
 type LinuxSourceMode = 'iso' | 'cloud' | 'disk' | 'blank'
 
+const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '2560x1440', '2560x1600', '3840x2160'] as const
+
 interface LinuxWizardOpts {
   source_mode: LinuxSourceMode
   iso_path: string
   cloud_image: string
   disk_path: string
   disk_mode: 'copy' | 'in-place'
+  disk_cache: DiskCache
   firmware: 'uefi' | 'bios'
   cpus: number
   memory: string
   disk_size: string
   graphics: 'venus' | 'virgl' | 'safe2d'
   hostmem: '2G' | '4G' | '8G'
+  resolution: string
+  displays: number
+  borderless: boolean
   network: boolean
   ssh_port: number
   audio: boolean
@@ -104,8 +110,8 @@ const LINUX_SOURCES: {
 const LINUX_STEP_OF_FIELD: Record<string, number> = {
   iso_path: 1, cloud_image: 1, disk_path: 1, firmware: 1,
   cpus: 2, memory: 2,
-  disk_size: 3, disk_mode: 3,
-  graphics: 4, hostmem: 4, network: 4, ssh_port: 4, audio: 4, clipboard: 4,
+  disk_size: 3, disk_mode: 3, disk_cache: 3,
+  graphics: 4, hostmem: 4, resolution: 4, displays: 4, borderless: 4, network: 4, ssh_port: 4, audio: 4, clipboard: 4,
 }
 const stepOfLinuxIssue = (i: ValidationIssue) => LINUX_STEP_OF_FIELD[i.field] ?? REVIEW_STEP
 
@@ -121,14 +127,18 @@ function buildLinuxOptions(l: LinuxWizardOpts): Record<string, unknown> {
     cpus: l.cpus,
     memory: l.memory,
     disk_size: l.disk_size,
+    disk_cache: l.disk_cache,
     firmware: l.firmware,
     graphics: l.graphics,
     hostmem: l.hostmem,
+    displays: l.displays,
+    borderless: l.borderless,
     network: l.network,
     ssh_port: l.network ? l.ssh_port : 0,
     audio: l.audio,
     clipboard: l.clipboard,
   }
+  if (l.resolution.trim()) out.resolution = l.resolution.trim()
   if (l.source_mode === 'iso' && l.iso_path.trim()) out.iso_path = l.iso_path.trim()
   if (l.source_mode === 'cloud' && l.cloud_image.trim()) out.cloud_image = l.cloud_image.trim()
   if (l.source_mode === 'disk' && l.disk_path.trim()) {
@@ -149,10 +159,18 @@ function formatLinuxCLICommand(l: LinuxWizardOpts): string {
   const parts = ['lemon-unr', 'vm', 'create', '--driver', BUILTIN_LINUX_DRIVER]
   if (l.source_mode === 'iso' && l.iso_path.trim()) parts.push('--iso', quote(l.iso_path.trim()))
   if (l.source_mode === 'cloud' && l.cloud_image.trim()) parts.push('--cloud-image', quote(l.cloud_image.trim()))
+  if (l.source_mode === 'disk' && l.disk_path.trim()) {
+    parts.push('--disk', quote(l.disk_path.trim()))
+    if (l.disk_mode === 'in-place') parts.push('--disk-mode', 'in-place')
+  }
   parts.push('--firmware', l.firmware, '--graphics', l.graphics)
   if (l.graphics === 'venus') parts.push('--hostmem', l.hostmem)
+  if (l.resolution.trim()) parts.push('--resolution', l.resolution.trim())
+  if (l.displays > 1) parts.push('--displays', String(l.displays))
+  if (l.borderless) parts.push('--borderless')
   parts.push('--cpus', String(l.cpus), '--memory', l.memory)
   if (l.source_mode !== 'disk') parts.push('--disk-size', l.disk_size)
+  if (l.disk_cache && l.disk_cache !== 'default') parts.push('--disk-cache', l.disk_cache)
   if (l.network && l.ssh_port > 0) parts.push('--ssh-port', String(l.ssh_port))
   if (!l.network) parts.push('--network=false')
   if (l.cloud_init_enabled && (l.source_mode === 'cloud' || l.source_mode === 'iso')) {
@@ -304,12 +322,16 @@ export const CreateWizard: React.FC<Props> = ({
     cloud_image: '',
     disk_path: '',
     disk_mode: 'copy',
+    disk_cache: 'default',
     firmware: 'uefi',
     cpus: defaultLinuxCPUs,
     memory: `${defaultLinuxMemGB}G`,
     disk_size: '40G',
     graphics: defaultLinuxGfx,
     hostmem: '4G',
+    resolution: '',
+    displays: 1,
+    borderless: false,
     network: true,
     ssh_port: 2222,
     audio: true,
@@ -692,6 +714,161 @@ export const CreateWizard: React.FC<Props> = ({
     </div>
   )
 
+  const renderImportPanel = () => (
+    <div className="stack-3">
+      <SetGroup>
+        <SetRow
+          title={tr('importFolderTitle')}
+          desc={importDir ? <span className="mono path-text" title={importDir}>{importDir}</span> : tr('importFolderEmpty')}
+          control={
+            <Button busy={importInspecting} onClick={() => void pickImportFolder()}>
+              {tr('importFolderChoose')}
+            </Button>
+          }
+        />
+        {importInfo?.valid && !importInfo.already_imported && (
+          <>
+            <SetRow
+              title={tr('vmName')}
+              desc={importInfo.name_taken && trimmedImportName === importInfo.available_name
+                ? tr('importNameConflict', { name: importInfo.suggested_name ?? '' })
+                : undefined}
+              error={importNameErr || undefined}
+              control={
+                <input
+                  className="input name-input"
+                  aria-label={tr('vmName')}
+                  value={importName}
+                  onChange={(e) => setImportName(e.target.value)}
+                  spellCheck={false}
+                />
+              }
+            />
+            <SetRow
+              title={tr('importStartAfter')}
+              control={<Switch label={tr('importStartAfter')} checked={importStart} onChange={setImportStart} />}
+            />
+          </>
+        )}
+      </SetGroup>
+
+      {importInspecting && <div className="review-status">{tr('importChecking')}</div>}
+
+      {importInfo && !importInfo.valid && (
+        <div className="notice notice-error import-notice-row">
+          <span>{importInfo.error}</span>
+          {importInfo.error_code === 'missing_vm_toml_has_disk' && importInfo.detected_disk_file && (
+            <Button
+              onClick={() => {
+                setImportMode(false)
+                setErr('')
+                if (isLinuxDriver) {
+                  setLin({
+                    source_mode: 'disk',
+                    disk_path: importInfo.detected_disk_file ?? '',
+                    disk_mode: 'in-place',
+                  })
+                } else {
+                  set({
+                    source_mode: 'disk',
+                    disk: importInfo.detected_disk_file,
+                    disk_mode: 'in-place',
+                    network: true,
+                  })
+                }
+              }}
+            >
+              {tr('importSwitchToDisk')}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {importInfo?.valid && importInfo.already_imported && (
+        <div className="notice notice-warn">
+          <CircleAlert size={15} className="notice-icon" aria-hidden="true" />
+          <span>{tr('importAlreadyRegistered', { name: importInfo.existing_name ?? '' })}</span>
+        </div>
+      )}
+
+      {importInfo?.valid && !importInfo.already_imported && (() => {
+        const importIsNonMac = !!importInfo.os_kind && importInfo.os_kind !== 'macos'
+        return (
+          <>
+            {importInfo.has_legacy_sidecars && (
+              <div className="notice notice-info">
+                <CircleCheck size={15} className="notice-icon" aria-hidden="true" />
+                <span>{tr('importLegacyNote')}</span>
+              </div>
+            )}
+            <section className="review-group" aria-label={tr('importDetectedConfig')}>
+              <header className="review-head">
+                <span className="review-title">{tr('importDetectedConfig')}</span>
+              </header>
+              <dl className="review-rows">
+                {importIsNonMac ? (
+                  <>
+                    <dt>{tr('importOSType')}</dt>
+                    <dd>{importInfo.os_kind === 'linux' ? 'Linux' : importInfo.os_kind}</dd>
+                  </>
+                ) : importInfo.macos_release && (
+                  <>
+                    <dt>{tr('macosVersion')}</dt>
+                    <dd>macOS {importInfo.macos_release}</dd>
+                  </>
+                )}
+                {(importInfo.cpus ?? 0) > 0 && (
+                  <>
+                    <dt>{tr('factCPU')}</dt>
+                    <dd>{tr('cores', { n: importInfo.cpus ?? 0 })}</dd>
+                  </>
+                )}
+                {importInfo.memory && (
+                  <>
+                    <dt>{tr('factMemory')}</dt>
+                    <dd>{formatMemory(importInfo.memory, locale)}</dd>
+                  </>
+                )}
+                {importInfo.disk && (
+                  <>
+                    <dt>{tr('step3')}</dt>
+                    <dd>
+                      {importInfo.disk}
+                      {importInfo.disk_virtual_bytes
+                        ? ` · ${formatDiskUsage(importInfo.disk_actual_bytes ?? 0, importInfo.disk_virtual_bytes, locale)}`
+                        : ''}
+                      {importInfo.disk_controller ? ` · ${controllerLabel(importInfo.disk_controller)}` : ''}
+                    </dd>
+                  </>
+                )}
+                <dt>{tr('factGraphics')}</dt>
+                <dd>
+                  {importIsNonMac
+                    ? `VirtIO-GPU (${importInfo.graphics || 'venus'})${importInfo.resolution ? ` · ${importInfo.resolution.replace(/x/i, ' × ')}` : ''}`
+                    : importInfo.graphics === 'vmware-svga'
+                      ? `${tr('softwareGraphics')} · vmware-svga`
+                      : `reims-vgpu${importInfo.resolution ? ` · ${importInfo.resolution.replace(/x/i, ' × ')}` : ''}`}
+                </dd>
+                {!importIsNonMac && (
+                  <>
+                    <dt>OpenCore</dt>
+                    <dd>{tr(importInfo.has_opencore ? 'importOpenCoreReady' : 'importOpenCoreMissing')}</dd>
+                  </>
+                )}
+                <dt>{tr('fieldNetwork')}</dt>
+                <dd>
+                  {importInfo.network
+                    ? (importInfo.ssh_port ? `${tr('summaryOn')} · SSH ${importInfo.ssh_port}` : tr('summaryOn'))
+                    : tr('off')}
+                </dd>
+              </dl>
+            </section>
+          </>
+        )
+      })()}
+    </div>
+  )
+
   return (
     <Modal className="wizard-dialog" title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
       {!importMode && !isGenericSchemaDriver && (
@@ -780,7 +957,7 @@ export const CreateWizard: React.FC<Props> = ({
                 <div className="source-cards" role="radiogroup" aria-label={tr('step1')}>
                   {LINUX_SOURCES.map((s) => {
                     const Icon = s.icon
-                    const on = linux.source_mode === s.mode
+                    const on = !importMode && linux.source_mode === s.mode
                     return (
                       <label key={s.mode} className="source-card" data-selected={on || undefined}>
                         <input
@@ -788,6 +965,7 @@ export const CreateWizard: React.FC<Props> = ({
                           name="linux-source"
                           checked={on}
                           onChange={() => {
+                            setImportMode(false)
                             setErr('')
                             setLin({
                               source_mode: s.mode,
@@ -804,7 +982,19 @@ export const CreateWizard: React.FC<Props> = ({
                       </label>
                     )
                   })}
+                  <label className="source-card source-card-wide" data-selected={importMode || undefined}>
+                    <input
+                      type="radio"
+                      name="linux-source"
+                      checked={importMode}
+                      onChange={() => { setImportMode(true); setErr('') }}
+                    />
+                    <span className="source-icon source-icon-import" aria-hidden="true"><FolderInput size={20} /></span>
+                    <span className="source-title">{tr('srcImportTitle')}</span>
+                    <span className="source-sub">{tr('srcImportSub')}</span>
+                  </label>
                 </div>
+                {importMode ? renderImportPanel() : (
                 <SetGroup>
                   {linux.source_mode === 'iso' && (
                     <SetRow
@@ -856,6 +1046,7 @@ export const CreateWizard: React.FC<Props> = ({
                     }
                   />
                 </SetGroup>
+                )}
               </div>
             ) : (
             <>
@@ -906,138 +1097,7 @@ export const CreateWizard: React.FC<Props> = ({
               </label>
             </div>
 
-            {importMode ? (
-              <div className="stack-3">
-                <SetGroup>
-                  <SetRow
-                    title={tr('importFolderTitle')}
-                    desc={importDir ? <span className="mono path-text" title={importDir}>{importDir}</span> : tr('importFolderEmpty')}
-                    control={
-                      <Button busy={importInspecting} onClick={() => void pickImportFolder()}>
-                        {tr('importFolderChoose')}
-                      </Button>
-                    }
-                  />
-                  {importInfo?.valid && !importInfo.already_imported && (
-                    <>
-                      <SetRow
-                        title={tr('vmName')}
-                        desc={importInfo.name_taken && trimmedImportName === importInfo.available_name
-                          ? tr('importNameConflict', { name: importInfo.suggested_name ?? '' })
-                          : undefined}
-                        error={importNameErr || undefined}
-                        control={
-                          <input
-                            className="input name-input"
-                            aria-label={tr('vmName')}
-                            value={importName}
-                            onChange={(e) => setImportName(e.target.value)}
-                            spellCheck={false}
-                          />
-                        }
-                      />
-                      <SetRow
-                        title={tr('importStartAfter')}
-                        control={<Switch label={tr('importStartAfter')} checked={importStart} onChange={setImportStart} />}
-                      />
-                    </>
-                  )}
-                </SetGroup>
-
-                {importInspecting && <div className="review-status">{tr('importChecking')}</div>}
-
-                {importInfo && !importInfo.valid && (
-                  <div className="notice notice-error import-notice-row">
-                    <span>{importInfo.error}</span>
-                    {importInfo.error_code === 'missing_vm_toml_has_disk' && importInfo.detected_disk_file && (
-                      <Button
-                        onClick={() => {
-                          setImportMode(false)
-                          setErr('')
-                          set({
-                            source_mode: 'disk',
-                            disk: importInfo.detected_disk_file,
-                            disk_mode: 'in-place',
-                            network: true,
-                          })
-                        }}
-                      >
-                        {tr('importSwitchToDisk')}
-                      </Button>
-                    )}
-                  </div>
-                )}
-
-                {importInfo?.valid && importInfo.already_imported && (
-                  <div className="notice notice-warn">
-                    <CircleAlert size={15} className="notice-icon" aria-hidden="true" />
-                    <span>{tr('importAlreadyRegistered', { name: importInfo.existing_name ?? '' })}</span>
-                  </div>
-                )}
-
-                {importInfo?.valid && !importInfo.already_imported && (
-                  <>
-                    {importInfo.has_legacy_sidecars && (
-                      <div className="notice notice-info">
-                        <CircleCheck size={15} className="notice-icon" aria-hidden="true" />
-                        <span>{tr('importLegacyNote')}</span>
-                      </div>
-                    )}
-                    <section className="review-group" aria-label={tr('importDetectedConfig')}>
-                      <header className="review-head">
-                        <span className="review-title">{tr('importDetectedConfig')}</span>
-                      </header>
-                      <dl className="review-rows">
-                        {importInfo.macos_release && (
-                          <>
-                            <dt>{tr('macosVersion')}</dt>
-                            <dd>macOS {importInfo.macos_release}</dd>
-                          </>
-                        )}
-                        {(importInfo.cpus ?? 0) > 0 && (
-                          <>
-                            <dt>{tr('factCPU')}</dt>
-                            <dd>{tr('cores', { n: importInfo.cpus ?? 0 })}</dd>
-                          </>
-                        )}
-                        {importInfo.memory && (
-                          <>
-                            <dt>{tr('factMemory')}</dt>
-                            <dd>{formatMemory(importInfo.memory, locale)}</dd>
-                          </>
-                        )}
-                        {importInfo.disk && (
-                          <>
-                            <dt>{tr('step3')}</dt>
-                            <dd>
-                              {importInfo.disk}
-                              {importInfo.disk_virtual_bytes
-                                ? ` · ${formatDiskUsage(importInfo.disk_actual_bytes ?? 0, importInfo.disk_virtual_bytes, locale)}`
-                                : ''}
-                              {importInfo.disk_controller ? ` · ${controllerLabel(importInfo.disk_controller)}` : ''}
-                            </dd>
-                          </>
-                        )}
-                        <dt>{tr('factGraphics')}</dt>
-                        <dd>
-                          {importInfo.graphics === 'vmware-svga'
-                            ? `${tr('softwareGraphics')} · vmware-svga`
-                            : `reims-vgpu${importInfo.resolution ? ` · ${importInfo.resolution.replace(/x/i, ' × ')}` : ''}`}
-                        </dd>
-                        <dt>OpenCore</dt>
-                        <dd>{tr(importInfo.has_opencore ? 'importOpenCoreReady' : 'importOpenCoreMissing')}</dd>
-                        <dt>{tr('fieldNetwork')}</dt>
-                        <dd>
-                          {importInfo.network
-                            ? (importInfo.ssh_port ? `${tr('summaryOn')} · SSH ${importInfo.ssh_port}` : tr('summaryOn'))
-                            : tr('off')}
-                        </dd>
-                      </dl>
-                    </section>
-                  </>
-                )}
-              </div>
-            ) : (
+            {importMode ? renderImportPanel() : (
             <SetGroup>
               {opts.source_mode === 'apple' && (
                 <SetRow
@@ -1240,6 +1300,31 @@ export const CreateWizard: React.FC<Props> = ({
               desc={tr('linuxStorageVirtioDesc')}
               control={<span className="muted">VirtIO-BLK · qcow2</span>}
             />
+            <SetRow
+              title={tr('diskCacheTitle')}
+              desc={tr(
+                linux.disk_cache === 'writeback'
+                  ? 'diskCacheDescWriteback'
+                  : linux.disk_cache === 'none'
+                    ? 'diskCacheDescNone'
+                    : linux.disk_cache === 'unsafe'
+                      ? 'diskCacheDescUnsafe'
+                      : 'diskCacheDescDefault',
+              )}
+              control={
+                <Segmented<DiskCache>
+                  label={tr('diskCacheTitle')}
+                  value={linux.disk_cache}
+                  onChange={(disk_cache) => setLin({ disk_cache })}
+                  options={[
+                    { value: 'default', label: tr('diskCacheOptionDefault') },
+                    { value: 'writeback', label: tr('diskCacheOptionWriteback') },
+                    { value: 'none', label: tr('diskCacheOptionNone') },
+                    { value: 'unsafe', label: tr('diskCacheOptionUnsafe') },
+                  ]}
+                />
+              }
+            />
           </SetGroup>
         ) : (
           <SetGroup>
@@ -1335,6 +1420,34 @@ export const CreateWizard: React.FC<Props> = ({
                 }
               />
               <SetRow
+                title={tr('resolution')}
+                desc={tr('linuxResHint')}
+                control={
+                  <PopupSelect
+                    id="linux-resolution"
+                    label={tr('resolution')}
+                    value={linux.resolution}
+                    onChange={(resolution) => setLin({ resolution })}
+                    options={[
+                      { value: '', label: tr('linuxResDefault') },
+                      ...LINUX_RES_PRESETS.map((r) => ({ value: r, label: r.replace('x', ' × ') })),
+                    ]}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('displays')}
+                desc={tr('linuxDisplaysHint')}
+                control={
+                  <Segmented<number>
+                    label={tr('displays')}
+                    value={linux.displays}
+                    onChange={(displays) => setLin({ displays })}
+                    options={[1, 2, 3, 4].map((d) => ({ value: d, label: String(d) }))}
+                  />
+                }
+              />
+              <SetRow
                 title={tr('linuxHostGpuRow')}
                 desc={realGPUs.length === 0
                   ? <span className="warn-text">{tr('gpuUnavailableHint')}</span>
@@ -1398,6 +1511,11 @@ export const CreateWizard: React.FC<Props> = ({
                 title={tr('linuxClipboardTitle')}
                 desc={tr('linuxClipboardHint')}
                 control={<Switch label={tr('linuxClipboardTitle')} checked={linux.clipboard} onChange={(clipboard) => setLin({ clipboard })} />}
+              />
+              <SetRow
+                title={tr('fullscreenLaunch')}
+                desc={tr('linuxFullscreenHint')}
+                control={<Switch label={tr('fullscreenLaunch')} checked={linux.borderless} onChange={(borderless) => setLin({ borderless })} />}
               />
             </SetGroup>
           </>
@@ -2125,6 +2243,18 @@ const LinuxReview: React.FC<LinuxReviewProps> = ({
           ? [{ label: tr('diskSize'), value: tr('summaryDiskGrow', { size: formatMemory(linux.disk_size) }) }]
           : [{ label: tr('diskMode'), value: tr(linux.disk_mode === 'in-place' ? 'diskModeInPlace' : 'diskModeCopy') }]),
         { label: tr('diskController'), value: 'VirtIO-BLK · qcow2' },
+        ...(linux.disk_cache !== 'default'
+          ? [{
+              label: tr('diskCacheTitle'),
+              value: tr(
+                linux.disk_cache === 'writeback'
+                  ? 'diskCacheOptionWriteback'
+                  : linux.disk_cache === 'none'
+                    ? 'diskCacheOptionNone'
+                    : 'diskCacheOptionUnsafe',
+              ),
+            }]
+          : []),
       ],
     },
     {
@@ -2132,10 +2262,19 @@ const LinuxReview: React.FC<LinuxReviewProps> = ({
       title: 'step4',
       rows: [
         { label: tr('factGraphics'), value: gfxLabel },
+        ...(linux.resolution || linux.displays > 1
+          ? [{
+              label: tr('resolution'),
+              value: linux.displays > 1
+                ? `${linux.displays} × (${linux.resolution ? linux.resolution.replace('x', ' × ') : tr('linuxResDefault')})`
+                : linux.resolution.replace('x', ' × '),
+            }]
+          : []),
         { label: tr('fieldNetwork'), value: tr(linux.network ? 'networkNAT' : 'off') },
         { label: tr('summarySSH'), value: linux.network && linux.ssh_port > 0 ? tr('summarySSHPort', { n: linux.ssh_port }) : tr('off') },
         { label: tr('fieldAudio'), value: onOff(linux.audio) },
         { label: tr('linuxClipboardTitle'), value: onOff(linux.clipboard) },
+        ...(linux.borderless ? [{ label: tr('fullscreenLaunch'), value: tr('summaryOn') }] : []),
         ...(cloudInitSupported && linux.cloud_init_enabled
           ? [{ label: tr('linuxCloudInitGroup'), value: tr('linuxSummaryCloudInitOn', { user: linux.cloud_init_user.trim() || 'linux' }) }]
           : []),
