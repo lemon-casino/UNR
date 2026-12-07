@@ -659,5 +659,10 @@
   "bridgeApply": "Apply network",
   "bridgeRepair": "Check and repair",
   "bridgeApplyHint": "Network changes apply separately. Shut down this VM to change mode; bridged uplinks can change while running without reconfiguring other VMs. Host adapter IP, DNS, and bindings remain unchanged",
-  "sshNeedsNAT": "Port forwarding is for NAT; other LAN devices can reach a bridged VM directly, while host-to-guest services use the Guest Tools channel"
+  "sshNeedsNAT": "Port forwarding is for NAT; other LAN devices can reach a bridged VM directly, while host-to-guest services use the Guest Tools channel",
+  "linuxIsoAttachedTitle": "Installer ISO",
+  "linuxIsoEmpty": "No ISO attached (boots directly from virtual disk)",
+  "linuxIsoClear": "Eject",
+  "linuxDiskResizeHint": "Accepts relative (+20G) or target size (80G); expand the partition inside Linux with growpart / resize2fs",
+  "linuxExtraArgsHint": "Raw arguments appended to qemu-system-x86_64 for advanced troubleshooting (leave empty normally)"
 }

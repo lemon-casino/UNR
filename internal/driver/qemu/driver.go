@@ -264,6 +264,14 @@ func (d *Driver) ValidateCreate(_ context.Context, req driver.CreateRequest) []d
 			issues = append(issues, driver.ValidationIssue{Field: "cloud_image", Message: fmt.Sprintf("Cloud image file not found: %s", img)})
 		}
 	}
+	if dp := strings.TrimSpace(optString(opts, "disk_path", "")); dp != "" {
+		if st, err := os.Stat(dp); err != nil || st.IsDir() {
+			issues = append(issues, driver.ValidationIssue{Field: "disk_path", Message: fmt.Sprintf("Disk image file not found: %s", dp)})
+		}
+	}
+	if dm := strings.ToLower(strings.TrimSpace(optString(opts, "disk_mode", ""))); dm != "" && dm != "copy" && dm != "in-place" {
+		issues = append(issues, driver.ValidationIssue{Field: "disk_mode", Message: "Disk mode must be copy or in-place"})
+	}
 	sshPort := optInt(opts, "ssh_port", 2222)
 	if sshPort < 0 || sshPort > 65535 || (sshPort > 0 && sshPort < 1024) {
 		issues = append(issues, driver.ValidationIssue{Field: "ssh_port", Message: "SSH port must be 0 (off) or 1024-65535"})
@@ -313,14 +321,33 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 	}
 	isoPath := strings.TrimSpace(optString(opts, "iso_path", ""))
 	cloudImage := strings.TrimSpace(optString(opts, "cloud_image", ""))
+	existingDisk := strings.TrimSpace(optString(opts, "disk_path", ""))
+	diskMode := strings.ToLower(strings.TrimSpace(optString(opts, "disk_mode", "copy")))
 	sshPort := optInt(opts, "ssh_port", 2222)
 	network := optBool(opts, "network", d.profile.DefaultNetwork)
 	audio := optBool(opts, "audio", d.profile.DefaultAudio)
 	clipboard := optBool(opts, "clipboard", d.profile.DefaultClipboard)
 	extraArgs := strings.TrimSpace(optString(opts, "extra_args", ""))
 
+	diskFile := defaultDisk
 	diskPath := filepath.Join(vmDir, defaultDisk)
-	if cloudImage != "" {
+	switch {
+	case existingDisk != "" && diskMode == "in-place":
+		diskFile = existingDisk
+		diskPath = existingDisk
+		if curBytes, ok := d.probeVirtualSize(ctx, &cfg, inst, diskPath); ok && curBytes > 0 {
+			diskNorm = FormatMiB(curBytes / (1024 * 1024))
+		}
+		writeLine(stdout, fmt.Sprintf("Attaching existing disk in-place: %s", diskPath))
+	case existingDisk != "":
+		writeLine(stdout, fmt.Sprintf("Copying existing disk %s -> %s ...", existingDisk, diskPath))
+		if err := d.runQemuImg(ctx, &cfg, inst, stdout, stderr, "convert", "-O", "qcow2", existingDisk, diskPath); err != nil {
+			return fmt.Errorf("copy existing disk: %w", err)
+		}
+		if curBytes, ok := d.probeVirtualSize(ctx, &cfg, inst, diskPath); ok && curBytes > 0 {
+			diskNorm = FormatMiB(curBytes / (1024 * 1024))
+		}
+	case cloudImage != "":
 		writeLine(stdout, fmt.Sprintf("Importing cloud image %s -> %s ...", cloudImage, diskPath))
 		if err := d.runQemuImg(ctx, &cfg, inst, stdout, stderr, "convert", "-O", "qcow2", cloudImage, diskPath); err != nil {
 			return fmt.Errorf("convert cloud image: %w", err)
@@ -334,7 +361,7 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 				}
 			}
 		}
-	} else {
+	default:
 		writeLine(stdout, fmt.Sprintf("Creating qcow2 disk (%s) at %s ...", diskNorm, diskPath))
 		if err := d.runQemuImg(ctx, &cfg, inst, stdout, stderr, "create", "-f", "qcow2", diskPath, diskNorm); err != nil {
 			return fmt.Errorf("create qcow2 disk: %w", err)
@@ -372,7 +399,7 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 		DriverID:      d.ID(),
 		CPUs:          cpus,
 		Memory:        memNorm,
-		DiskFile:      defaultDisk,
+		DiskFile:      diskFile,
 		DiskSize:      diskNorm,
 		Firmware:      fw,
 		Graphics:      gfx,

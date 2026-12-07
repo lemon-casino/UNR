@@ -178,6 +178,7 @@ export const api = {
   InstallRuntimeOnlineForKind: boundGo.InstallRuntimeOnlineForKind as (kind: string, commit: string) => Promise<string>,
   UseRuntimeForKind: boundGo.UseRuntimeForKind as (kind: string, commit: string) => Promise<void>,
   RemoveRuntimeForKind: boundGo.RemoveRuntimeForKind as (kind: string, commit: string) => Promise<void>,
+  ValidateDriverCreate: boundGo.ValidateDriverCreate as (req: import('./types').DriverCreateRequest) => Promise<import('./types').ValidationIssue[] | null>,
   ValidateDriverSettings: boundGo.ValidateDriverSettings as (name: string, changes: Record<string, unknown>) => Promise<import('./types').ValidationIssue[] | null>,
   ApplyDriverSettings: boundGo.ApplyDriverSettings as (name: string, changes: Record<string, unknown>) => Promise<void>,
   InvokeDriverAction: boundGo.InvokeDriverAction as (name: string, action: string, params: Record<string, unknown>) => Promise<unknown>,

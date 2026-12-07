@@ -306,3 +306,45 @@ func TestNormalizeResizeSpec(t *testing.T) {
 		t.Fatalf("expected shrink -5G to be rejected")
 	}
 }
+
+func TestInferDiskFormatAndExistingDiskValidation(t *testing.T) {
+	cases := map[string]string{
+		"disk.qcow2": "qcow2",
+		"ubuntu.img": "raw",
+		"linux.raw":  "raw",
+		"vm.vmdk":    "vmdk",
+		"win.vhdx":   "vhdx",
+		"other.bin":  "qcow2",
+	}
+	for p, want := range cases {
+		if got := inferDiskFormat(p); got != want {
+			t.Fatalf("inferDiskFormat(%q) = %q, want %q", p, got, want)
+		}
+	}
+	root := t.TempDir()
+	drv := NewLinuxDriver(func() config.Config {
+		c := *config.Default()
+		c.DataRoot = root
+		return c
+	})
+	issues := drv.ValidateCreate(context.Background(), driver.CreateRequest{
+		DriverID: drv.ID(),
+		Name:     "linux-disk",
+		Options: map[string]any{
+			"disk_path": filepath.Join(root, "missing.qcow2"),
+			"disk_mode": "invalid",
+		},
+	})
+	var hasDisk, hasMode bool
+	for _, iss := range issues {
+		if iss.Field == "disk_path" {
+			hasDisk = true
+		}
+		if iss.Field == "disk_mode" {
+			hasMode = true
+		}
+	}
+	if !hasDisk || !hasMode {
+		t.Fatalf("expected disk_path and disk_mode validation issues, got %+v", issues)
+	}
+}

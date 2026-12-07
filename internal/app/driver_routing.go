@@ -336,6 +336,19 @@ func (a *App) deleteDriverVM(drv driver.Driver, name string, keepFiles bool) err
 	return nil
 }
 
+// ValidateDriverCreate validates a VM creation request against a non-macOS driver.
+func (a *App) ValidateDriverCreate(req driver.CreateRequest) ([]driver.ValidationIssue, error) {
+	dr := a.driverRouterRef()
+	if dr == nil {
+		return nil, errors.New("driver router not initialized")
+	}
+	drv, err := dr.DriverByID(req.DriverID)
+	if err != nil {
+		return nil, err
+	}
+	return drv.ValidateCreate(a.baseCtx(), req), nil
+}
+
 // ValidateDriverSettings validates settings changes for any non-macOS driver VM.
 func (a *App) ValidateDriverSettings(name string, changes map[string]any) ([]driver.ValidationIssue, error) {
 	drv, _, ok := a.resolveNonMacOSDriver(a.baseCtx(), name)

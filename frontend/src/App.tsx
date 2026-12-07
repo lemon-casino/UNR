@@ -1489,6 +1489,7 @@ export const App: React.FC = () => {
             <DriverSettingsModal
               key={detail.name}
               locale={locale}
+              host={state.host}
               detail={detail}
               running={effectiveState === 'running'}
               onDiskChanged={refresh}

@@ -702,6 +702,10 @@ export function ValidateCreate(arg1) {
   return window['go']['app']['App']['ValidateCreate'](arg1);
 }
 
+export function ValidateDriverCreate(arg1) {
+  return window['go']['app']['App']['ValidateDriverCreate'](arg1);
+}
+
 export function ValidateDriverSettings(arg1, arg2) {
   return window['go']['app']['App']['ValidateDriverSettings'](arg1, arg2);
 }

@@ -56,9 +56,111 @@ import { api } from '../wails'
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 const BUILTIN_MACOS_DRIVER = 'builtin.driver.reims-macos'
+const BUILTIN_LINUX_DRIVER = 'builtin.driver.qemu-linux'
 const VM_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PROVISION_ASCII_RE = /^[\x20-\x7E]+$/
 const PROVISION_ACCOUNT_RE = /^[a-z][a-z0-9_-]{0,31}$/
+
+type LinuxSourceMode = 'iso' | 'cloud' | 'disk' | 'blank'
+
+interface LinuxWizardOpts {
+  source_mode: LinuxSourceMode
+  iso_path: string
+  cloud_image: string
+  disk_path: string
+  disk_mode: 'copy' | 'in-place'
+  firmware: 'uefi' | 'bios'
+  cpus: number
+  memory: string
+  disk_size: string
+  graphics: 'venus' | 'virgl' | 'safe2d'
+  hostmem: '2G' | '4G' | '8G'
+  network: boolean
+  ssh_port: number
+  audio: boolean
+  clipboard: boolean
+  cloud_init_enabled: boolean
+  cloud_init_user: string
+  cloud_init_password: string
+  cloud_init_ssh_key: string
+  extra_args: string
+  name: string
+  start: boolean
+}
+
+const LINUX_SOURCES: {
+  mode: LinuxSourceMode
+  icon: LucideIcon
+  iconTone: 'offline' | 'apple' | 'installer' | 'disk'
+  title: I18nKey
+  sub: I18nKey
+}[] = [
+  { mode: 'iso', icon: Disc3, iconTone: 'offline', title: 'linuxSrcIsoTitle', sub: 'linuxSrcIsoSub' },
+  { mode: 'cloud', icon: CloudDownload, iconTone: 'apple', title: 'linuxSrcCloudTitle', sub: 'linuxSrcCloudSub' },
+  { mode: 'disk', icon: HardDrive, iconTone: 'disk', title: 'linuxSrcDiskTitle', sub: 'linuxSrcDiskSub' },
+  { mode: 'blank', icon: Package, iconTone: 'installer', title: 'linuxSrcBlankTitle', sub: 'linuxSrcBlankSub' },
+]
+
+const LINUX_STEP_OF_FIELD: Record<string, number> = {
+  iso_path: 1, cloud_image: 1, disk_path: 1, firmware: 1,
+  cpus: 2, memory: 2,
+  disk_size: 3, disk_mode: 3,
+  graphics: 4, hostmem: 4, network: 4, ssh_port: 4, audio: 4, clipboard: 4,
+}
+const stepOfLinuxIssue = (i: ValidationIssue) => LINUX_STEP_OF_FIELD[i.field] ?? REVIEW_STEP
+
+function suggestUniqueVMName(base: string, existingVMNames: string[]): string {
+  const taken = new Set(existingVMNames.map((n) => n.trim().toLowerCase()))
+  let cand = base
+  for (let i = 2; taken.has(cand.toLowerCase()); i++) cand = `${base}-${i}`
+  return cand
+}
+
+function buildLinuxOptions(l: LinuxWizardOpts): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    cpus: l.cpus,
+    memory: l.memory,
+    disk_size: l.disk_size,
+    firmware: l.firmware,
+    graphics: l.graphics,
+    hostmem: l.hostmem,
+    network: l.network,
+    ssh_port: l.network ? l.ssh_port : 0,
+    audio: l.audio,
+    clipboard: l.clipboard,
+  }
+  if (l.source_mode === 'iso' && l.iso_path.trim()) out.iso_path = l.iso_path.trim()
+  if (l.source_mode === 'cloud' && l.cloud_image.trim()) out.cloud_image = l.cloud_image.trim()
+  if (l.source_mode === 'disk' && l.disk_path.trim()) {
+    out.disk_path = l.disk_path.trim()
+    out.disk_mode = l.disk_mode
+  }
+  if (l.cloud_init_enabled && (l.source_mode === 'cloud' || l.source_mode === 'iso')) {
+    out.cloud_init_user = l.cloud_init_user.trim() || 'linux'
+    if (l.cloud_init_password) out.cloud_init_password = l.cloud_init_password
+    if (l.cloud_init_ssh_key.trim()) out.cloud_init_ssh_key = l.cloud_init_ssh_key.trim()
+  }
+  if (l.extra_args.trim()) out.extra_args = l.extra_args.trim()
+  return out
+}
+
+function formatLinuxCLICommand(l: LinuxWizardOpts): string {
+  const quote = (s: string) => (/\s/.test(s) ? `"${s}"` : s)
+  const parts = ['lemon-unr', 'vm', 'create', '--driver', BUILTIN_LINUX_DRIVER]
+  if (l.source_mode === 'iso' && l.iso_path.trim()) parts.push('--iso', quote(l.iso_path.trim()))
+  if (l.source_mode === 'cloud' && l.cloud_image.trim()) parts.push('--cloud-image', quote(l.cloud_image.trim()))
+  parts.push('--firmware', l.firmware, '--graphics', l.graphics)
+  if (l.graphics === 'venus') parts.push('--hostmem', l.hostmem)
+  parts.push('--cpus', String(l.cpus), '--memory', l.memory)
+  if (l.source_mode !== 'disk') parts.push('--disk-size', l.disk_size)
+  if (l.network && l.ssh_port > 0) parts.push('--ssh-port', String(l.ssh_port))
+  if (!l.network) parts.push('--network=false')
+  if (l.cloud_init_enabled && (l.source_mode === 'cloud' || l.source_mode === 'iso')) {
+    parts.push('--cloud-init-user', quote(l.cloud_init_user.trim() || 'linux'))
+  }
+  parts.push(quote(l.name.trim() || 'linux-vm'))
+  return parts.join(' ')
+}
 
 export interface ProvisionDraft {
   enabled: boolean
@@ -184,16 +286,50 @@ export const CreateWizard: React.FC<Props> = ({
     return () => { live = false }
   }, [])
   const activeDriver = drivers.find((d) => d.id === driverID)
-  const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && !!activeDriver
-  const driverRuntimeKind = activeDriver?.runtime_kind ?? ''
+  const isLinuxDriver = driverID === BUILTIN_LINUX_DRIVER
+  const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && (isLinuxDriver || !!activeDriver)
+  const isGenericSchemaDriver = isCustomDriver && !isLinuxDriver
+  const driverRuntimeKind = activeDriver?.runtime_kind ?? (isLinuxDriver ? 'qemu-virtio' : '')
   const driverRuntimeReady = !isCustomDriver || !driverRuntimeKind || !!activeRuntimes[driverRuntimeKind]
   const driverRuntimeInstalling = !!runtimeTask && runtimeTask.status === 'running' && (
     !driverRuntimeKind || runtimeTask.subject.startsWith(`${driverRuntimeKind}/`)
   )
 
-  // Seed default option values and a sensible non-colliding VM name when selecting a non-macOS driver.
+  const defaultLinuxCPUs = Math.min(Math.max(4, recommendedCPUs(host)), Math.max(host.logical_cpus || 4, 1))
+  const defaultLinuxMemGB = Math.min(Math.max(4, recommendedMemoryGB(host)), Math.max(memorySafeLimitGB(host), 4))
+  const defaultLinuxGfx: LinuxWizardOpts['graphics'] = (host.gpus ?? []).some((g) => g.kind !== 'virtual') ? 'venus' : 'safe2d'
+  const [linux, setLinux] = useState<LinuxWizardOpts>(() => ({
+    source_mode: 'iso',
+    iso_path: '',
+    cloud_image: '',
+    disk_path: '',
+    disk_mode: 'copy',
+    firmware: 'uefi',
+    cpus: defaultLinuxCPUs,
+    memory: `${defaultLinuxMemGB}G`,
+    disk_size: '40G',
+    graphics: defaultLinuxGfx,
+    hostmem: '4G',
+    network: true,
+    ssh_port: 2222,
+    audio: true,
+    clipboard: true,
+    cloud_init_enabled: false,
+    cloud_init_user: 'linux',
+    cloud_init_password: '',
+    cloud_init_ssh_key: '',
+    extra_args: '',
+    name: suggestUniqueVMName('linux-vm', existingVMNames),
+    start: true,
+  }))
+  const setLin = (patch: Partial<LinuxWizardOpts>) => setLinux((cur) => ({ ...cur, ...patch }))
+  const [linuxIssues, setLinuxIssues] = useState<ValidationIssue[]>([])
+  const [linuxChecking, setLinuxChecking] = useState(false)
+  const [linuxReviewed, setLinuxReviewed] = useState(false)
+
+  // Seed default option values and a sensible non-colliding VM name for third-party schema drivers.
   useEffect(() => {
-    if (!isCustomDriver || !activeDriver) return
+    if (!isGenericSchemaDriver || !activeDriver) return
     const defaults: Record<string, unknown> = {}
     const props = activeDriver.create_schema?.properties ?? {}
     for (const [k, prop] of Object.entries(props)) {
@@ -202,15 +338,55 @@ export const CreateWizard: React.FC<Props> = ({
     setDriverOpts((prev) => ({ ...defaults, ...prev }))
     setOpts((cur) => {
       if (!cur.name || /^macos-/i.test(cur.name)) {
-        const taken = new Set(existingVMNames.map((n) => n.toLowerCase()))
-        let base = activeDriver.id.includes('linux') ? 'linux-vm' : 'guest-vm'
-        let cand = base
-        for (let i = 2; taken.has(cand.toLowerCase()); i++) cand = `${base}-${i}`
-        return { ...cur, name: cand }
+        return { ...cur, name: suggestUniqueVMName('guest-vm', existingVMNames) }
       }
       return cur
     })
-  }, [isCustomDriver, activeDriver?.id])
+  }, [isGenericSchemaDriver, activeDriver?.id])
+
+  // Track review state and validate Linux wizard live against backend driver.
+  useEffect(() => {
+    if (isLinuxDriver && step === REVIEW_STEP) setLinuxReviewed(true)
+  }, [isLinuxDriver, step])
+
+  useEffect(() => {
+    if (!isLinuxDriver || (!linuxReviewed && step !== REVIEW_STEP)) return
+    let live = true
+    setLinuxChecking(true)
+    const timer = setTimeout(() => {
+      const localIssues: ValidationIssue[] = []
+      if (linux.source_mode === 'iso' && !linux.iso_path.trim()) {
+        localIssues.push({ field: 'iso_path', code: 'required', message: tr('linuxSourceFileRequired') })
+      } else if (linux.source_mode === 'cloud' && !linux.cloud_image.trim()) {
+        localIssues.push({ field: 'cloud_image', code: 'required', message: tr('linuxSourceFileRequired') })
+      } else if (linux.source_mode === 'disk' && !linux.disk_path.trim()) {
+        localIssues.push({ field: 'disk_path', code: 'required', message: tr('linuxSourceFileRequired') })
+      }
+      api.ValidateDriverCreate({
+        driver_id: BUILTIN_LINUX_DRIVER,
+        name: linux.name.trim(),
+        dir: '',
+        options: buildLinuxOptions(linux),
+      })
+        .then((remote) => {
+          if (!live) return
+          const merged = [...localIssues]
+          for (const iss of remote ?? []) {
+            if (!merged.some((m) => m.field === iss.field && m.message === iss.message)) merged.push(iss)
+          }
+          setLinuxIssues(merged)
+          setErr('')
+        })
+        .catch((e) => {
+          if (live) {
+            setLinuxIssues(localIssues)
+            setErr(parseAppError(e).summary)
+          }
+        })
+        .finally(() => { if (live) setLinuxChecking(false) })
+    }, 180)
+    return () => { live = false; clearTimeout(timer) }
+  }, [isLinuxDriver, step, linuxReviewed, linux, validationRefresh])
 
   // Look up published runtime releases when a selected non-macOS driver needs its runtime installed.
   useEffect(() => {
@@ -327,15 +503,15 @@ export const CreateWizard: React.FC<Props> = ({
   }
 
   useEffect(() => {
-    if (step === REVIEW_STEP) setReviewed(true)
-  }, [step])
+    if (!isCustomDriver && step === REVIEW_STEP) setReviewed(true)
+  }, [isCustomDriver, step])
 
   // Offline releases come from Apple's catalog (a few seconds); downloaded ones are marked.
   const [releases, setReleases] = useState<Release[] | null>(null)
   const [cached, setCached] = useState<CachedInstaller[]>([])
   const [releasesErr, setReleasesErr] = useState('')
   useEffect(() => {
-    if (opts.source_mode !== 'offline' || releases) return
+    if (isCustomDriver || opts.source_mode !== 'offline' || releases) return
     let live = true
     api.ListInstallers().then((l) => { if (live) setCached(l ?? []) }).catch(() => {})
     api.ListOfflineReleases()
@@ -346,7 +522,7 @@ export const CreateWizard: React.FC<Props> = ({
       })
       .catch((e) => { if (live) setReleasesErr(String(e).replace(/^Error:\s*/, '')) })
     return () => { live = false }
-  }, [opts.source_mode])
+  }, [isCustomDriver, opts.source_mode])
   const isCached = (v: string) => cached.some((c) => c.kind === 'offline' && !c.partial && c.version === v)
   const activeRelease = (v: string) => findActiveOfflineTask(tasks, v)
   const chosenRelease = releases?.find((r) => r.version === opts.macos)
@@ -363,7 +539,7 @@ export const CreateWizard: React.FC<Props> = ({
   }, [reviewed, issues.length])
 
   useEffect(() => {
-    if (!reviewed && step !== REVIEW_STEP) return
+    if (isCustomDriver || (!reviewed && step !== REVIEW_STEP)) return
     let live = true
     setChecking(true)
     const timer = setTimeout(() => {
@@ -379,7 +555,7 @@ export const CreateWizard: React.FC<Props> = ({
         .finally(() => { if (live) setChecking(false) })
     }, 200)
     return () => { live = false; clearTimeout(timer) }
-  }, [step, reviewed, effectiveOpts, captureSupported, validationRefresh])
+  }, [isCustomDriver, step, reviewed, effectiveOpts, captureSupported, validationRefresh])
 
   const pickDir = async () => {
     const dir = await api.PickDirectory(tr('vmDir'))
@@ -461,9 +637,15 @@ export const CreateWizard: React.FC<Props> = ({
       : undefined
     onSubmit(payload, savedDraft, provisionReq)
   }
-  const issueSteps = new Set(reviewed ? issues.map(stepOfIssue) : [])
+  const activeReviewed = isLinuxDriver ? linuxReviewed : reviewed
+  const activeIssueSteps = new Set(
+    activeReviewed
+      ? (isLinuxDriver ? linuxIssues.map(stepOfLinuxIssue) : issues.map(stepOfIssue))
+      : [],
+  )
 
   const realGPUs = (host.gpus ?? []).filter((g) => g.kind !== 'virtual')
+  const hasNvidiaGPU = realGPUs.some((g) => /nvidia/i.test(g.name) || g.vendor_id?.toLowerCase().replace(/^0x/, '') === '10de')
   const selectedGPU = findGPU(host, opts.gpu)
   const selectedGPUHint = gpuCompatHint(locale, selectedGPU)
   const threads = Math.max(host.logical_cpus || 0, 1)
@@ -472,17 +654,46 @@ export const CreateWizard: React.FC<Props> = ({
   const memSafe = memorySafeLimitGB(host)
   const memMax = Math.max(Math.floor((host.total_ram_gb || 16) * 0.85), memRec, 4)
   const memGB = Math.round(parseMemoryGB(opts.memory) ?? memRec)
+  const linuxMemGB = Math.round(parseMemoryGB(linux.memory) ?? defaultLinuxMemGB)
   const steps: I18nKey[] = ['step1', 'step2', 'step3', 'step4', 'step5']
 
+  const pickLinuxFile = async (field: 'iso_path' | 'cloud_image' | 'disk_path', title: string, pattern: string) => {
+    const f = await api.PickFile(title, pattern)
+    if (f) setLin({ [field]: f } as Partial<LinuxWizardOpts>)
+  }
+
+  const renderRuntimeMissingBanner = () => !driverRuntimeReady && (
+    <div className="notice notice-info">
+      <span className="notice-main">
+        <CircleAlert size={15} className="notice-icon" aria-hidden="true" />
+        <span className="notice-text">
+          <span className="notice-title">{tr('runtimeKindMissingNotice', { kind: driverRuntimeKind })}</span>
+          {driverRemoteRuntime?.channel === 'alpha' && (
+            <span className="notice-sub">{tr('runtimeKindAlphaHint')}</span>
+          )}
+        </span>
+      </span>
+      {onInstallRuntimeForKind && (
+        <Button
+          variant="primary"
+          busy={driverRuntimeInstalling}
+          disabled={driverRuntimeInstalling || !driverRemoteRuntime}
+          onClick={() => onInstallRuntimeForKind(driverRuntimeKind, driverRemoteRuntime?.commit || 'latest')}
+        >
+          {tr(driverRemoteRuntime?.channel === 'alpha' ? 'runtimeKindEnableAlphaInstall' : 'runtimeKindInstallBtn')}
+        </Button>
+      )}
+    </div>
+  )
 
   return (
     <Modal className="wizard-dialog" title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
-      {!importMode && !isCustomDriver && (
+      {!importMode && !isGenericSchemaDriver && (
         <nav className="wizard-steps" aria-label={tr('wizardTitle')}>
           {steps.map((key, idx) => {
             const n = idx + 1
-            const bad = issueSteps.has(n) && n !== REVIEW_STEP
-            const done = !bad && (step > n || (reviewed && n < REVIEW_STEP))
+            const bad = activeIssueSteps.has(n) && n !== REVIEW_STEP
+            const done = !bad && (step > n || (activeReviewed && n < REVIEW_STEP))
             return (
               <button
                 key={key}
@@ -502,7 +713,7 @@ export const CreateWizard: React.FC<Props> = ({
       <div className="dialog-body">
         {err && <div className="notice notice-error">{err}</div>}
 
-        <div key={step} className="step-anim">
+        <div key={`${driverID}-${step}`} className="step-anim">
         {step === 1 && (
           <>
             {drivers.length > 1 && (
@@ -517,37 +728,20 @@ export const CreateWizard: React.FC<Props> = ({
                         value: d.id,
                         label: locText(d.name, locale, d.id),
                       }))}
-                      onChange={(id) => { setDriverID(id); setErr('') }}
+                      onChange={(id) => {
+                        setDriverID(id)
+                        setStep(1)
+                        setImportMode(false)
+                        setErr('')
+                      }}
                     />
                   }
                 />
               </SetGroup>
             )}
-            {isCustomDriver ? (
+            {isGenericSchemaDriver ? (
               <div className="stack-3">
-                {!driverRuntimeReady && (
-                  <div className="notice notice-info">
-                    <span className="notice-main">
-                      <CircleAlert size={15} className="notice-icon" aria-hidden="true" />
-                      <span className="notice-text">
-                        <span className="notice-title">{tr('runtimeKindMissingNotice', { kind: driverRuntimeKind })}</span>
-                        {driverRemoteRuntime?.channel === 'alpha' && (
-                          <span className="notice-sub">{tr('runtimeKindAlphaHint')}</span>
-                        )}
-                      </span>
-                    </span>
-                    {onInstallRuntimeForKind && (
-                      <Button
-                        variant="primary"
-                        busy={driverRuntimeInstalling}
-                        disabled={driverRuntimeInstalling || !driverRemoteRuntime}
-                        onClick={() => onInstallRuntimeForKind(driverRuntimeKind, driverRemoteRuntime?.commit || 'latest')}
-                      >
-                        {tr(driverRemoteRuntime?.channel === 'alpha' ? 'runtimeKindEnableAlphaInstall' : 'runtimeKindInstallBtn')}
-                      </Button>
-                    )}
-                  </div>
-                )}
+                {renderRuntimeMissingBanner()}
                 <SetGroup title={tr('wizardBasics')}>
                   <SetRow
                     title={tr('vmName')}
@@ -558,7 +752,7 @@ export const CreateWizard: React.FC<Props> = ({
                     control={<Switch label={tr('startAfterCreate')} checked={driverStartAfter} onChange={setDriverStartAfter} />}
                   />
                 </SetGroup>
-                {activeDriver.create_schema && (
+                {activeDriver?.create_schema && (
                   <Suspense fallback={null}>
                     <SchemaForm
                       locale={locale}
@@ -573,6 +767,89 @@ export const CreateWizard: React.FC<Props> = ({
                     />
                   </Suspense>
                 )}
+              </div>
+            ) : isLinuxDriver ? (
+              <div className="stack-3">
+                {renderRuntimeMissingBanner()}
+                <div className="source-cards" role="radiogroup" aria-label={tr('step1')}>
+                  {LINUX_SOURCES.map((s) => {
+                    const Icon = s.icon
+                    const on = linux.source_mode === s.mode
+                    return (
+                      <label key={s.mode} className="source-card" data-selected={on || undefined}>
+                        <input
+                          type="radio"
+                          name="linux-source"
+                          checked={on}
+                          onChange={() => {
+                            setErr('')
+                            setLin({
+                              source_mode: s.mode,
+                              ...(s.mode === 'cloud' ? { cloud_init_enabled: true } : {}),
+                            })
+                          }}
+                        />
+                        <span className={`source-icon source-icon-${s.iconTone}`} aria-hidden="true"><Icon size={20} /></span>
+                        <span className="source-title">
+                          {tr(s.title)}
+                          {s.mode === 'iso' && <span className="badge badge-accent">{tr('recommendedBadge')}</span>}
+                        </span>
+                        <span className="source-sub">{tr(s.sub)}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+                <SetGroup>
+                  {linux.source_mode === 'iso' && (
+                    <SetRow
+                      title={tr('linuxSrcIsoTitle')}
+                      desc={linux.iso_path ? <span className="mono path-text" title={linux.iso_path}>{linux.iso_path}</span> : tr('wizNoFile')}
+                      control={
+                        <Button onClick={() => void pickLinuxFile('iso_path', tr('linuxSrcIsoTitle'), '*.iso')}>
+                          {tr('wizChooseFile')}
+                        </Button>
+                      }
+                    />
+                  )}
+                  {linux.source_mode === 'cloud' && (
+                    <SetRow
+                      title={tr('linuxSrcCloudTitle')}
+                      desc={linux.cloud_image ? <span className="mono path-text" title={linux.cloud_image}>{linux.cloud_image}</span> : tr('wizNoFile')}
+                      control={
+                        <Button onClick={() => void pickLinuxFile('cloud_image', tr('linuxSrcCloudTitle'), '*.qcow2;*.img;*.raw')}>
+                          {tr('wizChooseFile')}
+                        </Button>
+                      }
+                    />
+                  )}
+                  {linux.source_mode === 'disk' && (
+                    <SetRow
+                      title={tr('linuxSrcDiskTitle')}
+                      desc={linux.disk_path ? <span className="mono path-text" title={linux.disk_path}>{linux.disk_path}</span> : tr('wizNoFile')}
+                      control={
+                        <Button onClick={() => void pickLinuxFile('disk_path', tr('linuxSrcDiskTitle'), '*.qcow2;*.img;*.vmdk;*.raw')}>
+                          {tr('wizChooseFile')}
+                        </Button>
+                      }
+                    />
+                  )}
+                  <SetRow
+                    title={tr('linuxFirmwareTitle')}
+                    desc={tr('linuxFirmwareHint')}
+                    control={
+                      <PopupSelect
+                        id="linux-firmware"
+                        label={tr('linuxFirmwareTitle')}
+                        value={linux.firmware}
+                        onChange={(fw) => setLin({ firmware: fw as 'uefi' | 'bios' })}
+                        options={[
+                          { value: 'uefi', label: tr('linuxFirmwareUefi') },
+                          { value: 'bios', label: tr('linuxFirmwareBios') },
+                        ]}
+                      />
+                    }
+                  />
+                </SetGroup>
               </div>
             ) : (
             <>
@@ -833,7 +1110,50 @@ export const CreateWizard: React.FC<Props> = ({
           </>
         )}
 
-        {step === 2 && (
+        {step === 2 && (isLinuxDriver ? (
+          <SetGroup>
+            <SetRow
+              title={tr('vcpus')}
+              desc={linux.cpus > threads - 2 && threads > 2
+                ? <span className="warn-text">{tr('cpuOverHint')}</span>
+                : tr('cpuRecHint', { rec: cpuRec, n: threads })}
+              block={
+                <RangeField
+                  label={tr('vcpus')}
+                  value={linux.cpus}
+                  min={1}
+                  max={threads}
+                  unit={tr('coresUnit')}
+                  onChange={(cpus) => setLin({ cpus })}
+                  recommend={[Math.min(4, cpuRec), cpuRec]}
+                  warnFrom={threads > 2 ? threads - 1 : undefined}
+                  marks={[1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64].concat(threads).map((n) => ({ value: n, label: String(n) }))}
+                />
+              }
+            />
+            <SetRow
+              title={tr('guestMemory')}
+              desc={linuxMemGB > memSafe
+                ? <span className="warn-text">{tr('memOverHint')}</span>
+                : host.commit_avail_gb > 0
+                  ? tr('memCommitHint', { avail: host.commit_avail_gb.toFixed(1), rec: memRec })
+                  : tr('memRecHint', { rec: memRec, n: host.total_ram_gb.toFixed(0) })}
+              block={
+                <RangeField
+                  label={tr('guestMemory')}
+                  value={linuxMemGB}
+                  min={2}
+                  max={memMax}
+                  unit="GB"
+                  onChange={(gb) => setLin({ memory: `${gb}G` })}
+                  recommend={[Math.min(4, memRec), memRec]}
+                  warnFrom={memSafe + 1}
+                  marks={MEMORY_MARKS.concat(memMax).map((n) => ({ value: n, label: String(n) }))}
+                />
+              }
+            />
+          </SetGroup>
+        ) : (
           <SetGroup>
             <SetRow
               title={tr('vcpus')}
@@ -876,9 +1196,46 @@ export const CreateWizard: React.FC<Props> = ({
               }
             />
           </SetGroup>
-        )}
+        ))}
 
-        {step === 3 && (
+        {step === 3 && (isLinuxDriver ? (
+          <SetGroup>
+            {linux.source_mode !== 'disk' ? (
+              <SetRow
+                title={tr('diskSize')}
+                desc={tr('diskSizeHint')}
+                control={
+                  <Segmented
+                    label={tr('diskSize')}
+                    value={linux.disk_size}
+                    onChange={(disk_size) => setLin({ disk_size })}
+                    options={Array.from(new Set(['20G', '40G', '64G', '128G', '256G', linux.disk_size])).map((v) => ({ value: v, label: formatMemory(v) }))}
+                  />
+                }
+              />
+            ) : (
+              <SetRow
+                title={tr('diskMode')}
+                control={
+                  <Segmented
+                    label={tr('diskMode')}
+                    value={linux.disk_mode}
+                    onChange={(disk_mode) => setLin({ disk_mode })}
+                    options={[
+                      { value: 'copy' as const, label: tr('diskModeCopy') },
+                      { value: 'in-place' as const, label: tr('diskModeInPlace') },
+                    ]}
+                  />
+                }
+              />
+            )}
+            <SetRow
+              title={tr('diskController')}
+              desc={tr('linuxStorageVirtioDesc')}
+              control={<span className="muted">VirtIO-BLK · qcow2</span>}
+            />
+          </SetGroup>
+        ) : (
           <SetGroup>
             {opts.source_mode !== 'disk' ? (
               <SetRow
@@ -926,9 +1283,119 @@ export const CreateWizard: React.FC<Props> = ({
               }
             />
           </SetGroup>
-        )}
+        ))}
 
-        {step === 4 && (
+        {step === 4 && (isLinuxDriver ? (
+          <>
+            <SetGroup title={tr('groupGraphics')}>
+              <SetRow
+                title={tr('graphicsBackend')}
+                desc={tr(
+                  linux.graphics === 'venus'
+                    ? 'linuxGfxVenusDesc'
+                    : linux.graphics === 'virgl'
+                      ? 'linuxGfxVirglDesc'
+                      : 'linuxGfxSafe2dDesc',
+                )}
+                control={
+                  <Segmented<'venus' | 'virgl' | 'safe2d'>
+                    label={tr('graphicsBackend')}
+                    value={linux.graphics}
+                    onChange={(graphics) => setLin({ graphics })}
+                    options={[
+                      { value: 'venus', label: tr('linuxGfxVenusShort') },
+                      { value: 'virgl', label: tr('linuxGfxVirglShort') },
+                      { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
+                    ]}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('linuxHostmemTitle')}
+                disabled={linux.graphics !== 'venus'}
+                reason={tr('linuxHostmemVenusOnly')}
+                desc={tr('linuxHostmemHint')}
+                control={
+                  <Segmented<'2G' | '4G' | '8G'>
+                    label={tr('linuxHostmemTitle')}
+                    value={linux.hostmem}
+                    onChange={(hostmem) => setLin({ hostmem })}
+                    options={[
+                      { value: '2G', label: '2 GB' },
+                      { value: '4G', label: '4 GB' },
+                      { value: '8G', label: '8 GB' },
+                    ]}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('linuxHostGpuRow')}
+                desc={realGPUs.length === 0
+                  ? <span className="warn-text">{tr('gpuUnavailableHint')}</span>
+                  : hasNvidiaGPU
+                    ? tr('linuxHostGpuNvidiaHint')
+                    : undefined}
+                control={
+                  <span className="muted">
+                    {host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : realGPUs[0] ? shortGPUName(realGPUs[0].name) : '—'}
+                  </span>
+                }
+              />
+            </SetGroup>
+
+            <SetGroup title={tr('wizOptions')}>
+              <SetRow
+                title={tr('networkTitle')}
+                desc={tr('linuxNetworkHint')}
+                control={
+                  <Segmented<'off' | 'nat'>
+                    label={tr('networkTitle')}
+                    value={linux.network ? 'nat' : 'off'}
+                    onChange={(mode) => setLin({ network: mode === 'nat', ssh_port: mode === 'nat' ? linux.ssh_port : 0 })}
+                    options={[
+                      { value: 'off', label: tr('off') },
+                      { value: 'nat', label: tr('networkNAT') },
+                    ]}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('sshForward')}
+                desc={linux.network && linux.ssh_port > 0 ? <code className="inline-code">{sshCommand(linux.ssh_port)}</code> : tr('sshOffDesc')}
+                disabled={!linux.network}
+                reason={tr('sshNeedsNetwork')}
+                control={
+                  <div className="hstack">
+                    {linux.network && linux.ssh_port > 0 && (
+                      <NumberField live label={tr('sshPort')} value={linux.ssh_port} min={1024} max={65535} onChange={(ssh_port) => setLin({ ssh_port })} />
+                    )}
+                    <Switch
+                      label={tr('sshForward')}
+                      checked={linux.network && linux.ssh_port > 0}
+                      onChange={(on) => {
+                        if (!on) { setLin({ ssh_port: 0 }); return }
+                        setLin({ ssh_port: 2222 })
+                        void api.SuggestSSHPort('').then((p) => {
+                          if (p > 0) setLin({ ssh_port: p })
+                        }).catch(() => {})
+                      }}
+                    />
+                  </div>
+                }
+              />
+              <SetRow
+                title={tr('enableAudio')}
+                desc={tr('linuxAudioHint')}
+                control={<Switch label={tr('enableAudio')} checked={linux.audio} onChange={(audio) => setLin({ audio })} />}
+              />
+              <SetRow
+                title={tr('linuxClipboardTitle')}
+                desc={tr('linuxClipboardHint')}
+                control={<Switch label={tr('linuxClipboardTitle')} checked={linux.clipboard} onChange={(clipboard) => setLin({ clipboard })} />}
+              />
+            </SetGroup>
+          </>
+        ) : (
           <>
             <SetGroup title={tr('groupGraphics')}>
               <SetRow
@@ -1179,9 +1646,19 @@ export const CreateWizard: React.FC<Props> = ({
               />
             </SetGroup>
           </>
-        )}
+        ))}
 
-        {step === 5 && (
+        {step === 5 && (isLinuxDriver ? (
+          <LinuxReview
+            locale={locale}
+            linux={linux}
+            issues={linuxIssues}
+            checking={linuxChecking}
+            runtimeMissingBanner={renderRuntimeMissingBanner()}
+            onChange={setLin}
+            onEdit={setStep}
+          />
+        ) : (
           <Review
             locale={locale}
             host={host}
@@ -1201,12 +1678,12 @@ export const CreateWizard: React.FC<Props> = ({
             onDir={(dir) => set({ dir })}
             onStartAfter={(start) => set({ start })}
           />
-        )}
+        ))}
         </div>
       </div>
 
       <div className="dialog-foot">
-        <Button variant="ghost" disabled={step === 1 || isCustomDriver || importMode} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
+        <Button variant="ghost" disabled={step === 1 || isGenericSchemaDriver || importMode} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
         {importMode ? (
           <Button
             variant="primary"
@@ -1216,7 +1693,7 @@ export const CreateWizard: React.FC<Props> = ({
           >
             {tr('importNow')}
           </Button>
-        ) : isCustomDriver ? (
+        ) : isGenericSchemaDriver ? (
           <Button
             variant="primary"
             busy={driverCreating}
@@ -1247,7 +1724,37 @@ export const CreateWizard: React.FC<Props> = ({
             {tr('createNow')}
           </Button>
         ) : step < REVIEW_STEP ? (
-          <Button variant="primary" disabled={dependencyBusy} onClick={() => setStep(step + 1)}>{tr('next')}</Button>
+          <Button variant="primary" disabled={!isLinuxDriver && dependencyBusy} onClick={() => setStep(step + 1)}>{tr('next')}</Button>
+        ) : isLinuxDriver ? (
+          <Button
+            variant="primary"
+            busy={driverCreating}
+            disabled={linuxChecking || driverCreating || !driverRuntimeReady || !linux.name.trim() || linuxIssues.length > 0}
+            onClick={async () => {
+              setDriverCreating(true)
+              setErr('')
+              const createdName = linux.name.trim()
+              try {
+                await api.CreateVMWithDriver({
+                  driver_id: BUILTIN_LINUX_DRIVER,
+                  name: createdName,
+                  dir: '',
+                  options: buildLinuxOptions(linux),
+                })
+                if (onDriverCreated) {
+                  onDriverCreated(createdName, linux.start)
+                } else {
+                  onClose()
+                }
+              } catch (e) {
+                setErr(parseAppError(e).summary)
+              } finally {
+                setDriverCreating(false)
+              }
+            }}
+          >
+            {tr('createNow')}
+          </Button>
         ) : (
           <Button
             variant="primary"
@@ -1545,6 +2052,227 @@ const Review: React.FC<ReviewProps> = ({
               label={copied ? tr('toastCopied') : tr('copy')}
               icon={copied ? <Check size={14} /> : <Copy size={14} />}
               disabled={!command}
+              onClick={copy}
+            />
+          </div>
+        </div>
+      </details>
+    </>
+  )
+}
+
+interface LinuxReviewProps {
+  locale: Locale
+  linux: LinuxWizardOpts
+  issues: ValidationIssue[]
+  checking: boolean
+  runtimeMissingBanner: React.ReactNode
+  onChange: (patch: Partial<LinuxWizardOpts>) => void
+  onEdit: (step: number) => void
+}
+
+const LinuxReview: React.FC<LinuxReviewProps> = ({
+  locale, linux, issues, checking, runtimeMissingBanner, onChange, onEdit,
+}) => {
+  const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const [copied, setCopied] = useState(false)
+  const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
+  const command = formatLinuxCLICommand(linux)
+  const cloudInitSupported = linux.source_mode === 'cloud' || linux.source_mode === 'iso'
+
+  const sourceLabel = linux.source_mode === 'iso'
+    ? tr('linuxSummaryIso', { file: fileName(linux.iso_path) || tr('wizNoFile') })
+    : linux.source_mode === 'cloud'
+      ? tr('linuxSummaryCloud', { file: fileName(linux.cloud_image) || tr('wizNoFile') })
+      : linux.source_mode === 'disk'
+        ? tr('summaryDiskSource', { file: fileName(linux.disk_path) || tr('wizNoFile') })
+        : tr('linuxSummaryBlank')
+
+  const gfxLabel = linux.graphics === 'venus'
+    ? `${tr('linuxGfxVenusShort')} · hostmem ${formatMemory(linux.hostmem)}`
+    : linux.graphics === 'virgl'
+      ? tr('linuxGfxVirglShort')
+      : tr('linuxGfxSafe2dShort')
+
+  const groups: { step: number; title: I18nKey; rows: Row[] }[] = [
+    {
+      step: 1,
+      title: 'step1',
+      rows: [
+        { label: tr('summarySource'), value: sourceLabel },
+        { label: tr('linuxFirmwareTitle'), value: tr(linux.firmware === 'bios' ? 'linuxFirmwareBios' : 'linuxFirmwareUefi') },
+      ],
+    },
+    {
+      step: 2,
+      title: 'step2',
+      rows: [
+        { label: tr('factCPU'), value: tr('cores', { n: linux.cpus }) },
+        { label: tr('factMemory'), value: formatMemory(linux.memory) },
+      ],
+    },
+    {
+      step: 3,
+      title: 'step3',
+      rows: [
+        ...(linux.source_mode !== 'disk'
+          ? [{ label: tr('diskSize'), value: tr('summaryDiskGrow', { size: formatMemory(linux.disk_size) }) }]
+          : [{ label: tr('diskMode'), value: tr(linux.disk_mode === 'in-place' ? 'diskModeInPlace' : 'diskModeCopy') }]),
+        { label: tr('diskController'), value: 'VirtIO-BLK · qcow2' },
+      ],
+    },
+    {
+      step: 4,
+      title: 'step4',
+      rows: [
+        { label: tr('factGraphics'), value: gfxLabel },
+        { label: tr('fieldNetwork'), value: tr(linux.network ? 'networkNAT' : 'off') },
+        { label: tr('summarySSH'), value: linux.network && linux.ssh_port > 0 ? tr('summarySSHPort', { n: linux.ssh_port }) : tr('off') },
+        { label: tr('fieldAudio'), value: onOff(linux.audio) },
+        { label: tr('linuxClipboardTitle'), value: onOff(linux.clipboard) },
+        ...(cloudInitSupported && linux.cloud_init_enabled
+          ? [{ label: tr('linuxCloudInitGroup'), value: tr('linuxSummaryCloudInitOn', { user: linux.cloud_init_user.trim() || 'linux' }) }]
+          : []),
+      ],
+    },
+  ]
+
+  const nameIssue = issues.find((i) => i.field === 'name')?.message
+  const general = issues.filter((i) => stepOfLinuxIssue(i) === REVIEW_STEP && i.field !== 'name')
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch { /* clipboard unavailable */ }
+  }
+
+  return (
+    <>
+      {runtimeMissingBanner}
+
+      <SetGroup>
+        <SetRow
+          title={tr('vmName')}
+          error={nameIssue}
+          control={<input className="input name-input" aria-label={tr('vmName')} value={linux.name} onChange={(e) => onChange({ name: e.target.value })} spellCheck={false} />}
+        />
+        <SetRow
+          title={tr('startAfterCreate')}
+          control={<Switch label={tr('startAfterCreate')} checked={linux.start} onChange={(start) => onChange({ start })} />}
+        />
+      </SetGroup>
+
+      {cloudInitSupported && (
+        <SetGroup title={tr('linuxCloudInitGroup')}>
+          <SetRow
+            title={tr('linuxCloudInitToggle')}
+            desc={tr('linuxCloudInitDesc')}
+            control={
+              <Switch
+                label={tr('linuxCloudInitToggle')}
+                checked={linux.cloud_init_enabled}
+                onChange={(cloud_init_enabled) => onChange({ cloud_init_enabled })}
+              />
+            }
+          />
+          {linux.cloud_init_enabled && (
+            <>
+              <SetRow
+                title={tr('linuxCloudInitUser')}
+                control={
+                  <input
+                    className="input name-input"
+                    aria-label={tr('linuxCloudInitUser')}
+                    value={linux.cloud_init_user}
+                    onChange={(e) => onChange({ cloud_init_user: e.target.value })}
+                    spellCheck={false}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('linuxCloudInitPass')}
+                control={
+                  <input
+                    type="password"
+                    className="input name-input"
+                    aria-label={tr('linuxCloudInitPass')}
+                    value={linux.cloud_init_password}
+                    onChange={(e) => onChange({ cloud_init_password: e.target.value })}
+                    autoComplete="new-password"
+                  />
+                }
+              />
+              <SetRow
+                title={tr('linuxCloudInitSshKey')}
+                control={
+                  <input
+                    className="input name-input"
+                    aria-label={tr('linuxCloudInitSshKey')}
+                    placeholder={tr('linuxCloudInitSshKeyPlaceholder')}
+                    value={linux.cloud_init_ssh_key}
+                    onChange={(e) => onChange({ cloud_init_ssh_key: e.target.value })}
+                    spellCheck={false}
+                  />
+                }
+              />
+            </>
+          )}
+        </SetGroup>
+      )}
+
+      {checking && issues.length === 0 ? (
+        <div className="review-status">{tr('validationChecking')}</div>
+      ) : issues.length > 0 ? (
+        <div className="review-status bad"><CircleAlert size={14} />{tr('issuesCount', { n: issues.length })}</div>
+      ) : (
+        <div className="review-status ok"><CircleCheck size={14} />{tr('validationPassed')}</div>
+      )}
+
+      {general.length > 0 && (
+        <div className="notice notice-error">
+          <ul>{general.map((i) => <li key={i.field + i.code}>{i.message}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="review-groups">
+        {groups.map((g) => {
+          const own = issues.filter((i) => stepOfLinuxIssue(i) === g.step)
+          return (
+            <section key={g.step} className={`review-group${own.length ? ' has-issue' : ''}`} aria-label={tr(g.title)}>
+              <header className="review-head">
+                <span className="review-title">{tr(g.title)}</span>
+                <button type="button" className="link-btn" onClick={() => onEdit(g.step)}>{tr('summaryEdit')}</button>
+              </header>
+              <dl className="review-rows">
+                {g.rows.map((r) => (
+                  <React.Fragment key={r.label}>
+                    <dt>{r.label}</dt>
+                    <dd className={r.mono ? 'mono' : undefined} title={r.value}>{r.value}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+              {own.length > 0 && (
+                <ul className="review-issues">
+                  {own.map((i) => <li key={i.field + i.code}><CircleAlert size={12} />{i.message}</li>)}
+                </ul>
+              )}
+            </section>
+          )
+        })}
+      </div>
+
+      <details className="review-cmd">
+        <summary><ChevronRight size={14} />{tr('commandToggle')}</summary>
+        <div className="review-cmd-body">
+          <span className="hint">{tr('commandToggleHint')}</span>
+          <div className="review-cmd-box">
+            <div className="code">{command}</div>
+            <IconButton
+              small
+              label={copied ? tr('toastCopied') : tr('copy')}
+              icon={copied ? <Check size={14} /> : <Copy size={14} />}
               onClick={copy}
             />
           </div>

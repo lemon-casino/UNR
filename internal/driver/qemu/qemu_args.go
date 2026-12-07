@@ -201,8 +201,9 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	if hasISO {
 		hdBootIndex = 2
 	}
+	diskFmt := inferDiskFormat(diskPath)
 	args = append(args,
-		"-drive", fmt.Sprintf("if=none,id=hd0,format=qcow2,file=%s", escapeQemuValue(diskPath)),
+		"-drive", fmt.Sprintf("if=none,id=hd0,format=%s,file=%s", diskFmt, escapeQemuValue(diskPath)),
 		"-device", fmt.Sprintf("virtio-blk-pci,drive=hd0,bootindex=%d", hdBootIndex),
 	)
 	if hasISO {
@@ -238,6 +239,22 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 
 	spec.Args = args
 	return spec, nil
+}
+
+// inferDiskFormat returns the QEMU block driver format based on filename extension.
+func inferDiskFormat(path string) string {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
+	case ".raw", ".img":
+		return "raw"
+	case ".vmdk":
+		return "vmdk"
+	case ".vhdx":
+		return "vhdx"
+	case ".vdi":
+		return "vdi"
+	default:
+		return "qcow2"
+	}
 }
 
 // escapeQemuValue escapes commas inside QEMU key=value option parameters by

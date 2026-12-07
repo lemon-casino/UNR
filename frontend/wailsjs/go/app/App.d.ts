@@ -363,6 +363,8 @@ export function UseRuntimeForKind(arg1:string,arg2:string):Promise<void>;
 
 export function ValidateCreate(arg1:reims.CreateOpts):Promise<Array<reims.ValidationIssue>>;
 
+export function ValidateDriverCreate(arg1:driver.CreateRequest):Promise<Array<driver.ValidationIssue>>;
+
 export function ValidateDriverSettings(arg1:string,arg2:Record<string, any>):Promise<Array<driver.ValidationIssue>>;
 
 export function ValidateSet(arg1:reims.SetOpts):Promise<Array<reims.ValidationIssue>>;

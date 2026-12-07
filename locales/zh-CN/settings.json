@@ -659,5 +659,10 @@
   "bridgeApply": "应用网络",
   "bridgeRepair": "检查并修复",
   "bridgeApplyHint": "网络设置单独应用。切换模式需关闭此虚拟机，更换桥接出口支持运行中应用，不影响其他虚拟机。宿主网卡的 IP、DNS 和绑定保持不变",
-  "sshNeedsNAT": "端口转发仅用于 NAT；桥接模式下局域网内其他设备可直接访问虚拟机，本机通信由 Guest Tools 管理通道提供"
+  "sshNeedsNAT": "端口转发仅用于 NAT；桥接模式下局域网内其他设备可直接访问虚拟机，本机通信由 Guest Tools 管理通道提供",
+  "linuxIsoAttachedTitle": "安装镜像 ISO",
+  "linuxIsoEmpty": "未挂载 ISO（直接从系统盘启动）",
+  "linuxIsoClear": "弹出",
+  "linuxDiskResizeHint": "支持增量（如 +20G）或目标容量（如 80G）；扩容后在 Linux 内使用 growpart / resize2fs 扩展分区",
+  "linuxExtraArgsHint": "附加到 qemu-system-x86_64 末尾的原始参数（高级排障用，留空即可）"
 }
