@@ -11,7 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestCatalogClientParsesAllDistros(t *testing.T) {
@@ -211,5 +214,89 @@ func TestDownloadResumeVerifyScanAndDelete(t *testing.T) {
 	// Verify traversal rejection.
 	if _, err := CleanRelPath("../escape/foo.iso"); err == nil {
 		t.Fatal("expected traversal path error")
+	}
+}
+
+func TestConcurrentDownloadsDifferentImages(t *testing.T) {
+	payloads := map[string][]byte{
+		"/ubuntu.iso": []byte(strings.Repeat("UBUNTU-ISO-CHUNK-", 4096)),
+		"/debian.iso": []byte(strings.Repeat("DEBIAN-ISO-CHUNK-", 4096)),
+		"/bliss.iso":  []byte(strings.Repeat("BLISS-ANDROID-ISO-", 4096)),
+	}
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, ok := payloads[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		defer inFlight.Add(-1)
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+		// Stream in two halves with a short pause so concurrent downloads genuinely overlap.
+		mid := len(data) / 2
+		_, _ = w.Write(data[:mid])
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		time.Sleep(40 * time.Millisecond)
+		_, _ = w.Write(data[mid:])
+	}))
+	defer srv.Close()
+
+	shaHex := func(b []byte) string {
+		s := sha256.Sum256(b)
+		return hex.EncodeToString(s[:])
+	}
+	root := t.TempDir()
+	items := []CatalogItem{
+		{
+			ID: "linux/ubuntu/24.04/desktop", OSKind: OSLinux, Distro: "ubuntu",
+			FileName: "ubuntu.iso", RelPath: "linux/ubuntu/24.04/ubuntu.iso",
+			DownloadURL: srv.URL + "/ubuntu.iso", ChecksumAlgo: "sha256", Checksum: shaHex(payloads["/ubuntu.iso"]),
+		},
+		{
+			ID: "linux/debian/13.8.0/live", OSKind: OSLinux, Distro: "debian",
+			FileName: "debian.iso", RelPath: "linux/debian/13.8.0/debian.iso",
+			DownloadURL: srv.URL + "/debian.iso", ChecksumAlgo: "sha256", Checksum: shaHex(payloads["/debian.iso"]),
+		},
+		{
+			ID: "android/bliss-os/16.9.7/gapps", OSKind: OSAndroid, Distro: "bliss-os",
+			FileName: "bliss.iso", RelPath: "android/bliss-os/16.9.7/bliss.iso",
+			DownloadURL: srv.URL + "/bliss.iso", ChecksumAlgo: "sha256", Checksum: shaHex(payloads["/bliss.iso"]),
+		},
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, len(items))
+	for i, it := range items {
+		i, it := i, it
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = Download(context.Background(), srv.Client(), root, it, nil)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent download %d (%s) failed: %v", i, items[i].ID, err)
+		}
+	}
+	if maxInFlight.Load() < 2 {
+		t.Fatalf("expected overlapping concurrent downloads, maxInFlight=%d", maxInFlight.Load())
+	}
+	cached, err := ScanCached(root, "")
+	if err != nil || len(cached) != 3 {
+		t.Fatalf("ScanCached len=%d err=%v", len(cached), err)
 	}
 }

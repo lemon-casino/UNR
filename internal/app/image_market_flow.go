@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,17 +209,18 @@ func (a *App) DownloadMarketImage(item imagemarket.CatalogItem) (string, error) 
 	cfg := a.runtimeConfig()
 	imageRoot := cfg.EffectiveImageRoot()
 
+	relKey := strings.ToLower(relClean)
 	a.imageMarketMu.Lock()
 	if a.activeImageDownloads == nil {
 		a.activeImageDownloads = make(map[string]string)
 	}
-	if existingID, ok := a.activeImageDownloads[relClean]; ok {
+	if existingID, ok := a.activeImageDownloads[relKey]; ok {
 		a.imageMarketMu.Unlock()
 		return existingID, nil
 	}
 	ctx, cancel := context.WithCancel(a.baseCtx())
 	taskID := tasks.startWithInstaller("image-download", item.Title, "", item.OSKind, item.RelPath, TaskPhaseDownloading, cancel)
-	a.activeImageDownloads[relClean] = taskID
+	a.activeImageDownloads[relKey] = taskID
 	a.imageMarketMu.Unlock()
 
 	a.emitLog("installer", fmt.Sprintf("Downloading %s -> %s", item.Title, filepath.Join(imageRoot, filepath.FromSlash(relClean))))
@@ -229,14 +229,13 @@ func (a *App) DownloadMarketImage(item imagemarket.CatalogItem) (string, error) 
 		defer cancel()
 		defer func() {
 			a.imageMarketMu.Lock()
-			if a.activeImageDownloads[relClean] == taskID {
-				delete(a.activeImageDownloads, relClean)
+			if a.activeImageDownloads[relKey] == taskID {
+				delete(a.activeImageDownloads, relKey)
 			}
 			a.imageMarketMu.Unlock()
 		}()
 
-		httpClient := &http.Client{}
-		finalPath, derr := imagemarket.Download(ctx, httpClient, imageRoot, item, func(stage string, done, total int64) {
+		finalPath, derr := imagemarket.Download(ctx, nil, imageRoot, item, func(stage string, done, total int64) {
 			if stage == "verifying" {
 				tasks.update(taskID, installer.Update{
 					Kind:    installer.KindStep,
@@ -290,7 +289,7 @@ func (a *App) DeleteCachedImage(relPath string) error {
 	if err != nil {
 		return err
 	}
-	logicalRel := strings.TrimSuffix(cleaned, ".part")
+	logicalRel := strings.ToLower(strings.TrimSuffix(cleaned, ".part"))
 	a.imageMarketMu.Lock()
 	_, active := a.activeImageDownloads[logicalRel]
 	a.imageMarketMu.Unlock()

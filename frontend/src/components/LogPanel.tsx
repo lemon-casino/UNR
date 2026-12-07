@@ -260,7 +260,7 @@ export const LogPanel: React.FC<Props> = ({
                 )}
               </span>
             </Tip>
-            {task.cancelable && (() => {
+            {task.cancelable && runningTasks === 1 && (() => {
               const stop = taskStopAction(locale, task)
               return (
                 <IconButton

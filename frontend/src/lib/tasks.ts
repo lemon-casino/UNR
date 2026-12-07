@@ -21,14 +21,15 @@ export function upsertTask(prev: Record<string, Task>, task: Task): Record<strin
   return { ...prev, [task.id]: task }
 }
 
-/** The task to show in the status bar: active work ahead of queued downloads, newest first. */
+/** The task to show in the status bar: active work ahead of queued downloads, stable order (no flicker on concurrent updates). */
 export function currentTask(all: Record<string, Task>): { task: Task | null; running: number } {
   const running = Object.values(all).filter((x) => x.status === 'running')
   running.sort((a, b) => {
     const aq = a.installer_phase === 'queued' ? 1 : 0
     const bq = b.installer_phase === 'queued' ? 1 : 0
     if (aq !== bq) return aq - bq
-    return b.updated_at - a.updated_at
+    if (a.started_at !== b.started_at) return a.started_at - b.started_at
+    return a.id.localeCompare(b.id)
   })
   return { task: running[0] ?? null, running: running.length }
 }

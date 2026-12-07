@@ -432,7 +432,7 @@ export const App: React.FC = () => {
       fail(tr('updateFailed'), task.error ?? '')
     }
     // Toast once per finished download; only live events reach here, not the seed list.
-    const notify = task.kind === 'installer-download' || task.kind === 'recovery-download' || task.kind === 'runtime-install'
+    const notify = task.kind === 'installer-download' || task.kind === 'recovery-download' || task.kind === 'image-download' || task.kind === 'runtime-install'
     if (task.status !== 'running' && notify && !notifiedTasks.current.has(task.id)) {
       notifiedTasks.current.set(task.id, task.updated_at)
       const isRuntime = task.kind === 'runtime-install'
@@ -983,17 +983,17 @@ export const App: React.FC = () => {
     for (let i = 2; existing.has(defaultName.toLowerCase()); i++) {
       defaultName = `macos-tahoe-${i}`
     }
-    const isOffline = item.kind === 'offline' && !!item.version
+    const isOffline = item.kind === 'offline'
     const graphics = state.host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
     setWizardDraft({
       step: 1,
       opts: {
         name: defaultName,
         dir: '',
-        source_mode: isOffline ? 'offline' : 'installer',
-        macos: isOffline ? item.version : '',
-        offline: isOffline,
-        installer: isOffline ? '' : item.path,
+        source_mode: 'installer',
+        macos: '',
+        offline: false,
+        installer: item.path,
         cpus: state.host.logical_cpus >= 12 ? 8 : 4,
         memory: `${recommendedMemoryGB(state.host)}G`,
         disk_size: '128G',
@@ -1007,6 +1007,7 @@ export const App: React.FC = () => {
         capture: false,
         audio: true,
         network: !isOffline,
+        network_mode: isOffline ? 'off' : 'nat',
         ssh_port: 0,
         logs: true,
         guest_lang: defaultGuestLang(locale),

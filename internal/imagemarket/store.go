@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +29,35 @@ const (
 	defaultStallTimeout = 45 * time.Second
 	maxImageBytes       = 32 * 1024 * 1024 * 1024 // 32 GiB sanity cap
 )
+
+var (
+	sharedDownloadOnce   sync.Once
+	sharedDownloadClient *http.Client
+)
+
+// defaultDownloadClient returns a tuned concurrent HTTP client suitable for
+// parallel large ISO downloads (including multiple images from the same mirror).
+func defaultDownloadClient() *http.Client {
+	sharedDownloadOnce.Do(func() {
+		tr := &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   20 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          32,
+			MaxIdleConnsPerHost:   8,
+			MaxConnsPerHost:       8,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   15 * time.Second,
+			ResponseHeaderTimeout: 30 * time.Second,
+			DisableCompression:    true,
+		}
+		sharedDownloadClient = &http.Client{Transport: tr}
+	})
+	return sharedDownloadClient
+}
 
 // ScanCached scans the layered Linux and Android directories under imageRoot
 // and returns all cached complete and partial (.part) image files.
@@ -152,8 +183,15 @@ func Download(ctx context.Context, client *http.Client, imageRoot string, item C
 		return "", err
 	}
 	if client == nil {
-		client = &http.Client{}
+		client = defaultDownloadClient()
 	}
+
+	part := finalPath + ".part"
+	var initialHave int64
+	if st, serr := os.Stat(part); serr == nil && !st.IsDir() && st.Size() <= maxImageBytes {
+		initialHave = st.Size()
+	}
+	onProgress("downloading", initialHave, item.Size)
 
 	// Resolve strongest available expected checksum (prefer SHA-256, fallback MD5).
 	algo := strings.ToLower(strings.TrimSpace(item.ChecksumAlgo))
@@ -177,7 +215,6 @@ func Download(ctx context.Context, client *http.Client, imageRoot string, item C
 		}
 	}
 
-	part := finalPath + ".part"
 	name := filepath.Base(finalPath)
 
 	for attempt := 0; ; attempt++ {
@@ -266,6 +303,8 @@ func Download(ctx context.Context, client *http.Client, imageRoot string, item C
 		}
 	}
 
+	// On Windows os.Rename fails if finalPath already exists (e.g. stale mismatched file).
+	_ = os.Remove(finalPath)
 	if err := os.Rename(part, finalPath); err != nil {
 		return "", err
 	}

@@ -103,6 +103,33 @@ test('Image Market covers macOS, Linux (Debian/Ubuntu/Fedora/openSUSE), Android 
   for (const token of ['macos', 'linux', 'android', 'ubuntu', 'debian', 'fedora', 'opensuse', 'bliss-os', 'android-x86']) {
     assert.ok(marketTsx.includes(`'${token}'`), `InstallersPage.tsx missing support for ${token}`)
   }
+  assert.ok(marketTsx.includes('className="release-history"'), 'InstallersPage.tsx must use release-history disclosure styling')
+  assert.ok(marketTsx.includes('unifiedActiveDownloads'), 'InstallersPage.tsx must render unified concurrent download queue')
   assert.ok(settingsTsx.includes('SetImageRoot'), 'AppSettingsPage.tsx must wire SetImageRoot')
   assert.ok(settingsTsx.includes('OpenImageRoot'), 'AppSettingsPage.tsx must wire OpenImageRoot')
+})
+
+test('CreateWizard places Install Image first and prioritizes cached local images', () => {
+  const wizardTsx = readFileSync(path.join(srcDir, 'components', 'CreateWizard.tsx'), 'utf8')
+  const sourcesMatch = /const SOURCES[\s\S]*?=\s*\[([\s\S]*?)\]/.exec(wizardTsx)
+  assert.ok(sourcesMatch, 'CreateWizard.tsx must define SOURCES')
+  const firstMode = /mode:\s*'([^']+)'/.exec(sourcesMatch[1])
+  assert.equal(firstMode?.[1], 'installer', 'SOURCES[0] must be installer (安装镜像第一位)')
+  assert.ok(wizardTsx.includes('readyCachedMac'), 'CreateWizard.tsx must auto-select downloaded macOS installer')
+  assert.ok(wizardTsx.includes('cachedMarketISOs'), 'CreateWizard.tsx must auto-select downloaded Linux/Android ISO')
+})
+
+test('currentTask keeps stable selection order across concurrent downloads without flickering on updated_at', async () => {
+  const { currentTask } = await loadTestModule(`export * from './lib/tasks'`)
+  const t1 = {
+    id: 'image-download-1', kind: 'image-download', subject: 'Ubuntu', status: 'running',
+    installer_phase: 'downloading', started_at: 1000, updated_at: 2000, percent: 20, done: 200, total: 1000, rate: 10,
+  }
+  const t2 = {
+    id: 'image-download-2', kind: 'image-download', subject: 'Debian', status: 'running',
+    installer_phase: 'downloading', started_at: 1500, updated_at: 9999, percent: 50, done: 500, total: 1000, rate: 20,
+  }
+  const res = currentTask({ [t1.id]: t1, [t2.id]: t2 })
+  assert.equal(res.running, 2)
+  assert.equal(res.task?.id, 'image-download-1', 'primary status bar task must not jump when second concurrent task emits a newer updated_at')
 })

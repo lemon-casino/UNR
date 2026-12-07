@@ -1,5 +1,5 @@
 import { Check, ChevronRight, CircleAlert, CircleCheck, CloudDownload, Copy, Disc3, FolderInput, HardDrive, LucideIcon, Package } from 'lucide-react'
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/wizard.gen'
 import '../i18n/domains/settings.gen'
 import { I18nKey, locText, parseAppError, t } from '../i18n'
@@ -288,11 +288,11 @@ const STEP_OF_FIELD: Record<string, number> = {
 }
 const stepOfIssue = (i: ValidationIssue) => STEP_OF_FIELD[i.field] ?? REVIEW_STEP
 
-// Step ① as large cards, one per way to get macOS (Parallels / UTM style).
-const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideIcon; title: I18nKey; sub: I18nKey }[] = [
+// Step ① as large cards, one per way to get macOS (Install Image first so cached local images are front and center).
+const SOURCES: { mode: 'installer' | 'offline' | 'apple' | 'disk'; icon: LucideIcon; title: I18nKey; sub: I18nKey }[] = [
+  { mode: 'installer', icon: Disc3, title: 'srcInstallerTitle', sub: 'srcInstallerSub' },
   { mode: 'offline', icon: Package, title: 'srcOfflineTitle', sub: 'srcOfflineSub' },
   { mode: 'apple', icon: CloudDownload, title: 'srcAppleTitle', sub: 'srcAppleSub' },
-  { mode: 'installer', icon: Disc3, title: 'srcInstallerTitle', sub: 'srcInstallerSub' },
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
@@ -383,13 +383,33 @@ export const CreateWizard: React.FC<Props> = ({
     start: true,
   }))
   const [cachedMarketISOs, setCachedMarketISOs] = useState<CachedOSImage[]>([])
+  const macSourceTouchedRef = useRef(!!draft?.opts)
+  const linuxFileTouchedRef = useRef(!!draft?.linuxISOPath)
   useEffect(() => {
     if (!isQemuBuiltinDriver) return
     let live = true
     api.ListCachedImages(isAndroidDriver ? 'android' : 'linux')
       .then((list) => {
         if (!live) return
-        setCachedMarketISOs((list ?? []).filter((x) => !x.partial && x.file_name.toLowerCase().endsWith('.iso')))
+        const ready = (list ?? []).filter((x) => !x.partial && x.file_name.toLowerCase().endsWith('.iso'))
+        setCachedMarketISOs(ready)
+        if (!linuxFileTouchedRef.current && ready.length > 0) {
+          const best = ready[0]
+          const slug = `${best.distro || best.os_kind}${best.version ? `-${best.version}` : ''}`
+            .toLowerCase()
+            .replace(/[^a-z0-9._-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+          setLinux((cur) => {
+            if (cur.source_mode !== 'iso' || cur.iso_path.trim()) return cur
+            const isDefaultName = cur.name.startsWith('linux-vm') || cur.name.startsWith('android-vm')
+            return {
+              ...cur,
+              iso_path: best.path,
+              name: isDefaultName && slug ? suggestUniqueVMName(slug, existingVMNames) : cur.name,
+            }
+          })
+          linuxFileTouchedRef.current = true
+        }
       })
       .catch(() => { if (live) setCachedMarketISOs([]) })
     return () => { live = false }
@@ -582,10 +602,64 @@ export const CreateWizard: React.FC<Props> = ({
   const [releases, setReleases] = useState<Release[] | null>(null)
   const [cached, setCached] = useState<CachedInstaller[]>([])
   const [releasesErr, setReleasesErr] = useState('')
+  const readyCachedMac = useMemo(() => {
+    const complete = cached.filter((c) => !c.partial && (c.kind === 'offline' || c.kind === 'online' || /\.(img|dmg)$/i.test(c.name)))
+    return [...complete].sort((a, b) => {
+      const ka = a.kind === 'offline' ? 0 : a.kind === 'online' ? 1 : 2
+      const kb = b.kind === 'offline' ? 0 : b.kind === 'online' ? 1 : 2
+      if (ka !== kb) return ka - kb
+      return (b.version ?? b.name).localeCompare(a.version ?? a.name, undefined, { numeric: true })
+    })
+  }, [cached])
+
+  // Always load local macOS installers when macOS driver is active so an already
+  // downloaded install image is prioritized automatically.
+  useEffect(() => {
+    if (isCustomDriver) return
+    let live = true
+    api.ListInstallers()
+      .then((l) => {
+        if (!live) return
+        const list = l ?? []
+        setCached(list)
+        if (!macSourceTouchedRef.current) {
+          const complete = list
+            .filter((c) => !c.partial && (c.kind === 'offline' || c.kind === 'online' || /\.(img|dmg)$/i.test(c.name)))
+            .sort((a, b) => {
+              const ka = a.kind === 'offline' ? 0 : a.kind === 'online' ? 1 : 2
+              const kb = b.kind === 'offline' ? 0 : b.kind === 'online' ? 1 : 2
+              if (ka !== kb) return ka - kb
+              return (b.version ?? b.name).localeCompare(a.version ?? a.name, undefined, { numeric: true })
+            })
+          if (complete.length > 0) {
+            const best = complete[0]
+            const isOfflineImg = best.kind === 'offline'
+            setOpts((cur) => {
+              if (cur.installer) return cur
+              return {
+                ...cur,
+                source_mode: 'installer',
+                installer: best.path,
+                macos: '',
+                offline: false,
+                ...(!networkTouched ? {
+                  network: !isOfflineImg,
+                  network_mode: isOfflineImg ? 'off' : 'nat',
+                  ...(isOfflineImg ? { ssh_port: 0 } : {}),
+                } : {}),
+              }
+            })
+            macSourceTouchedRef.current = true
+          }
+        }
+      })
+      .catch(() => {})
+    return () => { live = false }
+  }, [isCustomDriver])
+
   useEffect(() => {
     if (isCustomDriver || opts.source_mode !== 'offline' || releases) return
     let live = true
-    api.ListInstallers().then((l) => { if (live) setCached(l ?? []) }).catch(() => {})
     api.ListOfflineReleases()
       .then((list) => {
         if (!live) return
@@ -968,6 +1042,9 @@ export const CreateWizard: React.FC<Props> = ({
                         setErr('')
                         setLinuxReviewed(false)
                         setLinuxIssues([])
+                        if (id === BUILTIN_ANDROID_DRIVER || id === BUILTIN_LINUX_DRIVER) {
+                          linuxFileTouchedRef.current = false
+                        }
                         if (id === BUILTIN_ANDROID_DRIVER) {
                           setLin({
                             source_mode: 'iso',
@@ -1176,15 +1253,19 @@ export const CreateWizard: React.FC<Props> = ({
                       name="source"
                       checked={on}
                       onChange={() => {
+                        macSourceTouchedRef.current = true
                         setImportMode(false)
                         setErr('')
+                        const defaultCachedMac = s.mode === 'installer' && !opts.installer && readyCachedMac.length > 0 ? readyCachedMac[0] : null
+                        const wantsNetOff = s.mode === 'offline' || (defaultCachedMac?.kind === 'offline')
                         set({
                           source_mode: s.mode,
                           ...(!networkTouched ? {
-                            network: s.mode !== 'offline',
-                            network_mode: s.mode !== 'offline' ? 'nat' : 'off',
-                            ...(s.mode === 'offline' ? { ssh_port: 0 } : {}),
+                            network: !wantsNetOff,
+                            network_mode: wantsNetOff ? 'off' : 'nat',
+                            ...(wantsNetOff ? { ssh_port: 0 } : {}),
                           } : {}),
+                          ...(defaultCachedMac ? { installer: defaultCachedMac.path } : {}),
                           ...(s.mode === 'apple' ? { macos: 'tahoe' } : {}),
                           ...(s.mode === 'offline' ? { macos: releases?.[0]?.version ?? '' } : {}),
                         })
@@ -1193,7 +1274,12 @@ export const CreateWizard: React.FC<Props> = ({
                     <span className={`source-icon source-icon-${s.mode}`} aria-hidden="true"><Icon size={20} /></span>
                     <span className="source-title">
                       {tr(s.title)}
-                      {s.mode === 'offline' && <span className="badge badge-accent">{tr('recommendedBadge')}</span>}
+                      {s.mode === 'installer' && readyCachedMac.length > 0 && (
+                        <span className="badge badge-ok">{tr('installersDownloaded')}</span>
+                      )}
+                      {s.mode === 'offline' && readyCachedMac.length === 0 && (
+                        <span className="badge badge-accent">{tr('recommendedBadge')}</span>
+                      )}
                     </span>
                     <span className="source-sub">{tr(s.sub)}</span>
                   </label>
@@ -1257,18 +1343,53 @@ export const CreateWizard: React.FC<Props> = ({
                 const isInstaller = opts.source_mode === 'installer'
                 const file = (isInstaller ? opts.installer : opts.disk) ?? ''
                 return (
-                  <SetRow
-                    title={tr(isInstaller ? 'srcInstallerTitle' : 'srcDiskTitle')}
-                    desc={file ? <span className="mono path-text" title={file}>{file}</span> : tr('wizNoFile')}
-                    control={
-                      <Button onClick={() => (isInstaller
-                        ? pickFile('installer', '*.img;*.dmg')
-                        : pickFile('disk', '*.qcow2;*.img;*.vmdk;*.raw'))}
-                      >
-                        {tr('wizChooseFile')}
-                      </Button>
-                    }
-                  />
+                  <>
+                    <SetRow
+                      title={tr(isInstaller ? 'srcInstallerTitle' : 'srcDiskTitle')}
+                      desc={file ? <span className="mono path-text" title={file}>{file}</span> : tr('wizNoFile')}
+                      control={
+                        <Button onClick={() => (isInstaller
+                          ? pickFile('installer', '*.img;*.dmg')
+                          : pickFile('disk', '*.qcow2;*.img;*.vmdk;*.raw'))}
+                        >
+                          {tr('wizChooseFile')}
+                        </Button>
+                      }
+                    />
+                    {isInstaller && readyCachedMac.length > 0 && (
+                      <SetRow
+                        title={tr('imgMarketPickCachedMac')}
+                        desc={tr('imgMarketTitle')}
+                        control={
+                          <PopupSelect
+                            id="macos-cached-installer"
+                            label={tr('imgMarketPickCachedMac')}
+                            value={readyCachedMac.some((c) => c.path === opts.installer) ? (opts.installer ?? '') : ''}
+                            placeholder={tr('imgMarketPickCachedMac')}
+                            onChange={(val) => {
+                              const picked = readyCachedMac.find((c) => c.path === val)
+                              if (!picked) return
+                              macSourceTouchedRef.current = true
+                              const isOfflineImg = picked.kind === 'offline'
+                              set({
+                                installer: picked.path,
+                                ...(!networkTouched ? {
+                                  network: !isOfflineImg,
+                                  network_mode: isOfflineImg ? 'off' : 'nat',
+                                  ...(isOfflineImg ? { ssh_port: 0 } : {}),
+                                } : {}),
+                              })
+                            }}
+                            options={readyCachedMac.map((c) => ({
+                              value: c.path,
+                              label: `${c.title || c.name}${c.version ? ` ${c.version}` : ''}`,
+                              detail: `${(c.bytes / 1e9).toFixed(1)} GB${c.build ? ` · ${c.build}` : ''}`,
+                            }))}
+                          />
+                        }
+                      />
+                    )}
+                  </>
                 )
               })()}
               <SetRow

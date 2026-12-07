@@ -408,6 +408,7 @@
   "imgMarketAllDistros": "All distributions",
   "imgMarketSearchPlaceholder": "Filter by distribution, version, or edition…",
   "imgMarketCatalogTitle": "Official online images",
+  "imgMarketActiveDownloads": "Active downloads",
   "imgMarketCachedTitle": "Downloaded images",
   "imgMarketCachedEmpty": "No local images downloaded in this category yet",
   "imgMarketCatalogEmpty": "No matching OS images",
@@ -421,5 +422,6 @@
   "imgMarketOfficialSource": "Official mirror",
   "imgMarketCreateVM": "New VM",
   "imgMarketPickCached": "Pick from downloaded Image Market ISOs",
+  "imgMarketPickCachedMac": "Pick from downloaded macOS installers",
   "imgMarketPickCachedEmpty": "No cached ISOs in Image Market yet"
 }
