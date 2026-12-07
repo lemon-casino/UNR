@@ -15,7 +15,7 @@ import {
   WindowToggleMaximise as RawWindowToggleMaximise,
 } from '../wailsjs/runtime/runtime'
 import type {
-  ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
+  ActiveThemePayload, ADBProbeResult, AppState, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, PortConflict,
   PortForwardRule, ProvisionRequest, ProxyShareConfig, RemoteRuntime, RuntimeKindSpec, ScanReport,
   ShortcutRemapConfig, SSHProbeResult, Task, VMAffinityStatus, VMAffinityUpdate, VMFolderInfo, VMNetworkPlan, VMNetworkSettings, VMNetworkStatus,
@@ -166,6 +166,9 @@ export const api = {
   ApplyVMNetwork: boundGo.ApplyVMNetwork as (name: string, mode: string, uplink: string) => Promise<VMNetworkSettings>,
   InstallNpcap: boundGo.InstallNpcap as () => Promise<void>,
   ProbeVMSSH: boundGo.ProbeVMSSH as (name: string) => Promise<SSHProbeResult>,
+  ProbeVMADB: boundGo.ProbeVMADB as (name: string) => Promise<ADBProbeResult>,
+  SuggestADBPort: boundGo.SuggestADBPort as (excludeVM: string) => Promise<number>,
+  OpenADBTerminal: boundGo.OpenADBTerminal as (name: string) => Promise<void>,
   CheckVMPortConflict: boundGo.CheckVMPortConflict as (vmName: string, protocol: string, bindAddr: string, hostPort: number, excludeRuleID: string, checkSelfSSH: boolean) => Promise<PortConflict | null>,
   AddVMPortForward: boundGo.AddVMPortForward as (name: string, rule: PortForwardRule) => Promise<VMNetworkStatus>,
   UpdateVMPortForward: boundGo.UpdateVMPortForward as (name: string, rule: PortForwardRule) => Promise<VMNetworkStatus>,

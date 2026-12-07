@@ -91,13 +91,25 @@ func formatPortConflictMessage(loc i18n.Locale, c *vmstart.PortConflict) string 
 func (a *App) collectOtherVMPorts(ctx context.Context, excludeVM string) ([]vmstart.OtherVMPorts, map[int]bool) {
 	usedTCP := map[int]bool{}
 	var others []vmstart.OtherVMPorts
-	addVM := func(name, dir string, sshPort int) {
+	addVM := func(name, dir string, sshPort, adbPort int) {
 		if excludeVM != "" && strings.EqualFold(name, excludeVM) {
 			return
 		}
 		rules, _ := vmstart.ReadPortForwards(dir)
 		if sshPort > 0 {
 			usedTCP[sshPort] = true
+		}
+		if adbPort > 0 {
+			usedTCP[adbPort] = true
+			rules = append(rules, vmstart.PortForwardRule{
+				ID:        "adb-" + name,
+				Name:      "ADB",
+				Protocol:  "tcp",
+				BindAddr:  "127.0.0.1",
+				HostPort:  adbPort,
+				GuestPort: 5555,
+				Enabled:   true,
+			})
 		}
 		for _, r := range rules {
 			if r.Enabled && r.Protocol == "tcp" {
@@ -124,7 +136,7 @@ func (a *App) collectOtherVMPorts(ctx context.Context, excludeVM string) ([]vmst
 				if dir == "" {
 					dir = vm.Dir
 				}
-				addVM(vm.Name, dir, det.SSHPort)
+				addVM(vm.Name, dir, det.SSHPort, det.ADBPort)
 			}
 		}
 	}
@@ -134,7 +146,7 @@ func (a *App) collectOtherVMPorts(ctx context.Context, excludeVM string) ([]vmst
 		}
 		if drv, info, ok := a.resolveNonMacOSDriver(ctx, vm.Name); ok {
 			det := vmInfoToDetail(drv, info)
-			addVM(det.Name, det.Directory, det.SSHPort)
+			addVM(det.Name, det.Directory, det.SSHPort, det.ADBPort)
 		}
 	}
 	return others, usedTCP
@@ -290,6 +302,9 @@ func (a *App) buildVMNetworkStatus(ctx context.Context, loc i18n.Locale, d reims
 		if r.Enabled && r.Protocol == "tcp" {
 			usedTCP[r.HostPort] = true
 		}
+	}
+	if d.ADBPort > 0 {
+		usedTCP[d.ADBPort] = true
 	}
 
 	var activeUsernet []qmp.UsernetForward

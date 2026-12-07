@@ -407,6 +407,19 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	}
 }
 
+func resolveCLIDriverAlias(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "macos", "reims", "reims-macos":
+		return driver.BuiltinReimsMacOSDriverID
+	case "linux", "qemu-linux":
+		return driver.BuiltinQemuLinuxDriverID
+	case "android", "qemu-android":
+		return driver.BuiltinQemuAndroidDriverID
+	default:
+		return strings.TrimSpace(raw)
+	}
+}
+
 func resolveCLINonMacOSDriver(ctx context.Context, cfg *config.Config, name string) (driver.Driver, driver.VMInfo, func(), bool) {
 	mgr, router, err := openCLIPluginManager(cfg, false)
 	if err != nil || router == nil {
@@ -474,6 +487,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 							}
 							if gfx, ok := it.DriverData["graphics"]; ok {
 								row["graphics"] = gfx
+							}
+							if adbPort, ok := it.DriverData["adb_port"]; ok {
+								row["adb_port"] = adbPort
 							}
 						}
 						all = append(all, row)
@@ -808,7 +824,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	case "create":
 		// Handle non-macOS driver creation before requiring reims-vgpu runtime.
 		fs := flag.NewFlagSet("vm create", flag.ContinueOnError)
-		driverID := fs.String("driver", driver.BuiltinReimsMacOSDriverID, "Guest VM driver ID (default: builtin.driver.reims-macos)")
+		driverID := fs.String("driver", driver.BuiltinReimsMacOSDriverID, "Guest VM driver ID or alias: macos | linux | android (default: builtin.driver.reims-macos)")
 		dir := fs.String("dir", "", "Custom VM directory")
 		macos := fs.String("macos", "tahoe", "macOS version (e.g. tahoe)")
 		cpus := fs.Int("cpus", 8, "vCPU count")
@@ -821,14 +837,15 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
 		network := fs.Bool("network", true, "Enable virtual NAT network")
 		sshPort := fs.Int("ssh-port", 0, "Forward localhost TCP port to guest SSH (0 for off)")
+		adbPort := fs.Int("adb-port", 0, "Forward localhost TCP port to guest ADB 5555 (0 for off; Android driver)")
 		logs := fs.Bool("logs", true, "Keep graphics and serial logs")
 		guestLang := fs.String("guest-lang", opencore.DefaultGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 		isoPath := fs.String("iso", "", "Installer ISO path (non-macOS drivers)")
 		cloudImage := fs.String("cloud-image", "", "Cloud image path (.qcow2/.img) for Linux driver")
 		firmware := fs.String("firmware", "uefi", "Firmware mode: uefi | bios (non-macOS drivers)")
-		graphics := fs.String("graphics", "venus", "Graphics mode: venus | virgl | safe2d (non-macOS drivers)")
+		graphics := fs.String("graphics", "", "Graphics mode: venus | virgl | safe2d (non-macOS drivers; defaults to driver profile)")
 		hostmem := fs.String("hostmem", "4G", "Venus hostmem window size (e.g. 4G)")
-		resolution := fs.String("resolution", "", "Initial display resolution (e.g. 1920x1080)")
+		resolution := fs.String("resolution", "", "Initial display resolution (e.g. 1920x1080 or 720x1280)")
 		displays := fs.Int("displays", 1, "Display output count (1-4)")
 		borderless := fs.Bool("borderless", false, "Launch fullscreen")
 		ciUser := fs.String("cloud-init-user", "", "Cloud-Init username")
@@ -845,21 +862,28 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		visited := map[string]bool{}
 		fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 		name := fs.Arg(0)
-		if strings.TrimSpace(*driverID) != "" && *driverID != driver.BuiltinReimsMacOSDriverID {
+		resolvedDriver := resolveCLIDriverAlias(*driverID)
+		if resolvedDriver != driver.BuiltinReimsMacOSDriverID {
 			mgr, router, err := openCLIPluginManager(cfg, false)
 			if err != nil {
 				return err
 			}
 			defer mgr.Close()
-			drv, err := router.DriverByID(*driverID)
+			drv, err := router.DriverByID(resolvedDriver)
 			if err != nil {
 				return err
 			}
 			optsMap := map[string]any{
-				"firmware": *firmware,
-				"graphics": *graphics,
-				"hostmem":  *hostmem,
-				"network":  *network,
+				"network": *network,
+			}
+			if visited["firmware"] {
+				optsMap["firmware"] = *firmware
+			}
+			if visited["graphics"] && strings.TrimSpace(*graphics) != "" {
+				optsMap["graphics"] = strings.TrimSpace(*graphics)
+			}
+			if visited["hostmem"] {
+				optsMap["hostmem"] = *hostmem
 			}
 			if strings.TrimSpace(*disk) != "" {
 				optsMap["disk_path"] = strings.TrimSpace(*disk)
@@ -890,6 +914,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			}
 			if visited["ssh-port"] {
 				optsMap["ssh_port"] = *sshPort
+			}
+			if visited["adb-port"] {
+				optsMap["adb_port"] = *adbPort
 			}
 			if strings.TrimSpace(*isoPath) != "" {
 				optsMap["iso_path"] = strings.TrimSpace(*isoPath)
@@ -943,6 +970,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		isoPath := fs.String("iso", "", "Installer ISO path")
 		networkFlag := fs.String("network", "", "Enable or disable NAT network (true/false)")
 		sshPortFlag := fs.Int("ssh-port", -1, "Forward localhost TCP port to guest SSH (0 to disable)")
+		adbPortFlag := fs.Int("adb-port", -1, "Forward localhost TCP port to guest ADB 5555 (0 to disable)")
 		extraArgs := fs.String("extra-args", "", "Extra QEMU arguments")
 		// Accept macOS flags silently in this pre-check so Parse does not error on macOS VMs.
 		diskCacheFlag := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
@@ -980,6 +1008,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 				}
 				if visited["ssh-port"] && *sshPortFlag >= 0 {
 					changes["ssh_port"] = *sshPortFlag
+				}
+				if visited["adb-port"] && *adbPortFlag >= 0 {
+					changes["adb_port"] = *adbPortFlag
 				}
 				if visited["network"] {
 					low := strings.ToLower(strings.TrimSpace(*networkFlag))

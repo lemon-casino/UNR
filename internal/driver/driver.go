@@ -21,6 +21,8 @@ const (
 	BuiltinReimsMacOSDriverID = "builtin.driver.reims-macos"
 	// BuiltinQemuLinuxDriverID is the built-in VirtIO-GPU Linux driver.
 	BuiltinQemuLinuxDriverID = "builtin.driver.qemu-linux"
+	// BuiltinQemuAndroidDriverID is the built-in VirtIO-GPU Android (x86-64) driver.
+	BuiltinQemuAndroidDriverID = "builtin.driver.qemu-android"
 	// OwnerMarkerFile persists the owning driver ID inside a VM directory.
 	OwnerMarkerFile = ".lemon-unr-driver"
 )
@@ -229,16 +231,24 @@ func (rt *Router) Drivers() []Driver {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].ID() == BuiltinReimsMacOSDriverID {
-			return true
+		rank := func(id string) int {
+			switch id {
+			case BuiltinReimsMacOSDriverID:
+				return 0
+			case BuiltinQemuLinuxDriverID:
+				return 1
+			case BuiltinQemuAndroidDriverID:
+				return 2
+			default:
+				if strings.HasPrefix(id, "builtin.") {
+					return 3
+				}
+				return 4
+			}
 		}
-		if out[j].ID() == BuiltinReimsMacOSDriverID {
-			return false
-		}
-		bi := strings.HasPrefix(out[i].ID(), "builtin.")
-		bj := strings.HasPrefix(out[j].ID(), "builtin.")
-		if bi != bj {
-			return bi
+		ri, rj := rank(out[i].ID()), rank(out[j].ID())
+		if ri != rj {
+			return ri < rj
 		}
 		return out[i].ID() < out[j].ID()
 	})

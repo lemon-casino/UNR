@@ -1,5 +1,25 @@
 export namespace app {
 	
+	export class ADBProbeResult {
+	    status: string;
+	    port: number;
+	    banner?: string;
+	    adb_available: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ADBProbeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.port = source["port"];
+	        this.banner = source["banner"];
+	        this.adb_available = source["adb_available"];
+	        this.error = source["error"];
+	    }
+	}
 	export class AppState {
 	    quit_mode?: string;
 	    config?: config.Config;
@@ -3215,6 +3235,7 @@ export namespace reims {
 	    network_summary: string;
 	    network_mode: string;
 	    ssh_port: number;
+	    adb_port?: number;
 	    logs: boolean;
 	    log_level: string;
 	    stop_timeout: number;
@@ -3275,6 +3296,7 @@ export namespace reims {
 	        this.network_summary = source["network_summary"];
 	        this.network_mode = source["network_mode"];
 	        this.ssh_port = source["ssh_port"];
+	        this.adb_port = source["adb_port"];
 	        this.logs = source["logs"];
 	        this.log_level = source["log_level"];
 	        this.stop_timeout = source["stop_timeout"];
@@ -3351,6 +3373,8 @@ export namespace reims {
 	    existing_name?: string;
 	    name_taken: boolean;
 	    detected_disk_file?: string;
+	    driver_id?: string;
+	    os_kind?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new VMFolderInfo(source);
@@ -3387,6 +3411,8 @@ export namespace reims {
 	        this.existing_name = source["existing_name"];
 	        this.name_taken = source["name_taken"];
 	        this.detected_disk_file = source["detected_disk_file"];
+	        this.driver_id = source["driver_id"];
+	        this.os_kind = source["os_kind"];
 	    }
 	}
 	export class VMListItem {

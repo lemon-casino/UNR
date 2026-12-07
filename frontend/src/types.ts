@@ -124,6 +124,10 @@ export type SSHProbeStatus = 'off' | 'stopped' | 'port_closed' | 'guest_ssh_disa
 export type SSHProbeResult = Omit<Model<app.SSHProbeResult>, 'status'> & {
   status: SSHProbeStatus
 }
+export type ADBProbeStatus = 'off' | 'stopped' | 'port_closed' | 'guest_adb_disabled' | 'auth_required' | 'ready'
+export type ADBProbeResult = Omit<Model<app.ADBProbeResult>, 'status'> & {
+  status: ADBProbeStatus
+}
 export type VMNetworkStatus = Omit<Model<app.VMNetworkStatus>, 'ssh_conflict' | 'port_forwards' | 'proxy_share'> & {
   ssh_conflict?: PortConflict | null
   port_forwards: PortForwardItem[] | null

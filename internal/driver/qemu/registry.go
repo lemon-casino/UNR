@@ -153,12 +153,20 @@ func InspectVMFolder(dir string, loc i18n.Locale) (reims.VMFolderInfo, bool) {
 	if driverID == "" {
 		driverID = driver.ReadOwnerDriver(cleanDir)
 	}
-	if driverID == "" {
-		driverID = driver.BuiltinQemuLinuxDriverID
-	}
 	osKind := strings.TrimSpace(vmCfg.OSKind)
+	if driverID == "" || driverID == driver.BuiltinReimsMacOSDriverID {
+		if strings.EqualFold(osKind, "android") {
+			driverID = driver.BuiltinQemuAndroidDriverID
+		} else {
+			driverID = driver.BuiltinQemuLinuxDriverID
+		}
+	}
 	if osKind == "" {
-		osKind = "linux"
+		if driverID == driver.BuiltinQemuAndroidDriverID {
+			osKind = "android"
+		} else {
+			osKind = "linux"
+		}
 	}
 	info.DriverID = driverID
 	info.OSKind = osKind
@@ -285,7 +293,11 @@ func ImportExternalVMFolder(vmsRoot, dir, name string) (string, func(), error) {
 	}
 	driverID := strings.TrimSpace(vmCfg.DriverID)
 	if driverID == "" {
-		driverID = driver.BuiltinQemuLinuxDriverID
+		if strings.EqualFold(strings.TrimSpace(vmCfg.OSKind), "android") {
+			driverID = driver.BuiltinQemuAndroidDriverID
+		} else {
+			driverID = driver.BuiltinQemuLinuxDriverID
+		}
 	}
 	if driver.ReadOwnerDriver(cleanDir) == "" {
 		if werr := driver.WriteOwnerDriver(cleanDir, driverID); werr != nil {

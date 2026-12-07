@@ -390,6 +390,10 @@ export function ListSnapshots(arg1) {
   return window['go']['app']['App']['ListSnapshots'](arg1);
 }
 
+export function OpenADBTerminal(arg1) {
+  return window['go']['app']['App']['OpenADBTerminal'](arg1);
+}
+
 export function OpenProcessorScheduling() {
   return window['go']['app']['App']['OpenProcessorScheduling']();
 }
@@ -452,6 +456,10 @@ export function PrepareVMProvision(arg1, arg2) {
 
 export function PreviewCreate(arg1) {
   return window['go']['app']['App']['PreviewCreate'](arg1);
+}
+
+export function ProbeVMADB(arg1) {
+  return window['go']['app']['App']['ProbeVMADB'](arg1);
 }
 
 export function ProbeVMSSH(arg1) {
@@ -640,6 +648,10 @@ export function StartVM(arg1) {
 
 export function StopVM(arg1, arg2) {
   return window['go']['app']['App']['StopVM'](arg1, arg2);
+}
+
+export function SuggestADBPort(arg1) {
+  return window['go']['app']['App']['SuggestADBPort'](arg1);
 }
 
 export function SuggestDataRoots() {

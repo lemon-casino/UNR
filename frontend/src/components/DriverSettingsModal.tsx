@@ -5,6 +5,7 @@ import '../i18n/domains/settings.gen'
 import '../i18n/domains/wizard.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
 import {
+  adbCommand,
   LINUX_ENABLE_SSH_CMD,
   MEMORY_MARKS,
   memorySafeLimitGB,
@@ -15,6 +16,7 @@ import {
   sshCommand,
 } from '../lib/format'
 import {
+  ADBProbeResult,
   DiskCache,
   DriverSummary,
   DriveShareSettings,
@@ -72,6 +74,13 @@ const CATS: { id: Cat; label: I18nKey; icon: LucideIcon }[] = [
 ]
 
 const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '2560x1440', '2560x1600', '3840x2160'] as const
+const ANDROID_RES_PRESETS: { value: string; label: I18nKey }[] = [
+  { value: '1280x720', label: 'androidResTablet1280' },
+  { value: '1920x1080', label: 'androidResTablet1920' },
+  { value: '720x1280', label: 'androidResPhone720' },
+  { value: '1080x1920', label: 'androidResPhone1080' },
+  { value: '540x960', label: 'androidResPhone540' },
+]
 
 interface QemuForm {
   cpus: number
@@ -85,6 +94,7 @@ interface QemuForm {
   disk_cache: DiskCache
   iso_path: string
   ssh_port: number
+  adb_port: number
   audio: boolean
   clipboard: boolean
   extra_args: string
@@ -104,6 +114,7 @@ const FIELD_CAT: Record<QemuField, Cat> = {
   borderless: 'display',
   disk_cache: 'storage',
   ssh_port: 'storage',
+  adb_port: 'storage',
   audio: 'input',
   clipboard: 'input',
   extra_args: 'advanced',
@@ -117,12 +128,14 @@ function normalizeDiskCache(raw: unknown): DiskCache {
 }
 
 function buildQemuBaseline(detail: VMDetail): QemuForm {
+  const isAndroid = detail.os_kind === 'android'
   const fwRaw = String(detail.firmware || detail.driver_data?.firmware || 'uefi').toLowerCase()
-  const gfxRaw = String(detail.driver_data?.graphics || detail.graphics || 'venus').toLowerCase()
+  const gfxRaw = String(detail.driver_data?.graphics || detail.graphics || (isAndroid ? 'virgl' : 'venus')).toLowerCase()
   const hmRaw = String(detail.driver_data?.hostmem || '4G').toUpperCase()
   const resRaw = String(detail.driver_data?.resolution ?? detail.resolution ?? '').trim().toLowerCase()
   const dispRaw = Number(detail.driver_data?.displays ?? detail.displays ?? 1)
   const displays = Number.isFinite(dispRaw) && dispRaw >= 1 && dispRaw <= 4 ? Math.round(dispRaw) : 1
+  const adbRaw = Number(detail.adb_port ?? detail.driver_data?.adb_port ?? 0)
   return {
     cpus: detail.cpus || 4,
     memory: detail.memory || '4G',
@@ -135,6 +148,7 @@ function buildQemuBaseline(detail: VMDetail): QemuForm {
     disk_cache: normalizeDiskCache(detail.driver_data?.disk_cache ?? detail.disk_cache),
     iso_path: detail.installer_path || String(detail.driver_data?.iso_path || ''),
     ssh_port: detail.ssh_port ?? 0,
+    adb_port: Number.isFinite(adbRaw) && adbRaw > 0 ? Math.round(adbRaw) : 0,
     audio: detail.audio ?? true,
     clipboard: Boolean(detail.driver_data?.clipboard ?? true),
     extra_args: detail.extra_args || '',
@@ -159,6 +173,12 @@ export const DriverSettingsModal: React.FC<Props> = ({
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const isBuiltinQemu = (detail.driver_id ?? '').startsWith('builtin.driver.qemu-')
+  const isAndroid = detail.os_kind === 'android'
+  const caps = detail.capabilities ?? []
+  const hasCap = (c: string) => caps.includes(c)
+  const hasGuestTools = hasCap('guest_tools')
+  const hasSSH = hasCap('ssh')
+  const hasADB = hasCap('adb')
 
   // Built-in QEMU driver (Linux, etc.): macOS-aligned 6-category split modal.
   const base = useMemo(() => buildQemuBaseline(detail), [detail])
@@ -189,12 +209,15 @@ export const DriverSettingsModal: React.FC<Props> = ({
   const folderBusyRef = useRef(false)
   const folderOpSeqRef = useRef(0)
 
-  // Network status: SSH probe, MAC, custom port forwards, host proxy share.
+  // Network status: SSH/ADB probe, MAC, custom port forwards, host proxy share.
   const [netStatus, setNetStatus] = useState<VMNetworkStatus | null>(null)
   const [macReveal, setMacReveal] = useState(false)
   const [sshLiveConflict, setSshLiveConflict] = useState<PortConflict | null>(null)
   const [sshProbe, setSshProbe] = useState<SSHProbeResult | null>(null)
   const [sshProbeBusy, setSshProbeBusy] = useState(false)
+  const [adbLiveConflict, setAdbLiveConflict] = useState<PortConflict | null>(null)
+  const [adbProbe, setAdbProbe] = useState<ADBProbeResult | null>(null)
+  const [adbProbeBusy, setAdbProbeBusy] = useState(false)
   const [portFwdBusy, setPortFwdBusy] = useState(false)
   const [portFwdErr, setPortFwdErr] = useState('')
   const [portFwdOpen, setPortFwdOpen] = useState(false)
@@ -267,7 +290,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
   }
 
   useEffect(() => {
-    if (!isBuiltinQemu) return
+    if (!isBuiltinQemu || !hasGuestTools) return
     let active = true
     folderOpSeqRef.current += 1
     folderBusyRef.current = false
@@ -284,13 +307,14 @@ export const DriverSettingsModal: React.FC<Props> = ({
       .then((settings) => { if (active) setFolderSettings(settings) })
       .catch((e) => { if (active) setFolderErr(formatFolderError(e)) })
     return () => { active = false }
-  }, [isBuiltinQemu, detail.name])
+  }, [isBuiltinQemu, hasGuestTools, detail.name])
 
   useEffect(() => {
     if (!isBuiltinQemu) return
     let active = true
     setMacReveal(false)
     setSshProbe(null)
+    setAdbProbe(null)
     setPortFwdErr('')
     setProxyErr('')
     api.GetVMNetworkStatus(detail.name)
@@ -301,7 +325,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
       })
       .catch(() => {})
     return () => { active = false }
-  }, [isBuiltinQemu, detail.name, running, detail.network, detail.network_mode, detail.ssh_port])
+  }, [isBuiltinQemu, detail.name, running, detail.network, detail.network_mode, detail.ssh_port, detail.adb_port])
 
   const netMode = (detail.network_mode || (detail.network ? 'nat' : 'off')) as 'off' | 'nat' | 'bridge'
   const natEnabled = detail.network && netMode !== 'bridge'
@@ -326,6 +350,27 @@ export const DriverSettingsModal: React.FC<Props> = ({
       window.clearTimeout(timer)
     }
   }, [isBuiltinQemu, detail.name, natEnabled, form.ssh_port, base.ssh_port, netStatus])
+
+  useEffect(() => {
+    if (!isBuiltinQemu || !hasADB || !natEnabled || form.adb_port <= 0) {
+      setAdbLiveConflict(null)
+      return
+    }
+    if (form.adb_port === base.adb_port) {
+      setAdbLiveConflict(null)
+      return
+    }
+    let active = true
+    const timer = window.setTimeout(() => {
+      api.CheckVMPortConflict(detail.name, 'tcp', '127.0.0.1', form.adb_port, '', true)
+        .then((c) => { if (active) setAdbLiveConflict(c ?? null) })
+        .catch(() => {})
+    }, 220)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [isBuiltinQemu, hasADB, detail.name, natEnabled, form.adb_port, base.adb_port])
 
   useEffect(() => {
     if (!portFwdOpen || pfHostPort < 1 || pfHostPort > 65535) {
@@ -503,6 +548,19 @@ export const DriverSettingsModal: React.FC<Props> = ({
     }
   }
 
+  const handleProbeADB = async () => {
+    if (adbProbeBusy) return
+    setAdbProbeBusy(true)
+    try {
+      const res = await api.ProbeVMADB(detail.name)
+      setAdbProbe(res)
+    } catch (e) {
+      setAdbProbe({ status: 'port_closed', port: detail.adb_port ?? form.adb_port, adb_available: false, error: parseAppError(e).summary })
+    } finally {
+      setAdbProbeBusy(false)
+    }
+  }
+
   const openAddPortForward = () => {
     setPfModalErr('')
     setPfConflict(null)
@@ -662,14 +720,23 @@ export const DriverSettingsModal: React.FC<Props> = ({
   const realGPUs = (host.gpus ?? []).filter((g) => g.kind !== 'virtual')
   const hasNvidiaGPU = realGPUs.some((g) => /nvidia/i.test(g.name) || g.vendor_id?.toLowerCase().replace(/^0x/, '') === '10de')
   const diskSummary = String(detail.driver_data?.disk_size || '')
-  const sshOn = natEnabled && form.ssh_port > 0
-  const resOptions = [
-    { value: '', label: tr('linuxResDefault') },
-    ...LINUX_RES_PRESETS.map((r) => ({ value: r, label: r.replace('x', ' × ') })),
-    ...(form.resolution && !LINUX_RES_PRESETS.includes(form.resolution as typeof LINUX_RES_PRESETS[number])
-      ? [{ value: form.resolution, label: form.resolution.replace('x', ' × ') }]
-      : []),
-  ]
+  const sshOn = hasSSH && natEnabled && form.ssh_port > 0
+  const adbOn = hasADB && natEnabled && form.adb_port > 0
+  const resOptions = isAndroid
+    ? [
+        { value: '', label: tr('linuxResDefault') },
+        ...ANDROID_RES_PRESETS.map((p) => ({ value: p.value, label: tr(p.label) })),
+        ...(form.resolution && !ANDROID_RES_PRESETS.some((p) => p.value === form.resolution)
+          ? [{ value: form.resolution, label: form.resolution.replace('x', ' × ') }]
+          : []),
+      ]
+    : [
+        { value: '', label: tr('linuxResDefault') },
+        ...LINUX_RES_PRESETS.map((r) => ({ value: r, label: r.replace('x', ' × ') })),
+        ...(form.resolution && !LINUX_RES_PRESETS.includes(form.resolution as typeof LINUX_RES_PRESETS[number])
+          ? [{ value: form.resolution, label: form.resolution.replace('x', ' × ') }]
+          : []),
+      ]
   const cacheDesc = form.disk_cache === 'writeback'
     ? tr('diskCacheDescWriteback')
     : form.disk_cache === 'none'
@@ -683,7 +750,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
       <SetGroup>
         <SetRow
           title={tr('linuxFirmwareTitle')}
-          desc={tr('linuxFirmwareHint')}
+          desc={tr(isAndroid ? 'androidFirmwareHint' : 'linuxFirmwareHint')}
           dirty={isDirty('firmware')}
           onReset={() => set('firmware', base.firmware)}
           error={issueOf('firmware')}
@@ -794,11 +861,17 @@ export const DriverSettingsModal: React.FC<Props> = ({
         <SetRow
           title={tr('graphicsBackend')}
           desc={tr(
-            form.graphics === 'venus'
-              ? 'linuxGfxVenusDesc'
-              : form.graphics === 'virgl'
-                ? 'linuxGfxVirglDesc'
-                : 'linuxGfxSafe2dDesc',
+            isAndroid
+              ? (form.graphics === 'virgl'
+                ? 'androidGfxVirglRecDesc'
+                : form.graphics === 'venus'
+                  ? 'androidGfxVenusExpDesc'
+                  : 'linuxGfxSafe2dDesc')
+              : (form.graphics === 'venus'
+                ? 'linuxGfxVenusDesc'
+                : form.graphics === 'virgl'
+                  ? 'linuxGfxVirglDesc'
+                  : 'linuxGfxSafe2dDesc'),
           )}
           dirty={isDirty('graphics')}
           onReset={() => set('graphics', base.graphics)}
@@ -808,11 +881,17 @@ export const DriverSettingsModal: React.FC<Props> = ({
               label={tr('graphicsBackend')}
               value={form.graphics}
               onChange={(v) => set('graphics', v)}
-              options={[
-                { value: 'venus', label: tr('linuxGfxVenusShort') },
-                { value: 'virgl', label: tr('linuxGfxVirglShort') },
-                { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
-              ]}
+              options={isAndroid
+                ? [
+                    { value: 'virgl', label: tr('linuxGfxVirglShort') },
+                    { value: 'venus', label: tr('linuxGfxVenusShort') },
+                    { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
+                  ]
+                : [
+                    { value: 'venus', label: tr('linuxGfxVenusShort') },
+                    { value: 'virgl', label: tr('linuxGfxVirglShort') },
+                    { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
+                  ]}
             />
           }
         />
@@ -839,7 +918,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
         />
         <SetRow
           title={tr('resolution')}
-          desc={tr('linuxResHint')}
+          desc={tr(isAndroid ? 'androidResHint' : 'linuxResHint')}
           dirty={isDirty('resolution')}
           onReset={() => set('resolution', base.resolution)}
           error={issueOf('resolution')}
@@ -897,7 +976,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
         <SetGroup title={tr('driverDiskResizeTitle')}>
           <SetRow
             title={tr('diskSize')}
-            desc={running ? tr('stopBeforeDiskOp') : [diskSummary, tr('linuxDiskResizeHint')].filter(Boolean).join(' · ')}
+            desc={running ? tr('stopBeforeDiskOp') : [diskSummary, tr(isAndroid ? 'androidDiskResizeHint' : 'linuxDiskResizeHint')].filter(Boolean).join(' · ')}
             control={
               <div className="hstack">
                 <input
@@ -944,6 +1023,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
           />
         </SetGroup>
 
+        {hasGuestTools && (
         <SetGroup title={tr('driveShareTitle')} note={tr('driveShareReadOnly')}>
           <SetRow
             title={tr('driveShareMaster')}
@@ -986,7 +1066,9 @@ export const DriverSettingsModal: React.FC<Props> = ({
             <SetValue title={tr('driveShareTitle')} value={tr('driveShareNoDrives')} />
           )}
         </SetGroup>
+        )}
 
+        {hasGuestTools && (
         <SetGroup title={tr('folderShareTitle')} note={tr('folderShareNote')}>
           <SetRow
             title={tr('folderShareAddTitle')}
@@ -1058,6 +1140,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
             )
           })}
         </SetGroup>
+        )}
 
         <VMNetworkSettings
           name={detail.name}
@@ -1070,6 +1153,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
         />
 
         <SetGroup title={tr('catNetwork')}>
+          {hasSSH && (
           <SetRow
             title={tr('sshForward')}
             desc={
@@ -1165,6 +1249,90 @@ export const DriverSettingsModal: React.FC<Props> = ({
               </div>
             }
           />
+          )}
+          {hasADB && (
+          <SetRow
+            title={tr('androidAdbForward')}
+            desc={
+              adbOn ? (
+                <div className="stack-1">
+                  <span className="net-cmd-inline">
+                    <code className="inline-code">{adbCommand(form.adb_port)}</code>
+                    {onCopy && (
+                      <IconButton
+                        small
+                        label={tr('copy')}
+                        icon={<Copy size={13} />}
+                        onClick={() => onCopy(adbCommand(form.adb_port))}
+                      />
+                    )}
+                    {running && natEnabled && (detail.adb_port ?? 0) > 0 && !isDirty('adb_port') && (
+                      <Button
+                        variant="ghost"
+                        icon={<Activity size={13} aria-hidden="true" />}
+                        busy={adbProbeBusy}
+                        onClick={() => void handleProbeADB()}
+                      >
+                        {tr('adbProbeBtn')}
+                      </Button>
+                    )}
+                  </span>
+                  {adbLiveConflict?.message && <div className="warn-text">{adbLiveConflict.message}</div>}
+                  {adbProbe && (
+                    <div className="stack-1">
+                      <span className="net-cmd-inline">
+                        <span className={`conn-status is-${adbProbe.status === 'ready' ? 'ok' : adbProbe.status === 'auth_required' ? 'warn' : adbProbe.status === 'stopped' ? 'idle' : 'err'}`}>
+                          <span className="conn-status-dot" aria-hidden="true" />
+                          {adbProbe.status === 'ready'
+                            ? tr('adbStatusReady')
+                            : adbProbe.status === 'auth_required'
+                              ? tr('adbStatusAuth')
+                              : adbProbe.status === 'stopped'
+                                ? tr('adbStatusPending')
+                                : tr('adbStatusClosed')}
+                        </span>
+                        <span className={adbProbe.status === 'ready' ? 'ok-text' : 'warn-text'}>
+                          {adbProbe.status === 'ready'
+                            ? tr('adbProbeReady', { banner: adbProbe.banner || 'adbd' })
+                            : adbProbe.status === 'auth_required'
+                              ? tr('adbProbeAuth')
+                              : adbProbe.status === 'guest_adb_disabled'
+                                ? tr('adbProbeGuestOff')
+                                : adbProbe.status === 'stopped'
+                                  ? tr('adbProbeStopped', { port: adbProbe.port || form.adb_port })
+                                  : tr('adbProbePortClosed', { port: adbProbe.port || form.adb_port })}
+                        </span>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : tr('androidAdbOffDesc')
+            }
+            disabled={!natEnabled}
+            reason={tr(netMode === 'bridge' ? 'adbNeedsNAT' : 'sshNeedsNetwork')}
+            dirty={isDirty('adb_port')}
+            onReset={() => set('adb_port', base.adb_port)}
+            error={issueOf('adb_port')}
+            control={
+              <div className="hstack">
+                {adbOn && (
+                  <NumberField live label={tr('androidAdbPort')} value={form.adb_port} min={1024} max={65535} onChange={(v) => set('adb_port', v)} />
+                )}
+                <Switch
+                  label={tr('androidAdbForward')}
+                  checked={adbOn}
+                  onChange={(on) => {
+                    if (!on) { set('adb_port', 0); return }
+                    set('adb_port', base.adb_port > 0 ? base.adb_port : 5555)
+                    void api.SuggestADBPort(detail.name).then((p) => {
+                      if (p > 0) set('adb_port', p)
+                    }).catch(() => {})
+                  }}
+                />
+              </div>
+            }
+          />
+          )}
           {netStatus?.mac_address && (
             <SetValue
               title={tr('networkMacLabel')}
@@ -1383,6 +1551,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
                   )}
                 </>
               )}
+              {hasGuestTools && (
               <SetRow
                 title={tr('proxyShareAutoShell')}
                 desc={tr('proxyShareAutoShellDesc')}
@@ -1396,6 +1565,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
                   />
                 }
               />
+              )}
             </>
           )}
         </SetGroup>

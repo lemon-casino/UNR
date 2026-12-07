@@ -348,5 +348,20 @@
   "gtDialogLinuxStep2Title": "在 Linux 终端运行安装命令",
   "gtDialogLinuxStep2Desc": "打开 Linux 终端执行下方命令（会自动定位 LEMONTOOLS、配置剪贴板互通、拖拽传文件与 ~/Lemon-Shared 共享目录）：",
   "gtDialogLinuxUpToDateDesc": "剪贴板互通、跨桌面拖拽、~/Lemon-Shared 共享目录、防休眠、宿主代理同步、宿主机 DNS 与自定义共享目录均已可用。",
-  "gtDialogAttachLive": "挂载工具盘"
+  "gtDialogAttachLive": "挂载工具盘",
+  "specNetADBTip": "与宿主共享网络连接，ADB 端口 {port}",
+  "adbTitle": "ADB",
+  "adbStatusReady": "5555 已通",
+  "adbStatusAuth": "待授权",
+  "adbStatusClosed": "未就绪",
+  "adbStatusPending": "待检测",
+  "adbCheckBtn": "检测",
+  "adbOpenTerminal": "ADB 终端",
+  "adbStatusReadyTip": "ADB 已就绪：{banner}",
+  "adbStatusAuthTip": "Android adbd 已在线，首次执行 adb connect 需在 Android 屏幕点击允许调试授权",
+  "adbStatusGuestOffTip": "宿主机已转发至 5555，但 Android 尚未就绪（开机中或未启用网络 ADB 调试）",
+  "adbStatusPortClosedTip": "宿主机端口 {port} 未监听，重启虚拟机后生效",
+  "adbStatusIdleTip": "点击检测以探测 Android 5555 端口（支持 adb connect / scrcpy / Android Studio）",
+  "adbInstallCliHint": "未检测到本机 adb 命令，可执行 winget install Google.PlatformTools 安装",
+  "failADB": "打开 ADB 终端失败"
 }

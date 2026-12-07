@@ -165,7 +165,7 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		// Phase 0 real-host verified NVIDIA Wayland fix: disable winq-emu's
 		// synthetic dma-buf shim on NVIDIA hosts so GNOME/Mutter Wayland does
 		// not deadlock while still using zero-copy GL_EXT_memory_object_win32.
-		if profile.OSKind == "linux" && HasNVIDIAGPU(hostRep) && !strings.EqualFold(os.Getenv("LEMON_UNR_WINQ_DMABUF_SHIM"), "on") {
+		if (profile.OSKind == "linux" || profile.OSKind == "android") && HasNVIDIAGPU(hostRep) && !strings.EqualFold(os.Getenv("LEMON_UNR_WINQ_DMABUF_SHIM"), "on") {
 			spec.Env["WINQ_DMABUF_SHIM_OFF"] = "1"
 		}
 	case "virgl":
@@ -239,6 +239,9 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		netdev := "user,id=net0"
 		if vmCfg.SSHPort > 0 {
 			netdev += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:22", vmCfg.SSHPort)
+		}
+		if vmCfg.ADBPort > 0 {
+			netdev += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:5555", vmCfg.ADBPort)
 		}
 		nic := "virtio-net-pci,netdev=net0"
 		if mac, merr := NormalizeMAC(vmCfg.MACAddress); merr == nil && mac != "" {

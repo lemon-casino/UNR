@@ -127,6 +127,7 @@ type VMDetail struct {
 	NetworkSummary         string `json:"network_summary"`
 	NetworkMode            string `json:"network_mode"`
 	SSHPort                int    `json:"ssh_port"`
+	ADBPort                int    `json:"adb_port,omitempty"`
 	Logs                   bool   `json:"logs"`
 	LogLevel               string `json:"log_level"`
 	StopTimeout            int    `json:"stop_timeout"`

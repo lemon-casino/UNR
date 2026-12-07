@@ -8,22 +8,24 @@ import (
 	"testing"
 )
 
-func TestLinuxIconEmbeddedAndValidICO(t *testing.T) {
-	if !Has("linux") || !Has("Linux") {
-		t.Fatal("expected embedded linux icon")
-	}
+func TestLinuxAndAndroidIconsEmbeddedAndValidICO(t *testing.T) {
 	if Has("macos") || Has("") {
 		t.Fatal("macos and empty osKind should not override runtime icon")
 	}
-	raw, ok := Bytes("linux")
-	if !ok || len(raw) < 22 {
-		t.Fatalf("unexpected linux icon payload: ok=%v len=%d", ok, len(raw))
-	}
-	reserved := binary.LittleEndian.Uint16(raw[0:2])
-	typ := binary.LittleEndian.Uint16(raw[2:4])
-	count := binary.LittleEndian.Uint16(raw[4:6])
-	if reserved != 0 || typ != 1 || count < 4 {
-		t.Fatalf("invalid ICO header: reserved=%d type=%d count=%d", reserved, typ, count)
+	for _, kind := range []string{"linux", "android"} {
+		if !Has(kind) {
+			t.Fatalf("expected embedded %s icon", kind)
+		}
+		raw, ok := Bytes(kind)
+		if !ok || len(raw) < 22 {
+			t.Fatalf("unexpected %s icon payload: ok=%v len=%d", kind, ok, len(raw))
+		}
+		reserved := binary.LittleEndian.Uint16(raw[0:2])
+		typ := binary.LittleEndian.Uint16(raw[2:4])
+		count := binary.LittleEndian.Uint16(raw[4:6])
+		if reserved != 0 || typ != 1 || count < 4 {
+			t.Fatalf("invalid %s ICO header: reserved=%d type=%d count=%d", kind, reserved, typ, count)
+		}
 	}
 }
 

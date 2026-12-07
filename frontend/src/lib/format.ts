@@ -183,6 +183,10 @@ export function sshCommand(port: number, user?: string): string {
   return u ? `ssh -p ${port} ${u}@127.0.0.1` : `ssh -p ${port} 127.0.0.1`
 }
 
+export function adbCommand(port: number): string {
+  return `adb connect 127.0.0.1:${port}`
+}
+
 /** Single-line macOS Terminal command to enable and start sshd on TCP port 22. */
 export const MACOS_ENABLE_SSH_CMD =
   "sudo sh -c 'launchctl enable system/com.openssh.sshd && (launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || launchctl kickstart -k system/com.openssh.sshd)'"

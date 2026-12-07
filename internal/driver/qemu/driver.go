@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,6 +46,11 @@ func NewDriver(profile OSProfile, getConfig func() config.Config) *Driver {
 // NewLinuxDriver constructs the built-in Linux VirtIO-GPU driver.
 func NewLinuxDriver(getConfig func() config.Config) *Driver {
 	return NewDriver(LinuxProfile(), getConfig)
+}
+
+// NewAndroidDriver constructs the built-in Android (x86-64) VirtIO-GPU driver.
+func NewAndroidDriver(getConfig func() config.Config) *Driver {
+	return NewDriver(AndroidProfile(), getConfig)
 }
 
 func (d *Driver) ID() string                        { return d.profile.DriverID }
@@ -155,6 +161,7 @@ func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) drive
 		"uplink_guid":        vmCfg.UplinkGUID,
 		"mac_address":        vmCfg.MACAddress,
 		"ssh_port":           vmCfg.SSHPort,
+		"adb_port":           vmCfg.ADBPort,
 		"audio":              vmCfg.Audio,
 		"clipboard":          vmCfg.Clipboard,
 		"extra_args":         vmCfg.ExtraArgs,
@@ -330,9 +337,19 @@ func (d *Driver) ValidateCreate(_ context.Context, req driver.CreateRequest) []d
 	if dm := strings.ToLower(strings.TrimSpace(optString(opts, "disk_mode", ""))); dm != "" && dm != "copy" && dm != "in-place" {
 		issues = append(issues, driver.ValidationIssue{Field: "disk_mode", Message: "Disk mode must be copy or in-place"})
 	}
-	sshPort := optInt(opts, "ssh_port", 2222)
+	sshPortDef := 0
+	if d.profile.SupportsSSH {
+		sshPortDef = 2222
+	}
+	sshPort := optInt(opts, "ssh_port", sshPortDef)
 	if sshPort < 0 || sshPort > 65535 || (sshPort > 0 && sshPort < 1024) {
 		issues = append(issues, driver.ValidationIssue{Field: "ssh_port", Message: "SSH port must be 0 (off) or 1024-65535"})
+	}
+	if _, ok := opts["adb_port"]; ok {
+		adbPort := optInt(opts, "adb_port", -1)
+		if adbPort < 0 || adbPort > 65535 || (adbPort > 0 && adbPort < 1024) {
+			issues = append(issues, driver.ValidationIssue{Field: "adb_port", Message: "ADB port must be 0 (off) or 1024-65535"})
+		}
 	}
 	return issues
 }
@@ -397,7 +414,11 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 	cloudImage := strings.TrimSpace(optString(opts, "cloud_image", ""))
 	existingDisk := strings.TrimSpace(optString(opts, "disk_path", ""))
 	diskMode := strings.ToLower(strings.TrimSpace(optString(opts, "disk_mode", "copy")))
-	sshPort := optInt(opts, "ssh_port", 2222)
+	sshPortDef := 0
+	if d.profile.SupportsSSH {
+		sshPortDef = 2222
+	}
+	sshPort := optInt(opts, "ssh_port", sshPortDef)
 	network := optBool(opts, "network", d.profile.DefaultNetwork)
 	netMode := strings.ToLower(strings.TrimSpace(optString(opts, "network_mode", "")))
 	if netMode == "" {
@@ -408,6 +429,12 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 		}
 	}
 	network = netMode != "off"
+	adbPort := 0
+	if _, hasADB := opts["adb_port"]; hasADB {
+		adbPort = optInt(opts, "adb_port", 0)
+	} else if d.profile.SupportsADB && netMode == "nat" {
+		adbPort = d.nextAvailableADBPort("")
+	}
 	uplinkGUID := strings.TrimSpace(optString(opts, "uplink_guid", ""))
 	macAddr, _ := NormalizeMAC(optString(opts, "mac_address", ""))
 	if macAddr == "" {
@@ -503,6 +530,7 @@ func (d *Driver) Create(ctx context.Context, req driver.CreateRequest, stdout, s
 		UplinkGUID:    uplinkGUID,
 		MACAddress:    macAddr,
 		SSHPort:       sshPort,
+		ADBPort:       adbPort,
 		Audio:         audio,
 		Clipboard:     clipboard,
 		ExtraArgs:     extraArgs,
@@ -579,6 +607,12 @@ func (d *Driver) ValidateSet(_ context.Context, req driver.SetRequest) []driver.
 		p := optInt(ch, "ssh_port", -1)
 		if p < 0 || p > 65535 || (p > 0 && p < 1024) {
 			issues = append(issues, driver.ValidationIssue{Field: "ssh_port", Message: "SSH port must be 0 (off) or 1024-65535"})
+		}
+	}
+	if _, ok := ch["adb_port"]; ok {
+		p := optInt(ch, "adb_port", -1)
+		if p < 0 || p > 65535 || (p > 0 && p < 1024) {
+			issues = append(issues, driver.ValidationIssue{Field: "adb_port", Message: "ADB port must be 0 (off) or 1024-65535"})
 		}
 	}
 	return issues
@@ -674,6 +708,9 @@ func (d *Driver) Set(ctx context.Context, req driver.SetRequest, stdout, _ io.Wr
 	}
 	if _, ok := ch["ssh_port"]; ok {
 		vmCfg.SSHPort = optInt(ch, "ssh_port", vmCfg.SSHPort)
+	}
+	if _, ok := ch["adb_port"]; ok {
+		vmCfg.ADBPort = optInt(ch, "adb_port", vmCfg.ADBPort)
 	}
 	if _, ok := ch["audio"]; ok {
 		vmCfg.Audio = optBool(ch, "audio", vmCfg.Audio)
@@ -1043,8 +1080,14 @@ func (d *Driver) InvokeAction(ctx context.Context, vmName, action string, params
 		cloneCfg.Name = targetName
 		cloneCfg.DiskFile = defaultDisk
 		cloneCfg.CloudInitISO = ""
+		if cloneCfg.EffectiveNetworkMode() != "off" {
+			cloneCfg.MACAddress = GenerateRandomMAC()
+		}
 		if cloneCfg.SSHPort > 0 && cloneCfg.SSHPort < 65535 {
 			cloneCfg.SSHPort++
+		}
+		if cloneCfg.ADBPort > 0 {
+			cloneCfg.ADBPort = d.nextAvailableADBPort("")
 		}
 		cloneCfg.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 		if err := driver.WriteOwnerDriver(targetDir, d.ID()); err != nil {
@@ -1202,6 +1245,73 @@ func (d *Driver) listSnapshots(ctx context.Context, diskPath string) ([]Snapshot
 		})
 	}
 	return out, nil
+}
+
+func (d *Driver) nextAvailableADBPort(excludeName string) int {
+	used := map[int]bool{}
+	root := d.vmsRoot()
+	seenDirs := map[string]bool{}
+	collectDir := func(dir string) {
+		key := strings.ToLower(filepath.Clean(dir))
+		if seenDirs[key] {
+			return
+		}
+		seenDirs[key] = true
+		cfg, err := ReadVMConfig(dir)
+		if err != nil {
+			return
+		}
+		if excludeName != "" && strings.EqualFold(strings.TrimSpace(cfg.Name), strings.TrimSpace(excludeName)) {
+			return
+		}
+		if cfg.ADBPort > 0 {
+			used[cfg.ADBPort] = true
+		}
+		if cfg.SSHPort > 0 {
+			used[cfg.SSHPort] = true
+		}
+	}
+	if entries, err := os.ReadDir(root); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				collectDir(filepath.Join(root, e.Name()))
+			}
+		}
+	}
+	for _, regDir := range ReadExternalRegistry(root) {
+		collectDir(regDir)
+	}
+	start := d.profile.DefaultADBPort
+	if start < 1024 || start > 65535 {
+		start = 5555
+	}
+	// Follow standard Android ADB odd-port convention (5555, 5557, 5559, ...).
+	for port := start; port <= 65535; port += 2 {
+		if used[port] {
+			continue
+		}
+		if isLocalTCPPortAvailable(port) {
+			return port
+		}
+	}
+	for port := start + 1; port <= 65535; port += 2 {
+		if used[port] {
+			continue
+		}
+		if isLocalTCPPortAvailable(port) {
+			return port
+		}
+	}
+	return start
+}
+
+func isLocalTCPPortAvailable(port int) bool {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
 }
 
 func (d *Driver) describeDisk(diskPath, fallbackSize string) string {

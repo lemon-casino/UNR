@@ -51,6 +51,7 @@ type VMConfig struct {
 	UplinkGUID    string `json:"uplink_guid,omitempty"`
 	MACAddress    string `json:"mac_address,omitempty"`
 	SSHPort       int    `json:"ssh_port,omitempty"`
+	ADBPort       int    `json:"adb_port,omitempty"`
 	Audio         bool   `json:"audio"`
 	Clipboard     bool   `json:"clipboard"`
 	ExtraArgs     string `json:"extra_args,omitempty"`
@@ -219,12 +220,12 @@ func ParseResolution(raw string) (w, h int, norm string, err error) {
 		return 0, 0, "", fmt.Errorf("invalid resolution %q (expected WxH, e.g. 1920x1080)", raw)
 	}
 	w, err = strconv.Atoi(strings.TrimSpace(parts[0]))
-	if err != nil || w < 640 || w > 5120 {
-		return 0, 0, "", fmt.Errorf("resolution width must be between 640 and 5120 (got %q)", raw)
+	if err != nil || w < 360 || w > 5120 {
+		return 0, 0, "", fmt.Errorf("resolution width must be between 360 and 5120 (got %q)", raw)
 	}
 	h, err = strconv.Atoi(strings.TrimSpace(parts[1]))
-	if err != nil || h < 480 || h > 2880 {
-		return 0, 0, "", fmt.Errorf("resolution height must be between 480 and 2880 (got %q)", raw)
+	if err != nil || h < 360 || h > 4320 {
+		return 0, 0, "", fmt.Errorf("resolution height must be between 360 and 4320 (got %q)", raw)
 	}
 	return w, h, fmt.Sprintf("%dx%d", w, h), nil
 }
@@ -245,7 +246,11 @@ func ReadVMConfig(vmDir string) (VMConfig, error) {
 		cfg.Firmware = "uefi"
 	}
 	if cfg.Graphics == "" {
-		cfg.Graphics = "venus"
+		if strings.EqualFold(cfg.OSKind, "android") || strings.HasSuffix(cfg.DriverID, "qemu-android") {
+			cfg.Graphics = "virgl"
+		} else {
+			cfg.Graphics = "venus"
+		}
 	}
 	if cfg.HostMem == "" {
 		cfg.HostMem = "4G"

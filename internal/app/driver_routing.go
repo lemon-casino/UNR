@@ -44,6 +44,8 @@ func driverOSKind(drv driver.Driver, info driver.VMInfo) string {
 		return "macos"
 	case driver.BuiltinQemuLinuxDriverID:
 		return "linux"
+	case driver.BuiltinQemuAndroidDriverID:
+		return "android"
 	default:
 		low := strings.ToLower(id)
 		switch {
@@ -165,12 +167,20 @@ func vmInfoToDetail(drv driver.Driver, info driver.VMInfo) reims.VMDetail {
 	}
 	netOn = netMode != "off"
 	sshPort := intVal("ssh_port")
+	adbPort := intVal("adb_port")
 	netSummary := "disabled"
 	if netMode == "bridge" {
 		netSummary = "bridge (Npcap)"
 	} else if netOn {
+		var fwds []string
 		if sshPort > 0 {
-			netSummary = fmt.Sprintf("user NAT (SSH 127.0.0.1:%d -> 22)", sshPort)
+			fwds = append(fwds, fmt.Sprintf("SSH 127.0.0.1:%d -> 22", sshPort))
+		}
+		if adbPort > 0 {
+			fwds = append(fwds, fmt.Sprintf("ADB 127.0.0.1:%d -> 5555", adbPort))
+		}
+		if len(fwds) > 0 {
+			netSummary = fmt.Sprintf("user NAT (%s)", strings.Join(fwds, ", "))
 		} else {
 			netSummary = "user NAT"
 		}
@@ -208,6 +218,7 @@ func vmInfoToDetail(drv driver.Driver, info driver.VMInfo) reims.VMDetail {
 		NetworkSummary: netSummary,
 		NetworkMode:    netMode,
 		SSHPort:        sshPort,
+		ADBPort:        adbPort,
 		Logs:           true,
 		ExtraArgs:      strVal("extra_args"),
 		DriverID:       drv.ID(),

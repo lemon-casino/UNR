@@ -207,6 +207,8 @@ export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
 
 export function ListSnapshots(arg1:string):Promise<Array<reims.DiskSnapshot>>;
 
+export function OpenADBTerminal(arg1:string):Promise<void>;
+
 export function OpenProcessorScheduling():Promise<void>;
 
 export function OpenSSHTerminal(arg1:string,arg2:string):Promise<void>;
@@ -238,6 +240,8 @@ export function PluginAssetHandler():Promise<http.Handler>;
 export function PrepareVMProvision(arg1:string,arg2:app.ProvisionRequest):Promise<void>;
 
 export function PreviewCreate(arg1:reims.CreateOpts):Promise<string>;
+
+export function ProbeVMADB(arg1:string):Promise<app.ADBProbeResult>;
 
 export function ProbeVMSSH(arg1:string):Promise<app.SSHProbeResult>;
 
@@ -332,6 +336,8 @@ export function ShowMainWindow():Promise<void>;
 export function StartVM(arg1:string):Promise<void>;
 
 export function StopVM(arg1:string,arg2:boolean):Promise<void>;
+
+export function SuggestADBPort(arg1:string):Promise<number>;
 
 export function SuggestDataRoots():Promise<Array<app.DataRootChoice>>;
 

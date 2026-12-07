@@ -35,6 +35,7 @@ import {
   shortGPUName,
   splitLangLabel,
   sshCommand,
+  adbCommand,
 } from '../lib/format'
 import {
   AUTO_RESOLUTION_OPTION,
@@ -57,6 +58,7 @@ import { api } from '../wails'
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 const BUILTIN_MACOS_DRIVER = 'builtin.driver.reims-macos'
 const BUILTIN_LINUX_DRIVER = 'builtin.driver.qemu-linux'
+const BUILTIN_ANDROID_DRIVER = 'builtin.driver.qemu-android'
 const VM_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PROVISION_ASCII_RE = /^[\x20-\x7E]+$/
 const PROVISION_ACCOUNT_RE = /^[a-z][a-z0-9_-]{0,31}$/
@@ -64,6 +66,13 @@ const PROVISION_ACCOUNT_RE = /^[a-z][a-z0-9_-]{0,31}$/
 type LinuxSourceMode = 'iso' | 'cloud' | 'disk' | 'blank'
 
 const LINUX_RES_PRESETS = ['1280x800', '1920x1080', '2560x1440', '2560x1600', '3840x2160'] as const
+const ANDROID_RES_PRESETS: { value: string; label: I18nKey }[] = [
+  { value: '1280x720', label: 'androidResTablet1280' },
+  { value: '1920x1080', label: 'androidResTablet1920' },
+  { value: '720x1280', label: 'androidResPhone720' },
+  { value: '1080x1920', label: 'androidResPhone1080' },
+  { value: '540x960', label: 'androidResPhone540' },
+]
 
 interface LinuxWizardOpts {
   source_mode: LinuxSourceMode
@@ -83,6 +92,7 @@ interface LinuxWizardOpts {
   borderless: boolean
   network: boolean
   ssh_port: number
+  adb_port: number
   audio: boolean
   clipboard: boolean
   cloud_init_enabled: boolean
@@ -107,11 +117,23 @@ const LINUX_SOURCES: {
   { mode: 'blank', icon: Package, iconTone: 'installer', title: 'linuxSrcBlankTitle', sub: 'linuxSrcBlankSub' },
 ]
 
+const ANDROID_SOURCES: {
+  mode: LinuxSourceMode
+  icon: LucideIcon
+  iconTone: 'offline' | 'disk' | 'installer'
+  title: I18nKey
+  sub: I18nKey
+}[] = [
+  { mode: 'iso', icon: Disc3, iconTone: 'offline', title: 'androidSrcIsoTitle', sub: 'androidSrcIsoSub' },
+  { mode: 'disk', icon: HardDrive, iconTone: 'disk', title: 'linuxSrcDiskTitle', sub: 'androidSrcDiskSub' },
+  { mode: 'blank', icon: Package, iconTone: 'installer', title: 'linuxSrcBlankTitle', sub: 'androidSrcBlankSub' },
+]
+
 const LINUX_STEP_OF_FIELD: Record<string, number> = {
   iso_path: 1, cloud_image: 1, disk_path: 1, firmware: 1,
   cpus: 2, memory: 2,
   disk_size: 3, disk_mode: 3, disk_cache: 3,
-  graphics: 4, hostmem: 4, resolution: 4, displays: 4, borderless: 4, network: 4, ssh_port: 4, audio: 4, clipboard: 4,
+  graphics: 4, hostmem: 4, resolution: 4, displays: 4, borderless: 4, network: 4, ssh_port: 4, adb_port: 4, audio: 4, clipboard: 4,
 }
 const stepOfLinuxIssue = (i: ValidationIssue) => LINUX_STEP_OF_FIELD[i.field] ?? REVIEW_STEP
 
@@ -122,7 +144,7 @@ function suggestUniqueVMName(base: string, existingVMNames: string[]): string {
   return cand
 }
 
-function buildLinuxOptions(l: LinuxWizardOpts): Record<string, unknown> {
+function buildLinuxOptions(l: LinuxWizardOpts, isAndroid: boolean): Record<string, unknown> {
   const out: Record<string, unknown> = {
     cpus: l.cpus,
     memory: l.memory,
@@ -134,18 +156,19 @@ function buildLinuxOptions(l: LinuxWizardOpts): Record<string, unknown> {
     displays: l.displays,
     borderless: l.borderless,
     network: l.network,
-    ssh_port: l.network ? l.ssh_port : 0,
+    ssh_port: !isAndroid && l.network ? l.ssh_port : 0,
+    ...(isAndroid ? { adb_port: l.network ? l.adb_port : 0 } : {}),
     audio: l.audio,
     clipboard: l.clipboard,
   }
   if (l.resolution.trim()) out.resolution = l.resolution.trim()
   if (l.source_mode === 'iso' && l.iso_path.trim()) out.iso_path = l.iso_path.trim()
-  if (l.source_mode === 'cloud' && l.cloud_image.trim()) out.cloud_image = l.cloud_image.trim()
+  if (!isAndroid && l.source_mode === 'cloud' && l.cloud_image.trim()) out.cloud_image = l.cloud_image.trim()
   if (l.source_mode === 'disk' && l.disk_path.trim()) {
     out.disk_path = l.disk_path.trim()
     out.disk_mode = l.disk_mode
   }
-  if (l.cloud_init_enabled && (l.source_mode === 'cloud' || l.source_mode === 'iso')) {
+  if (!isAndroid && l.cloud_init_enabled && (l.source_mode === 'cloud' || l.source_mode === 'iso')) {
     out.cloud_init_user = l.cloud_init_user.trim() || 'linux'
     if (l.cloud_init_password) out.cloud_init_password = l.cloud_init_password
     if (l.cloud_init_ssh_key.trim()) out.cloud_init_ssh_key = l.cloud_init_ssh_key.trim()
@@ -154,11 +177,11 @@ function buildLinuxOptions(l: LinuxWizardOpts): Record<string, unknown> {
   return out
 }
 
-function formatLinuxCLICommand(l: LinuxWizardOpts): string {
+function formatLinuxCLICommand(l: LinuxWizardOpts, isAndroid: boolean): string {
   const quote = (s: string) => (/\s/.test(s) ? `"${s}"` : s)
-  const parts = ['lemon-unr', 'vm', 'create', '--driver', BUILTIN_LINUX_DRIVER]
+  const parts = ['lemon-unr', 'vm', 'create', '--driver', isAndroid ? BUILTIN_ANDROID_DRIVER : BUILTIN_LINUX_DRIVER]
   if (l.source_mode === 'iso' && l.iso_path.trim()) parts.push('--iso', quote(l.iso_path.trim()))
-  if (l.source_mode === 'cloud' && l.cloud_image.trim()) parts.push('--cloud-image', quote(l.cloud_image.trim()))
+  if (!isAndroid && l.source_mode === 'cloud' && l.cloud_image.trim()) parts.push('--cloud-image', quote(l.cloud_image.trim()))
   if (l.source_mode === 'disk' && l.disk_path.trim()) {
     parts.push('--disk', quote(l.disk_path.trim()))
     if (l.disk_mode === 'in-place') parts.push('--disk-mode', 'in-place')
@@ -171,12 +194,13 @@ function formatLinuxCLICommand(l: LinuxWizardOpts): string {
   parts.push('--cpus', String(l.cpus), '--memory', l.memory)
   if (l.source_mode !== 'disk') parts.push('--disk-size', l.disk_size)
   if (l.disk_cache && l.disk_cache !== 'default') parts.push('--disk-cache', l.disk_cache)
-  if (l.network && l.ssh_port > 0) parts.push('--ssh-port', String(l.ssh_port))
+  if (!isAndroid && l.network && l.ssh_port > 0) parts.push('--ssh-port', String(l.ssh_port))
+  if (isAndroid && l.network && l.adb_port > 0) parts.push('--adb-port', String(l.adb_port))
   if (!l.network) parts.push('--network=false')
-  if (l.cloud_init_enabled && (l.source_mode === 'cloud' || l.source_mode === 'iso')) {
+  if (!isAndroid && l.cloud_init_enabled && (l.source_mode === 'cloud' || l.source_mode === 'iso')) {
     parts.push('--cloud-init-user', quote(l.cloud_init_user.trim() || 'linux'))
   }
-  parts.push(quote(l.name.trim() || 'linux-vm'))
+  parts.push(quote(l.name.trim() || (isAndroid ? 'android-vm' : 'linux-vm')))
   return parts.join(' ')
 }
 
@@ -305,9 +329,11 @@ export const CreateWizard: React.FC<Props> = ({
   }, [])
   const activeDriver = drivers.find((d) => d.id === driverID)
   const isLinuxDriver = driverID === BUILTIN_LINUX_DRIVER
-  const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && (isLinuxDriver || !!activeDriver)
-  const isGenericSchemaDriver = isCustomDriver && !isLinuxDriver
-  const driverRuntimeKind = activeDriver?.runtime_kind ?? (isLinuxDriver ? 'qemu-virtio' : '')
+  const isAndroidDriver = driverID === BUILTIN_ANDROID_DRIVER
+  const isQemuBuiltinDriver = isLinuxDriver || isAndroidDriver
+  const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && (isQemuBuiltinDriver || !!activeDriver)
+  const isGenericSchemaDriver = isCustomDriver && !isQemuBuiltinDriver
+  const driverRuntimeKind = activeDriver?.runtime_kind ?? (isQemuBuiltinDriver ? 'qemu-virtio' : '')
   const driverRuntimeReady = !isCustomDriver || !driverRuntimeKind || !!activeRuntimes[driverRuntimeKind]
   const driverRuntimeInstalling = !!runtimeTask && runtimeTask.status === 'running' && (
     !driverRuntimeKind || runtimeTask.subject.startsWith(`${driverRuntimeKind}/`)
@@ -315,7 +341,8 @@ export const CreateWizard: React.FC<Props> = ({
 
   const defaultLinuxCPUs = Math.min(Math.max(4, recommendedCPUs(host)), Math.max(host.logical_cpus || 4, 1))
   const defaultLinuxMemGB = Math.min(Math.max(4, recommendedMemoryGB(host)), Math.max(memorySafeLimitGB(host), 4))
-  const defaultLinuxGfx: LinuxWizardOpts['graphics'] = (host.gpus ?? []).some((g) => g.kind !== 'virtual') ? 'venus' : 'safe2d'
+  const hasRealHostGPU = (host.gpus ?? []).some((g) => g.kind !== 'virtual')
+  const defaultLinuxGfx: LinuxWizardOpts['graphics'] = hasRealHostGPU ? 'venus' : 'safe2d'
   const [linux, setLinux] = useState<LinuxWizardOpts>(() => ({
     source_mode: 'iso',
     iso_path: '',
@@ -334,6 +361,7 @@ export const CreateWizard: React.FC<Props> = ({
     borderless: false,
     network: true,
     ssh_port: 2222,
+    adb_port: 5555,
     audio: true,
     clipboard: true,
     cloud_init_enabled: false,
@@ -366,29 +394,29 @@ export const CreateWizard: React.FC<Props> = ({
     })
   }, [isGenericSchemaDriver, activeDriver?.id])
 
-  // Track review state and validate Linux wizard live against backend driver.
+  // Track review state and validate built-in QEMU (Linux / Android) wizard live against backend driver.
   useEffect(() => {
-    if (isLinuxDriver && step === REVIEW_STEP) setLinuxReviewed(true)
-  }, [isLinuxDriver, step])
+    if (isQemuBuiltinDriver && step === REVIEW_STEP) setLinuxReviewed(true)
+  }, [isQemuBuiltinDriver, step])
 
   useEffect(() => {
-    if (!isLinuxDriver || (!linuxReviewed && step !== REVIEW_STEP)) return
+    if (!isQemuBuiltinDriver || (!linuxReviewed && step !== REVIEW_STEP)) return
     let live = true
     setLinuxChecking(true)
     const timer = setTimeout(() => {
       const localIssues: ValidationIssue[] = []
       if (linux.source_mode === 'iso' && !linux.iso_path.trim()) {
         localIssues.push({ field: 'iso_path', code: 'required', message: tr('linuxSourceFileRequired') })
-      } else if (linux.source_mode === 'cloud' && !linux.cloud_image.trim()) {
+      } else if (!isAndroidDriver && linux.source_mode === 'cloud' && !linux.cloud_image.trim()) {
         localIssues.push({ field: 'cloud_image', code: 'required', message: tr('linuxSourceFileRequired') })
       } else if (linux.source_mode === 'disk' && !linux.disk_path.trim()) {
         localIssues.push({ field: 'disk_path', code: 'required', message: tr('linuxSourceFileRequired') })
       }
       api.ValidateDriverCreate({
-        driver_id: BUILTIN_LINUX_DRIVER,
+        driver_id: driverID,
         name: linux.name.trim(),
         dir: '',
-        options: buildLinuxOptions(linux),
+        options: buildLinuxOptions(linux, isAndroidDriver),
       })
         .then((remote) => {
           if (!live) return
@@ -408,7 +436,7 @@ export const CreateWizard: React.FC<Props> = ({
         .finally(() => { if (live) setLinuxChecking(false) })
     }, 180)
     return () => { live = false; clearTimeout(timer) }
-  }, [isLinuxDriver, step, linuxReviewed, linux, validationRefresh])
+  }, [isQemuBuiltinDriver, isAndroidDriver, driverID, step, linuxReviewed, linux, validationRefresh])
 
   // Look up published runtime releases when a selected non-macOS driver needs its runtime installed.
   useEffect(() => {
@@ -659,10 +687,10 @@ export const CreateWizard: React.FC<Props> = ({
       : undefined
     onSubmit(payload, savedDraft, provisionReq)
   }
-  const activeReviewed = isLinuxDriver ? linuxReviewed : reviewed
+  const activeReviewed = isQemuBuiltinDriver ? linuxReviewed : reviewed
   const activeIssueSteps = new Set(
     activeReviewed
-      ? (isLinuxDriver ? linuxIssues.map(stepOfLinuxIssue) : issues.map(stepOfIssue))
+      ? (isQemuBuiltinDriver ? linuxIssues.map(stepOfLinuxIssue) : issues.map(stepOfIssue))
       : [],
   )
 
@@ -762,7 +790,7 @@ export const CreateWizard: React.FC<Props> = ({
               onClick={() => {
                 setImportMode(false)
                 setErr('')
-                if (isLinuxDriver) {
+                if (isQemuBuiltinDriver) {
                   setLin({
                     source_mode: 'disk',
                     disk_path: importInfo.detected_disk_file ?? '',
@@ -809,7 +837,7 @@ export const CreateWizard: React.FC<Props> = ({
                 {importIsNonMac ? (
                   <>
                     <dt>{tr('importOSType')}</dt>
-                    <dd>{importInfo.os_kind === 'linux' ? 'Linux' : importInfo.os_kind}</dd>
+                    <dd>{importInfo.os_kind === 'linux' ? 'Linux' : importInfo.os_kind === 'android' ? 'Android' : importInfo.os_kind}</dd>
                   </>
                 ) : importInfo.macos_release && (
                   <>
@@ -916,6 +944,47 @@ export const CreateWizard: React.FC<Props> = ({
                         setStep(1)
                         setImportMode(false)
                         setErr('')
+                        setLinuxReviewed(false)
+                        setLinuxIssues([])
+                        if (id === BUILTIN_ANDROID_DRIVER) {
+                          setLin({
+                            source_mode: 'iso',
+                            iso_path: '',
+                            cloud_image: '',
+                            disk_path: '',
+                            cpus: Math.min(4, Math.max(host.logical_cpus || 4, 1)),
+                            memory: '4G',
+                            disk_size: '32G',
+                            graphics: hasRealHostGPU ? 'virgl' : 'safe2d',
+                            resolution: '1280x720',
+                            ssh_port: 0,
+                            adb_port: 5555,
+                            cloud_init_enabled: false,
+                            name: suggestUniqueVMName('android-vm', existingVMNames),
+                          })
+                          void api.SuggestADBPort('').then((p) => {
+                            if (p > 0) setLin({ adb_port: p })
+                          }).catch(() => {})
+                        } else if (id === BUILTIN_LINUX_DRIVER) {
+                          setLin({
+                            source_mode: 'iso',
+                            iso_path: '',
+                            cloud_image: '',
+                            disk_path: '',
+                            cpus: defaultLinuxCPUs,
+                            memory: `${defaultLinuxMemGB}G`,
+                            disk_size: '40G',
+                            graphics: defaultLinuxGfx,
+                            resolution: '',
+                            ssh_port: 2222,
+                            adb_port: 0,
+                            cloud_init_enabled: false,
+                            name: suggestUniqueVMName('linux-vm', existingVMNames),
+                          })
+                          void api.SuggestSSHPort('').then((p) => {
+                            if (p > 0) setLin({ ssh_port: p })
+                          }).catch(() => {})
+                        }
                       }}
                     />
                   }
@@ -951,11 +1020,11 @@ export const CreateWizard: React.FC<Props> = ({
                   </Suspense>
                 )}
               </div>
-            ) : isLinuxDriver ? (
+            ) : isQemuBuiltinDriver ? (
               <div className="stack-3">
                 {renderRuntimeMissingBanner()}
                 <div className="source-cards" role="radiogroup" aria-label={tr('step1')}>
-                  {LINUX_SOURCES.map((s) => {
+                  {(isAndroidDriver ? ANDROID_SOURCES : LINUX_SOURCES).map((s) => {
                     const Icon = s.icon
                     const on = !importMode && linux.source_mode === s.mode
                     return (
@@ -969,7 +1038,7 @@ export const CreateWizard: React.FC<Props> = ({
                             setErr('')
                             setLin({
                               source_mode: s.mode,
-                              cloud_init_enabled: s.mode === 'cloud',
+                              cloud_init_enabled: !isAndroidDriver && s.mode === 'cloud',
                             })
                           }}
                         />
@@ -998,16 +1067,16 @@ export const CreateWizard: React.FC<Props> = ({
                 <SetGroup>
                   {linux.source_mode === 'iso' && (
                     <SetRow
-                      title={tr('linuxSrcIsoTitle')}
+                      title={tr(isAndroidDriver ? 'androidSrcIsoTitle' : 'linuxSrcIsoTitle')}
                       desc={linux.iso_path ? <span className="mono path-text" title={linux.iso_path}>{linux.iso_path}</span> : tr('wizNoFile')}
                       control={
-                        <Button onClick={() => void pickLinuxFile('iso_path', tr('linuxSrcIsoTitle'), '*.iso')}>
+                        <Button onClick={() => void pickLinuxFile('iso_path', tr(isAndroidDriver ? 'androidSrcIsoTitle' : 'linuxSrcIsoTitle'), '*.iso')}>
                           {tr('wizChooseFile')}
                         </Button>
                       }
                     />
                   )}
-                  {linux.source_mode === 'cloud' && (
+                  {!isAndroidDriver && linux.source_mode === 'cloud' && (
                     <SetRow
                       title={tr('linuxSrcCloudTitle')}
                       desc={linux.cloud_image ? <span className="mono path-text" title={linux.cloud_image}>{linux.cloud_image}</span> : tr('wizNoFile')}
@@ -1031,7 +1100,7 @@ export const CreateWizard: React.FC<Props> = ({
                   )}
                   <SetRow
                     title={tr('linuxFirmwareTitle')}
-                    desc={tr('linuxFirmwareHint')}
+                    desc={tr(isAndroidDriver ? 'androidFirmwareHint' : 'linuxFirmwareHint')}
                     control={
                       <PopupSelect
                         id="linux-firmware"
@@ -1176,7 +1245,7 @@ export const CreateWizard: React.FC<Props> = ({
           </>
         )}
 
-        {step === 2 && (isLinuxDriver ? (
+        {step === 2 && (isQemuBuiltinDriver ? (
           <SetGroup>
             <SetRow
               title={tr('vcpus')}
@@ -1264,7 +1333,7 @@ export const CreateWizard: React.FC<Props> = ({
           </SetGroup>
         ))}
 
-        {step === 3 && (isLinuxDriver ? (
+        {step === 3 && (isQemuBuiltinDriver ? (
           <SetGroup>
             {linux.source_mode !== 'disk' ? (
               <SetRow
@@ -1275,7 +1344,7 @@ export const CreateWizard: React.FC<Props> = ({
                     label={tr('diskSize')}
                     value={linux.disk_size}
                     onChange={(disk_size) => setLin({ disk_size })}
-                    options={Array.from(new Set(['20G', '40G', '64G', '128G', '256G', linux.disk_size])).map((v) => ({ value: v, label: formatMemory(v) }))}
+                    options={Array.from(new Set([...(isAndroidDriver ? ['16G', '32G', '64G', '128G'] : ['20G', '40G', '64G', '128G', '256G']), linux.disk_size])).map((v) => ({ value: v, label: formatMemory(v) }))}
                   />
                 }
               />
@@ -1376,28 +1445,40 @@ export const CreateWizard: React.FC<Props> = ({
           </SetGroup>
         ))}
 
-        {step === 4 && (isLinuxDriver ? (
+        {step === 4 && (isQemuBuiltinDriver ? (
           <>
             <SetGroup title={tr('groupGraphics')}>
               <SetRow
                 title={tr('graphicsBackend')}
                 desc={tr(
-                  linux.graphics === 'venus'
-                    ? 'linuxGfxVenusDesc'
-                    : linux.graphics === 'virgl'
-                      ? 'linuxGfxVirglDesc'
-                      : 'linuxGfxSafe2dDesc',
+                  isAndroidDriver
+                    ? (linux.graphics === 'virgl'
+                      ? 'androidGfxVirglRecDesc'
+                      : linux.graphics === 'venus'
+                        ? 'androidGfxVenusExpDesc'
+                        : 'linuxGfxSafe2dDesc')
+                    : (linux.graphics === 'venus'
+                      ? 'linuxGfxVenusDesc'
+                      : linux.graphics === 'virgl'
+                        ? 'linuxGfxVirglDesc'
+                        : 'linuxGfxSafe2dDesc'),
                 )}
                 control={
                   <Segmented<'venus' | 'virgl' | 'safe2d'>
                     label={tr('graphicsBackend')}
                     value={linux.graphics}
                     onChange={(graphics) => setLin({ graphics })}
-                    options={[
-                      { value: 'venus', label: tr('linuxGfxVenusShort') },
-                      { value: 'virgl', label: tr('linuxGfxVirglShort') },
-                      { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
-                    ]}
+                    options={isAndroidDriver
+                      ? [
+                          { value: 'virgl', label: tr('linuxGfxVirglShort') },
+                          { value: 'venus', label: tr('linuxGfxVenusShort') },
+                          { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
+                        ]
+                      : [
+                          { value: 'venus', label: tr('linuxGfxVenusShort') },
+                          { value: 'virgl', label: tr('linuxGfxVirglShort') },
+                          { value: 'safe2d', label: tr('linuxGfxSafe2dShort') },
+                        ]}
                   />
                 }
               />
@@ -1421,17 +1502,22 @@ export const CreateWizard: React.FC<Props> = ({
               />
               <SetRow
                 title={tr('resolution')}
-                desc={tr('linuxResHint')}
+                desc={tr(isAndroidDriver ? 'androidResHint' : 'linuxResHint')}
                 control={
                   <PopupSelect
                     id="linux-resolution"
                     label={tr('resolution')}
                     value={linux.resolution}
                     onChange={(resolution) => setLin({ resolution })}
-                    options={[
-                      { value: '', label: tr('linuxResDefault') },
-                      ...LINUX_RES_PRESETS.map((r) => ({ value: r, label: r.replace('x', ' × ') })),
-                    ]}
+                    options={isAndroidDriver
+                      ? [
+                          { value: '', label: tr('linuxResDefault') },
+                          ...ANDROID_RES_PRESETS.map((p) => ({ value: p.value, label: tr(p.label) })),
+                        ]
+                      : [
+                          { value: '', label: tr('linuxResDefault') },
+                          ...LINUX_RES_PRESETS.map((r) => ({ value: r, label: r.replace('x', ' × ') })),
+                        ]}
                   />
                 }
               />
@@ -1470,7 +1556,11 @@ export const CreateWizard: React.FC<Props> = ({
                   <Segmented<'off' | 'nat'>
                     label={tr('networkTitle')}
                     value={linux.network ? 'nat' : 'off'}
-                    onChange={(mode) => setLin({ network: mode === 'nat', ssh_port: mode === 'nat' ? linux.ssh_port : 0 })}
+                    onChange={(mode) => setLin({
+                      network: mode === 'nat',
+                      ssh_port: !isAndroidDriver && mode === 'nat' ? linux.ssh_port : 0,
+                      adb_port: isAndroidDriver && mode === 'nat' ? linux.adb_port : 0,
+                    })}
                     options={[
                       { value: 'off', label: tr('off') },
                       { value: 'nat', label: tr('networkNAT') },
@@ -1478,30 +1568,57 @@ export const CreateWizard: React.FC<Props> = ({
                   />
                 }
               />
-              <SetRow
-                title={tr('sshForward')}
-                desc={linux.network && linux.ssh_port > 0 ? <code className="inline-code">{sshCommand(linux.ssh_port)}</code> : tr('sshOffDesc')}
-                disabled={!linux.network}
-                reason={tr('sshNeedsNetwork')}
-                control={
-                  <div className="hstack">
-                    {linux.network && linux.ssh_port > 0 && (
-                      <NumberField live label={tr('sshPort')} value={linux.ssh_port} min={1024} max={65535} onChange={(ssh_port) => setLin({ ssh_port })} />
-                    )}
-                    <Switch
-                      label={tr('sshForward')}
-                      checked={linux.network && linux.ssh_port > 0}
-                      onChange={(on) => {
-                        if (!on) { setLin({ ssh_port: 0 }); return }
-                        setLin({ ssh_port: 2222 })
-                        void api.SuggestSSHPort('').then((p) => {
-                          if (p > 0) setLin({ ssh_port: p })
-                        }).catch(() => {})
-                      }}
-                    />
-                  </div>
-                }
-              />
+              {isAndroidDriver ? (
+                <SetRow
+                  title={tr('androidAdbForward')}
+                  desc={linux.network && linux.adb_port > 0 ? <code className="inline-code">{adbCommand(linux.adb_port)}</code> : tr('androidAdbOffDesc')}
+                  disabled={!linux.network}
+                  reason={tr('sshNeedsNetwork')}
+                  control={
+                    <div className="hstack">
+                      {linux.network && linux.adb_port > 0 && (
+                        <NumberField live label={tr('androidAdbPort')} value={linux.adb_port} min={1024} max={65535} onChange={(adb_port) => setLin({ adb_port })} />
+                      )}
+                      <Switch
+                        label={tr('androidAdbForward')}
+                        checked={linux.network && linux.adb_port > 0}
+                        onChange={(on) => {
+                          if (!on) { setLin({ adb_port: 0 }); return }
+                          setLin({ adb_port: 5555 })
+                          void api.SuggestADBPort('').then((p) => {
+                            if (p > 0) setLin({ adb_port: p })
+                          }).catch(() => {})
+                        }}
+                      />
+                    </div>
+                  }
+                />
+              ) : (
+                <SetRow
+                  title={tr('sshForward')}
+                  desc={linux.network && linux.ssh_port > 0 ? <code className="inline-code">{sshCommand(linux.ssh_port)}</code> : tr('sshOffDesc')}
+                  disabled={!linux.network}
+                  reason={tr('sshNeedsNetwork')}
+                  control={
+                    <div className="hstack">
+                      {linux.network && linux.ssh_port > 0 && (
+                        <NumberField live label={tr('sshPort')} value={linux.ssh_port} min={1024} max={65535} onChange={(ssh_port) => setLin({ ssh_port })} />
+                      )}
+                      <Switch
+                        label={tr('sshForward')}
+                        checked={linux.network && linux.ssh_port > 0}
+                        onChange={(on) => {
+                          if (!on) { setLin({ ssh_port: 0 }); return }
+                          setLin({ ssh_port: 2222 })
+                          void api.SuggestSSHPort('').then((p) => {
+                            if (p > 0) setLin({ ssh_port: p })
+                          }).catch(() => {})
+                        }}
+                      />
+                    </div>
+                  }
+                />
+              )}
               <SetRow
                 title={tr('enableAudio')}
                 desc={tr('linuxAudioHint')}
@@ -1772,9 +1889,10 @@ export const CreateWizard: React.FC<Props> = ({
           </>
         ))}
 
-        {step === 5 && (isLinuxDriver ? (
+        {step === 5 && (isQemuBuiltinDriver ? (
           <LinuxReview
             locale={locale}
+            isAndroid={isAndroidDriver}
             linux={linux}
             issues={linuxIssues}
             checking={linuxChecking}
@@ -1848,8 +1966,8 @@ export const CreateWizard: React.FC<Props> = ({
             {tr('createNow')}
           </Button>
         ) : step < REVIEW_STEP ? (
-          <Button variant="primary" disabled={!isLinuxDriver && dependencyBusy} onClick={() => setStep(step + 1)}>{tr('next')}</Button>
-        ) : isLinuxDriver ? (
+          <Button variant="primary" disabled={!isQemuBuiltinDriver && dependencyBusy} onClick={() => setStep(step + 1)}>{tr('next')}</Button>
+        ) : isQemuBuiltinDriver ? (
           <Button
             variant="primary"
             busy={driverCreating}
@@ -1860,10 +1978,10 @@ export const CreateWizard: React.FC<Props> = ({
               const createdName = linux.name.trim()
               try {
                 await api.CreateVMWithDriver({
-                  driver_id: BUILTIN_LINUX_DRIVER,
+                  driver_id: driverID,
                   name: createdName,
                   dir: '',
-                  options: buildLinuxOptions(linux),
+                  options: buildLinuxOptions(linux, isAndroidDriver),
                 })
                 if (onDriverCreated) {
                   onDriverCreated(createdName, linux.start)
@@ -2187,6 +2305,7 @@ const Review: React.FC<ReviewProps> = ({
 
 interface LinuxReviewProps {
   locale: Locale
+  isAndroid?: boolean
   linux: LinuxWizardOpts
   issues: ValidationIssue[]
   checking: boolean
@@ -2196,13 +2315,13 @@ interface LinuxReviewProps {
 }
 
 const LinuxReview: React.FC<LinuxReviewProps> = ({
-  locale, linux, issues, checking, runtimeMissingBanner, onChange, onEdit,
+  locale, isAndroid = false, linux, issues, checking, runtimeMissingBanner, onChange, onEdit,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [copied, setCopied] = useState(false)
   const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
-  const command = formatLinuxCLICommand(linux)
-  const cloudInitSupported = linux.source_mode === 'cloud' || linux.source_mode === 'iso'
+  const command = formatLinuxCLICommand(linux, isAndroid)
+  const cloudInitSupported = !isAndroid && (linux.source_mode === 'cloud' || linux.source_mode === 'iso')
 
   const sourceLabel = linux.source_mode === 'iso'
     ? tr('linuxSummaryIso', { file: fileName(linux.iso_path) || tr('wizNoFile') })
@@ -2271,7 +2390,9 @@ const LinuxReview: React.FC<LinuxReviewProps> = ({
             }]
           : []),
         { label: tr('fieldNetwork'), value: tr(linux.network ? 'networkNAT' : 'off') },
-        { label: tr('summarySSH'), value: linux.network && linux.ssh_port > 0 ? tr('summarySSHPort', { n: linux.ssh_port }) : tr('off') },
+        ...(isAndroid
+          ? [{ label: tr('androidSummaryADB'), value: linux.network && linux.adb_port > 0 ? tr('androidSummaryADBPort', { n: linux.adb_port }) : tr('off') }]
+          : [{ label: tr('summarySSH'), value: linux.network && linux.ssh_port > 0 ? tr('summarySSHPort', { n: linux.ssh_port }) : tr('off') }]),
         { label: tr('fieldAudio'), value: onOff(linux.audio) },
         { label: tr('linuxClipboardTitle'), value: onOff(linux.clipboard) },
         ...(linux.borderless ? [{ label: tr('fullscreenLaunch'), value: tr('summaryOn') }] : []),

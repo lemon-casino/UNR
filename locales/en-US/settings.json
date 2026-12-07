@@ -664,5 +664,13 @@
   "linuxIsoEmpty": "No ISO attached (boots directly from virtual disk)",
   "linuxIsoClear": "Eject",
   "linuxDiskResizeHint": "Accepts relative (+20G) or target size (80G); expand the partition inside Linux with growpart / resize2fs",
-  "linuxExtraArgsHint": "Raw arguments appended to qemu-system-x86_64 for advanced troubleshooting (leave empty normally)"
+  "linuxExtraArgsHint": "Raw arguments appended to qemu-system-x86_64 for advanced troubleshooting (leave empty normally)",
+  "androidDiskResizeHint": "Accepts relative (+20G) or target size (64G); expands the virtual disk file (resize internal partitions inside Android or recovery)",
+  "adbNeedsNAT": "ADB port forwarding is for NAT; in bridged mode connect directly to the Android VM's LAN IP:5555",
+  "adbProbeBtn": "Test ADB",
+  "adbProbeReady": "Android adbd is ready ({banner})",
+  "adbProbeAuth": "Android adbd responded; approve the debugging authorization prompt on the Android screen after running adb connect",
+  "adbProbeGuestOff": "Host forwarding is active, but Android port 5555 did not reply (still booting, or enable ADB over network in Developer Options)",
+  "adbProbePortClosed": "Host port {port} is not listening; restart the VM if you just changed the port",
+  "adbProbeStopped": "VM is stopped; 127.0.0.1:{port} -> :5555 activates on start"
 }

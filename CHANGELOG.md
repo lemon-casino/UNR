@@ -6,10 +6,16 @@
 
 ### 新功能
 
+- **Android（x86-64）虚拟机支持（Phase 2）**：新增 `builtin.driver.qemu-android` 内置驱动档案（复用 `qemu-virtio` 运行时，面向 Bliss OS / Android-x86 / AOSP x86-64），默认启用 VirGL OpenGL ES 3.2 硬件加速（可选实验性 Venus 与安全 2D）、`virtio-tablet-pci` 触控与独立多分辨率 Android 窗口/任务栏图标（`android.ico`）；创建向导与设置弹窗支持横屏平板（`1280×720` / `1920×1080`）与竖屏手机（`720×1280` / `1080×1920` / `540×960`）预设，自动分配并转发宿主机回环 ADB 端口（`127.0.0.1:<port> → 5555`，纳入全应用端口冲突检测），提供免本机 `adb` 依赖的原生 ADB `CNXN`/`AUTH` 实时连通探测、一键打开 ADB 终端、CoW 克隆自动隔离 MAC/ADB 端口以及 CLI `--driver android` / `--adb-port` 参数支持。
 - **Linux 虚拟机宿主能力全量对齐**：接通 CPU 亲和（大小核绑核）与 EcoQoS 设置、排障支持包自动采集 Linux `qemu.log` 与 `qemu-virtio` 运行时信息、Windows 10 `-no-reboot` 冷重启补偿机制、既有 Linux 虚拟机目录就地导入（`vms-registry.json`），以及全套 CLI 子命令（`vm create --disk/--disk-mode/--disk-cache`、`vm snapshot`、`vm clone`、`vm logs`、`vm import`、`vm suspend`/`resume`/`discard-suspend`）。
 - **Linux 磁盘缓存、显示多屏、热插拔光驱与 Safe 2D 挂起/恢复**：在创建向导、设置弹窗与 CLI 新增磁盘 I/O 缓存策略（默认 / 回写 / 直通 `aio=native` / Unsafe）、VirtIO-GPU 初始分辨率（`xres`/`yres`）、1–4 路多显示器（`max_outputs`）与全屏启动（`-full-screen`）；支持运行中通过 QMP 热换/弹出安装 ISO，并在安全 2D 模式下启用实时 VMState 挂起与恢复。
 - **Linux 高级网络与共享设置**：Linux 设置弹窗「存储与网络」接入 Npcap 物理网卡桥接与运行中热切出口（桥接模式下自动挂接独立 `reimstools-net` 管理网卡保障 Guest Tools 连通）、自定义 SLIRP 端口转发（运行中 QMP 热生效 + 持久化）、宿主代理中继、自定义共享文件夹与只读 Windows 盘符共享。
-- **Linux Guest Tools 能力扩展**：新增 `systemd-inhibit` 防休眠守护、回环 UDP `127.0.0.1:15353` 宿主机 DNS 转发器及启停脚本（虚拟机页直接开关与查看状态）、宿主代理自动同步（`proxy.env` + Shell RC 托管块 + GNOME/KDE 代理设置）、自定义共享目录与 Windows 盘符自动写入 GTK 文件管理器书签，以及面向 KDE Plasma（Dolphin）、wlroots（Hyprland/Sway）与 X11（`xdotool`/`xprop`/`XdndSelection`）的多桌面双向拖放回退链路。
+- **Linux Guest Tools 能力扩展（v24）**：新增 `systemd-inhibit` 防休眠守护、回环 UDP `127.0.0.1:15353` 宿主机 DNS 转发器及启停脚本（虚拟机页直接开关与查看状态）、宿主代理自动同步（`proxy.env` + Shell RC 托管块 + GNOME/KDE 代理设置）、自定义共享目录与 Windows 盘符自动写入 GTK 文件管理器书签，以及面向 KDE Plasma（Dolphin）、wlroots（Hyprland/Sway）与 X11（`xdotool`/`xprop`/`XdndSelection`）的多桌面双向拖放回退链路；弹窗内新增「挂载工具盘」支持运行中热更新。
+
+### 优化与修复
+
+- 修复 Windows 150% 等非 100% DPI 缩放下虚拟机预览缩略图画面未铺满（仅覆盖左上角区域）的问题：捕获目标窗口时在锁定 OS 线程中匹配其 DPI 感知上下文，按物理客户区尺寸完整截取。
+- 修复 Linux 虚拟机在无边框全屏启动与高 DPI 窗口模式下初始分辨率偏低、边缘被裁切的问题：向 QEMU 子进程注入 `SDL_WINDOWS_DPI_AWARENESS=permonitorv2`，默认分辨率在全屏下自动匹配主屏原生像素，在高 DPI 窗口模式下自动按宿主缩放倍率适配工作区。
 
 ## v0.3.0 — 2026-12-07
 

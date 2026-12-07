@@ -176,12 +176,12 @@ qemu-virtio-win-x64-<release-id>/
 | **依赖运行时** | `reims-vgpu` | `qemu-virtio` | `qemu-virtio` | `qemu-virtio`（远期可选 `hyperv-gpup`） |
 | **系统来源** | Apple 离线包 / 本地安装器 / 导入磁盘 | 发行版 ISO / Cloud Image（`qcow2`） | Bliss OS / Android-x86 / AOSP x86-64 ISO 或镜像 | Windows 10/11 官方 ISO（用户自备） |
 | **固件引导** | OpenCore | OVMF UEFI | OVMF UEFI（兼容传统引导回退） | OVMF UEFI（含独立 `ovmf_vars.fd`） |
-| **默认显卡** | `reims-graphics-pci` | `virtio-gpu`（优先 Venus，回退 VirGL，支持纯 2D 安全模式） | `virtio-gpu`（优先 Venus，回退 VirGL，支持 2D 兼容模式） | V1：`virtio-gpu` + 官方签名 `viogpudo`（稳态 2D）<br>V2 实验项：Venus + `viogpu3d/neptune_umd` |
+| **默认显卡** | `reims-graphics-pci` | `virtio-gpu`（优先 Venus，回退 VirGL，支持纯 2D 安全模式） | `virtio-gpu`（默认 VirGL GLES 3.2，可选实验性 Venus 与安全 2D） | V1：`virtio-gpu` + 官方签名 `viogpudo`（稳态 2D）<br>V2 实验项：Venus + `viogpu3d/neptune_umd` |
 | **输入设备** | `reims-vgpu-window` 键鼠 | `usb-tablet` / `virtio-tablet` + 键盘 | `virtio-tablet`（触控）+ 横竖屏分辨率档位 | `usb-tablet` / `virtio-tablet` + 键盘 |
 | **音频设备** | `intel-hda` | `virtio-snd` 或 `intel-hda` | `virtio-snd` 或 `intel-hda` | `intel-hda` |
-| **网络与连接** | SLIRP / Npcap 物理桥接 + SSH / 自定义端口转发 + 宿主代理中继 | SLIRP / Npcap 物理桥接 + SSH / 自定义端口转发 + 宿主代理中继（支持 Cloud-Init 注入公钥） | SLIRP + **默认 ADB `5555` 端口转发** | SLIRP（`virtio-net`）+ 可选 RDP `3389` / SSH 转发 |
-| **宿客互通** | Guest Tools（`REIMSTOOLS`：剪贴板 + WebDAV） | Linux Guest Tools（`LEMONTOOLS`：GNOME / KDE / wlroots / X11 双向剪贴板与拖放 + `~/Lemon-Shared` & 自定义共享/盘符书签 + 防休眠 + 宿主代理/DNS 转发） | `qemu-vdagent` 剪贴板 + ADB 文件推送 | 自动挂载 `virtio-win` ISO + `qemu-vdagent` 剪贴板 + WebDAV 盘符共享 |
-| **能力位（`Capabilities`）** | 保留现有全部能力位 | `snapshot` `cow_clone` `resize` `qmp` `ssh` `affinity` `uefi_iso` `cloud_init` `virtio_gpu` `guest_tools`（Safe 2D 下额外启用 `suspend`） | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `adb` `virtio_gpu` | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `rdp` `virtio_win` |
+| **网络与连接** | SLIRP / Npcap 物理桥接 + SSH / 自定义端口转发 + 宿主代理中继 | SLIRP / Npcap 物理桥接 + SSH / 自定义端口转发 + 宿主代理中继（支持 Cloud-Init 注入公钥） | SLIRP / Npcap 桥接 + **默认 ADB `5555` 端口转发与探测** + 自定义端口转发/代理中继 | SLIRP（`virtio-net`）+ 可选 RDP `3389` / SSH 转发 |
+| **宿客互通** | Guest Tools（`REIMSTOOLS`：剪贴板 + WebDAV） | Linux Guest Tools（`LEMONTOOLS`：GNOME / KDE / wlroots / X11 双向剪贴板与拖放 + `~/Lemon-Shared` & 自定义共享/盘符书签 + 防休眠 + 宿主代理/DNS 转发） | `qemu-vdagent` 剪贴板 + ADB 文件推送/终端直连 | 自动挂载 `virtio-win` ISO + `qemu-vdagent` 剪贴板 + WebDAV 盘符共享 |
+| **能力位（`Capabilities`）** | 保留现有全部能力位 | `snapshot` `cow_clone` `resize` `qmp` `ssh` `affinity` `uefi_iso` `cloud_init` `virtio_gpu` `guest_tools`（Safe 2D 下额外启用 `suspend`） | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `adb` `virtio_gpu` `clipboard`（Safe 2D 下额外启用 `suspend`） | `snapshot` `cow_clone` `resize` `qmp` `affinity` `uefi_iso` `rdp` `virtio_win` |
 
 ### 4.2 非 macOS 客体专属工程要点与「待验证」清单
 
@@ -192,12 +192,13 @@ qemu-virtio-win-x64-<release-id>/
    - 预览缩略图在 Windows 下优先经 DWM `PrintWindow` 捕获 VirtIO-GPU 3D 实时桌面，并通过 `internal/osicons`（`WM_SETICON` + `LEMON_VM_ICON`）独立呈现 Linux 窗口与任务栏图标。
    - **真机待验证项**：Intel / AMD Windows 宿主 GPU、36/39-bit 物理地址宿主 `phys-bits` 边界、KDE Plasma / Hyprland / X11 客体真机双向拖拽实测，以及人工确认后将 `qemu-virtio` 从 `alpha` 晋升至 `stable`。
 
-2. **Android 客体（仅 x86-64）**
+2. **Android 客体（仅 x86-64，Phase 2 客户端能力已落地）**
    - 明确**不做 ARM64 Android**（x86-64 Windows 宿主机运行 `qemu-system-aarch64` 只能走 TCG 软件模拟，不具备实用性能）。
-   - 面向 Bliss OS / Android-x86 / AOSP + Mesa x86-64 发行版，直接复用 Linux 的 `virtio-gpu` 3D 管线。
-   - 默认为每台 Android 实例分配隔离的宿主机回环 ADB 端口（如 `127.0.0.1:<port> → 5555`），并在详情页提供一键复制 `adb connect` 或打开终端入口；结合 CoW 派生支持「母盘装好基础环境 → 秒级克隆多开」。
+   - 面向 Bliss OS / Android-x86 / AOSP + Mesa x86-64 发行版，新增 `builtin.driver.qemu-android` 档案（默认 VirGL OpenGL ES 3.2 稳态档位，可选实验性 Venus 与安全 2D），自动启用 `virtio-tablet-pci` 绝对指针触控与独立多分辨率 Android 窗口/任务栏图标（`internal/osicons/icons/android.ico`）。
+   - 放宽分辨率校验范围至 `360–5120 × 360–4320`，创建向导与设置弹窗内置横屏平板（`1280×720` / `1920×1080`）与竖屏手机（`720×1280` / `1080×1920` / `540×960`）预设。
+   - 默认按 Android 奇数端口惯例（`5555, 5557, 5559, ...`）为每台实例分配隔离的宿主机回环 ADB 端口（`127.0.0.1:<port> → 5555`）并纳入全应用端口冲突检测；详情页与设置弹窗内置原生 24 字节 ADB `CNXN`/`AUTH` 协议探测（不依赖本机 `adb.exe`）、一键复制 `adb connect` 与一键打开 ADB 终端；CoW 派生自动分配新 MAC 与不冲突 ADB 端口支持秒级克隆多开；CLI 支持 `--driver android` 与 `--adb-port`。
    - **已验证（Phase 0，Bliss OS 16.9.7 / Android 13 x86-64）**：VirGL OpenGL ES 3.2（`Mesa 24.0.8` + `minigbm_arcvm` + `drm_minigbm_celadon`）硬件加速、`virtio-tablet-pci` 触控、SLIRP 网络与 `127.0.0.1:5555` 免配置 ADB 直连均在 WHPX 实机一次通过；客体内核同时识别到 `blob resources`、`host visible region (4 GiB)` 与 `VENUS` capset。
-   - **待验证（Phase 2 专项）**：Android `vulkan.virtio.so`（Mesa 24.0.8）在 `gpuservice` 中未枚举出物理设备（`cmd gpu vkjson` 返回 `{}`）的根因定位（Android 客体暂默认采用已验证的 VirGL OpenGL ES 3.2 稳态档位）、持久磁盘安装流程、音频稳定性以及 `libhoudini` / `libndk_translation` ARM 转译层在 WHPX CPUID 下的兼容性。
+   - **真机待验证项（Phase 2 端到端验收）**：从 Lemon-UNR 客户端端到端完成 Bliss OS x86-64 持久磁盘安装并重启进桌面、音频稳定性、CoW 克隆第二台独立实例并发启动与双 ADB 端口直连、Android `vulkan.virtio.so`（Mesa 24.0.8）在 `gpuservice` 中未枚举出物理设备（`cmd gpu vkjson` 返回 `{}`）的根因定位，以及 `libhoudini` / `libndk_translation` ARM 转译层在 WHPX CPUID 下的兼容性。
 
 3. **Windows 客体（分层务实）**
    - **驱动安装体验**：支持一键下载或本地指定官方签名 `virtio-win` ISO，创建 Windows VM 时作为第二只读光驱自动挂载，解决装机阶段识别 VirtIO 磁盘/网卡与安装 `viogpudo` 驱动的痛点。
@@ -274,15 +275,14 @@ qemu-virtio-win-x64-<release-id>/
   3. **完整 Linux 桌面与宿主能力对齐**：落地 `internal/driver/qemu` + `builtin.driver.qemu-linux`、5 步向导（含磁盘缓存/分辨率/多屏/全屏与目录就地导入）、6 分类设置弹窗（含 CPU 亲和、Npcap 物理桥接、自定义端口转发、宿主代理中继、自定义共享目录与 Windows 盘符共享）、运行中 QMP 光驱热换盘与 Safe 2D 挂起/恢复、全套 CLI 路由、`LEMONTOOLS.iso`（防休眠、宿主机 DNS、宿主代理、共享书签与 GNOME/KDE/wlroots/X11 双向拖拽）、DWM 实时 3D 缩略图及多分辨率 Linux 窗口/任务栏图标。
   4. **回归守护**：`go vet`（双平台）、Go/前端单测与真机 Fedora Workstation 3D 桌面端到端验收均已通过，macOS 现有链路零回归；`qemu-virtio` 晋升 `stable` 仍遵循人工确认红线。
 
-### Phase 2：上线 **Android（x86-64）**
+### Phase 2：上线 **Android（x86-64）**（客户端能力已实现，端到端真机安装/多开待验证）
 
 - **前置条件**：Phase 1 `qemu-virtio` 与 `internal/driver/qemu` 通过真机验收。
-- **任务清单**：
-  1. 新增 `builtin.driver.qemu-android` 档案（复用 `internal/driver/qemu` 与 `qemu-virtio`）。
-  2. 实现 Android 专属能力：`virtio-tablet` 触控、手机/平板常用分辨率与横竖屏预设、自动分配并转发宿主机回环 ADB 端口、一键弹出安装 ISO。
-  3. 验证 Bliss OS / Android-x86 完整装机流程、3D 渲染、音频、ADB 调试、CoW 秒级克隆多开与 ARM 转译层兼容性。
-- **硬性验收门槛**：
-  - 真实宿主完成 Bliss OS x86-64 从 ISO 安装到持久磁盘重启进桌面、3D 加速生效、`adb connect` 成功连接、以及 CoW 克隆出第二台独立实例并正常启动。
+- **已完成开发**：
+  1. 新增 `builtin.driver.qemu-android` 档案（复用 `internal/driver/qemu` 与 `qemu-virtio`），注册于 `builtin.core`，支持独立多分辨率 Android 窗口/任务栏图标（`android.ico`）、默认 VirGL OpenGL ES 3.2（可选实验性 Venus / Safe 2D）与 `virtio-tablet-pci`。
+  2. 实现 Android 专属能力：横屏平板与竖屏手机分辨率预设（`360–5120 × 360–4320`）、自动分配并转发宿主机回环 ADB 端口（`5555/5557/5559...` + 跨 VM 端口冲突检测）、原生 ADB `CNXN`/`AUTH` 实时连通探测、一键复制 `adb connect` 与一键打开 ADB 终端、CoW 派生自动隔离 MAC 与 ADB 端口、5 步创建向导、按能力位门控的 6 分类设置弹窗以及 CLI（`--driver android` / `--adb-port`）。
+- **真机验收门槛（待验证）**：
+  - 真实宿主完成 Bliss OS x86-64 从 ISO 安装到持久磁盘重启进桌面、3D 加速生效、`adb connect` 成功连接、音频可用，以及 CoW 克隆出第二台独立实例并并发启动；另继续排查 Android `vulkan.virtio.so` 与 `libhoudini`/`libndk_translation` 兼容性。
 
 ### Phase 3：上线 **Windows（x86-64）**（先稳后强）
 

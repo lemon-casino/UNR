@@ -47,12 +47,12 @@ import { I18nKey, localeDir, locText, parseAppError, t } from '../i18n'
 import {
   LINUX_ENABLE_SSH_CMD,
   MACOS_ENABLE_SSH_CMD,
-  controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatResolutionLabel, formatUptime, graphicsLabel,
+  adbCommand, controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatResolutionLabel, formatUptime, graphicsLabel,
   parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
 } from '../lib/format'
 import { hasVisibleDialog } from '../lib/dialogState'
 import { useVMStats } from '../lib/vmStats'
-import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
+import { ADBProbeResult, DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
@@ -345,6 +345,9 @@ export const VMPage: React.FC<Props> = ({
   const [sshProbe, setSshProbe] = useState<SSHProbeResult | null>(null)
   const [sshProbeBusy, setSshProbeBusy] = useState(false)
   const sshProbeSeq = useRef(0)
+  const [adbProbe, setAdbProbe] = useState<ADBProbeResult | null>(null)
+  const [adbProbeBusy, setAdbProbeBusy] = useState(false)
+  const adbProbeSeq = useRef(0)
   useEffect(() => {
     setEditingName(false)
     setMoreMenuOpen(false)
@@ -352,6 +355,7 @@ export const VMPage: React.FC<Props> = ({
     setSshUserDialog(false)
     setSshGuideDialogOpen(false)
     setSshProbe(null)
+    setAdbProbe(null)
   }, [name])
   useEffect(() => {
     let live = true
@@ -361,9 +365,13 @@ export const VMPage: React.FC<Props> = ({
 
   const sshPort = detail?.ssh_port ?? 0
   const sshNetOn = !!detail?.network
+  const adbPort = hasCap('adb') ? (detail?.adb_port ?? 0) : 0
+  const adbNetOn = !!detail?.network && detail?.network_mode !== 'bridge'
   const gtConnectedNow = !!(stats?.guest_tools_connected ?? detail?.guest_tools_connected)
   const sshProbeRef = useRef<SSHProbeResult | null>(null)
   sshProbeRef.current = sshProbe
+  const adbProbeRef = useRef<ADBProbeResult | null>(null)
+  adbProbeRef.current = adbProbe
   const vmUptimeSecRef = useRef<number | null>(null)
   vmUptimeSecRef.current = stats ? stats.uptime_seconds : null
   const prevGtRef = useRef({ name, running, connected: running && gtConnectedNow })
@@ -453,6 +461,75 @@ export const VMPage: React.FC<Props> = ({
 
   const openSSHTerminal = () => {
     api.OpenSSHTerminal(name, sshUser).catch((e) => onError(tr('failSSH'), e))
+  }
+
+  useEffect(() => {
+    const seq = ++adbProbeSeq.current
+    if (!running || !adbNetOn || adbPort <= 0) {
+      setAdbProbe(null)
+      setAdbProbeBusy(false)
+      return
+    }
+    let cancelled = false
+    const timers: number[] = []
+    const clearTimers = () => {
+      while (timers.length > 0) window.clearTimeout(timers.pop())
+    }
+    const runProbe = (showBusy: boolean) => {
+      if (cancelled || adbProbeSeq.current !== seq) return
+      if (showBusy) setAdbProbeBusy(true)
+      api.ProbeVMADB(name)
+        .then((res) => {
+          if (cancelled || adbProbeSeq.current !== seq) return
+          setAdbProbe(res)
+          if (res.status === 'ready' || res.status === 'auth_required') clearTimers()
+        })
+        .catch(() => {
+          if (cancelled || adbProbeSeq.current !== seq) return
+          setAdbProbe({ status: 'port_closed', port: adbPort, adb_available: false })
+        })
+        .finally(() => {
+          if (showBusy && !cancelled) setAdbProbeBusy(false)
+        })
+    }
+    runProbe(true)
+    for (const delayMs of [12000, 25000, 42000, 65000, 90000]) {
+      timers.push(window.setTimeout(() => {
+        if (cancelled || adbProbeSeq.current !== seq) return
+        if (adbProbeRef.current?.status === 'ready' || adbProbeRef.current?.status === 'auth_required') {
+          clearTimers()
+          return
+        }
+        const up = vmUptimeSecRef.current
+        if (up !== null && up > 120) {
+          clearTimers()
+          return
+        }
+        runProbe(false)
+      }, delayMs))
+    }
+    return () => {
+      cancelled = true
+      clearTimers()
+    }
+  }, [name, running, adbNetOn, adbPort])
+
+  const checkADB = async (quiet = false) => {
+    if (!running || (!quiet && adbProbeBusy)) return
+    const seq = ++adbProbeSeq.current
+    if (!quiet) setAdbProbeBusy(true)
+    try {
+      const res = await api.ProbeVMADB(name)
+      if (adbProbeSeq.current === seq) setAdbProbe(res)
+    } catch {
+      if (adbProbeSeq.current === seq) setAdbProbe({ status: 'port_closed', port: adbPort, adb_available: false })
+    } finally {
+      if (!quiet && adbProbeSeq.current === seq) setAdbProbeBusy(false)
+    }
+  }
+
+  const openADBTerminal = () => {
+    api.OpenADBTerminal(name).catch((e) => onError(tr('failADB'), e))
   }
   const writeSSHConfig = () => {
     api.WriteSSHConfig(name, sshUser)
@@ -841,7 +918,9 @@ export const VMPage: React.FC<Props> = ({
             ? tr('specNetBridgeTip')
             : detail.ssh_port > 0
               ? tr('specNetSSHTip', { port: detail.ssh_port })
-              : tr('specNetTip'),
+              : adbPort > 0
+                ? tr('specNetADBTip', { port: adbPort })
+                : tr('specNetTip'),
       },
     )
     if (detail.guest_lang) {
@@ -1212,7 +1291,7 @@ export const VMPage: React.FC<Props> = ({
 
       {detail && (() => {
         const tools = hasCap('guest_tools') && !installing
-        if (!tools && detail.ssh_port <= 0) return null
+        if (!tools && detail.ssh_port <= 0 && adbPort <= 0) return null
         const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
@@ -1284,10 +1363,75 @@ export const VMPage: React.FC<Props> = ({
         const gtInstallCmd = isMacOS ? GUEST_TOOLS_INSTALL_CMD : LINUX_GUEST_TOOLS_INSTALL_CMD
         const guestShareLabel = isMacOS ? '~/Desktop/ReimsShare' : '~/Lemon-Shared'
 
+        const adbText = adbPort > 0 ? adbCommand(adbPort) : ''
+        const adbTone: 'ok' | 'warn' | 'err' | 'idle' = !adbProbe
+          ? 'idle'
+          : adbProbe.status === 'ready'
+            ? 'ok'
+            : adbProbe.status === 'auth_required'
+              ? 'warn'
+              : adbProbe.status === 'guest_adb_disabled' || adbProbe.status === 'port_closed'
+                ? 'err'
+                : 'idle'
+        const adbStatusLabel = adbTone === 'ok'
+          ? tr('adbStatusReady')
+          : adbTone === 'warn'
+            ? tr('adbStatusAuth')
+            : adbTone === 'err'
+              ? tr('adbStatusClosed')
+              : tr('adbStatusPending')
+        const adbStatusTip = adbProbe?.status === 'ready'
+          ? tr('adbStatusReadyTip', { banner: adbProbe.banner || 'adbd' })
+          : adbProbe?.status === 'auth_required'
+            ? tr('adbStatusAuthTip')
+            : adbProbe?.status === 'guest_adb_disabled'
+              ? tr('adbStatusGuestOffTip')
+              : adbProbe?.status === 'port_closed'
+                ? tr('adbStatusPortClosedTip', { port: adbProbe.port || adbPort })
+                : tr('adbStatusIdleTip')
+
         return (
           <section className="section" aria-labelledby="conn-title">
             <h2 className="section-title" id="conn-title">{tr('connGroup')}</h2>
             <div className="conn-list">
+              {adbPort > 0 && (
+                <>
+                  <div className="conn-row">
+                    <div className="conn-main">
+                      <span className="conn-title">{tr('adbTitle')}</span>
+                      {running && adbNetOn && (
+                        <Tip label={adbStatusTip}>
+                          <span className={`conn-status is-${adbTone}`} tabIndex={0}>
+                            <span className="conn-status-dot" aria-hidden="true" />
+                            {adbStatusLabel}
+                          </span>
+                        </Tip>
+                      )}
+                    </div>
+                    <div className="conn-ctrl">
+                      <div className="ssh-pill">
+                        <code>{adbText}</code>
+                        <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(adbText)} />
+                      </div>
+                      {running && adbNetOn && (
+                        <Button icon={<Activity size={13} aria-hidden="true" />} busy={adbProbeBusy} onClick={() => void checkADB(false)}>
+                          {tr('adbCheckBtn')}
+                        </Button>
+                      )}
+                      <Button icon={<Terminal size={13} aria-hidden="true" />} onClick={openADBTerminal}>
+                        {tr('adbOpenTerminal')}
+                      </Button>
+                    </div>
+                  </div>
+                  {running && adbProbe && !adbProbe.adb_available && (
+                    <div className="conn-row conn-sub">
+                      <div className="conn-main">
+                        <span className="conn-meta">{tr('adbInstallCliHint')}</span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
               {detail.ssh_port > 0 && (
                 <>
                   <div className="conn-row">

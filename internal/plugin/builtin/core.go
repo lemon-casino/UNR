@@ -183,6 +183,8 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 			sc.Registry().RegisterGuestDriver(sc, IDDriverReimsMacOS, drv)
 			linuxDrv := qemu.NewLinuxDriver(cb.GetConfig)
 			sc.Registry().RegisterGuestDriver(sc, IDDriverQemuLinux, linuxDrv)
+			androidDrv := qemu.NewAndroidDriver(cb.GetConfig)
+			sc.Registry().RegisterGuestDriver(sc, IDDriverQemuAndroid, androidDrv)
 
 			hooks := sc.Registry().Hooks()
 			hooks.Subscribe(sc, plugin.HookRegistration{

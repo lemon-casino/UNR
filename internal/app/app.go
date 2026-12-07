@@ -854,7 +854,9 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	if drv, info, ok := a.resolveNonMacOSDriver(a.baseCtx(), name); ok {
 		d := vmInfoToDetail(drv, info)
-		a.populateGuestToolsDetail(&d, epoch)
+		if slices.Contains(d.Capabilities, driver.CapGuestTools) {
+			a.populateGuestToolsDetail(&d, epoch)
+		}
 		return d, nil
 	}
 	c, err := a.client()

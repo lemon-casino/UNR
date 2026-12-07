@@ -681,3 +681,148 @@ func TestBuildLaunchSpecBorderlessAndHiDPIDefaultResolution(t *testing.T) {
 		t.Fatalf("explicit resolution should stay 1920x1080:\n%s", joinedExp)
 	}
 }
+
+func TestAndroidProfileLaunchSpecPortraitAndADB(t *testing.T) {
+	root := t.TempDir()
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{
+		"virtio-gpu-virgl", "virtio-gpu-venus", "ovmf-x64", "win32-clipboard",
+	}, true)
+
+	vmDir := filepath.Join(cfg.QemuVMsDir(), "bliss-phone")
+	_ = os.MkdirAll(vmDir, 0o755)
+	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644)
+
+	spec, err := BuildLaunchSpec(cfg, AndroidProfile(), inst, vmDir, VMConfig{
+		Name:       "bliss-phone",
+		OSKind:     "android",
+		DriverID:   driver.BuiltinQemuAndroidDriverID,
+		CPUs:       4,
+		Memory:     "4G",
+		DiskFile:   defaultDisk,
+		DiskSize:   "32G",
+		Firmware:   "uefi",
+		Graphics:   "virgl",
+		Resolution: "720x1280",
+		Network:    true,
+		ADBPort:    5555,
+		Audio:      true,
+		Clipboard:  true,
+	}, host.Report{})
+	if err != nil {
+		t.Fatalf("BuildLaunchSpec Android: %v", err)
+	}
+	if spec.EffectiveGraphics != "virgl" {
+		t.Fatalf("EffectiveGraphics = %q, want virgl", spec.EffectiveGraphics)
+	}
+	joined := strings.Join(spec.Args, " ")
+	for _, want := range []string{
+		"-device virtio-vga-gl,xres=720,yres=1280",
+		"-display sdl,gl=on",
+		"-device virtio-tablet-pci",
+		"hostfwd=tcp:127.0.0.1:5555-:5555",
+		"-device virtio-sound-pci",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("Android args missing %q\nfull args: %s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "usb-tablet") {
+		t.Fatalf("Android profile should use virtio-tablet-pci, not usb-tablet:\n%s", joined)
+	}
+	if strings.Contains(joined, "hostfwd=tcp:127.0.0.1:2222-:22") {
+		t.Fatalf("Android profile should not add SSH hostfwd when SSHPort is 0:\n%s", joined)
+	}
+}
+
+func TestAndroidDriverIsolationADBPortAllocationAndImport(t *testing.T) {
+	root := t.TempDir()
+	cfg, _ := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-virgl", "virtio-gpu-venus"}, false)
+	linuxDrv := NewLinuxDriver(func() config.Config { return *cfg })
+	androidDrv := NewAndroidDriver(func() config.Config { return *cfg })
+
+	// Portrait phone resolutions are accepted.
+	if w, h, norm, err := ParseResolution("1080x1920"); err != nil || w != 1080 || h != 1920 || norm != "1080x1920" {
+		t.Fatalf("ParseResolution(1080x1920) = (%d,%d,%q,%v)", w, h, norm, err)
+	}
+	if _, _, _, err := ParseResolution("320x480"); err == nil {
+		t.Fatal("expected width < 360 to be rejected")
+	}
+
+	// ValidateCreate catches bad adb_port while allowing ssh_port=0 default.
+	issues := androidDrv.ValidateCreate(context.Background(), driver.CreateRequest{
+		Name:    "android-bad",
+		Options: map[string]any{"adb_port": 80},
+	})
+	if len(issues) != 1 || issues[0].Field != "adb_port" {
+		t.Fatalf("expected single adb_port validation issue, got %+v", issues)
+	}
+
+	// Seed one Linux VM and one Android VM under the shared qemu/vms directory.
+	linuxDir := filepath.Join(cfg.QemuVMsDir(), "fedora-1")
+	_ = os.MkdirAll(linuxDir, 0o755)
+	_ = os.WriteFile(filepath.Join(linuxDir, defaultDisk), make([]byte, 1024), 0o644)
+	_ = driver.WriteOwnerDriver(linuxDir, linuxDrv.ID())
+	_ = WriteVMConfig(linuxDir, VMConfig{
+		SchemaVersion: 1, Name: "fedora-1", OSKind: "linux", DriverID: linuxDrv.ID(),
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, DiskSize: "40G",
+		Firmware: "uefi", Graphics: "venus", Network: true, SSHPort: 2222,
+	})
+
+	androidDir := filepath.Join(cfg.QemuVMsDir(), "android-1")
+	_ = os.MkdirAll(androidDir, 0o755)
+	_ = os.WriteFile(filepath.Join(androidDir, defaultDisk), make([]byte, 1024), 0o644)
+	_ = driver.WriteOwnerDriver(androidDir, androidDrv.ID())
+	_ = WriteVMConfig(androidDir, VMConfig{
+		SchemaVersion: 1, Name: "android-1", OSKind: "android", DriverID: androidDrv.ID(),
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, DiskSize: "32G",
+		Firmware: "uefi", Graphics: "virgl", Network: true, ADBPort: 5555,
+	})
+
+	// Drivers list only their own VMs.
+	lList, err := linuxDrv.List(context.Background())
+	if err != nil || len(lList) != 1 || lList[0].Name != "fedora-1" {
+		t.Fatalf("linuxDrv.List = %+v, err=%v", lList, err)
+	}
+	aList, err := androidDrv.List(context.Background())
+	if err != nil || len(aList) != 1 || aList[0].Name != "android-1" {
+		t.Fatalf("androidDrv.List = %+v, err=%v", aList, err)
+	}
+	if !slices.Contains(aList[0].Capabilities, driver.CapADB) {
+		t.Fatalf("expected CapADB in Android capabilities: %v", aList[0].Capabilities)
+	}
+	if slices.Contains(aList[0].Capabilities, driver.CapSSH) || slices.Contains(aList[0].Capabilities, driver.CapGuestTools) {
+		t.Fatalf("Android should not advertise ssh or guest_tools: %v", aList[0].Capabilities)
+	}
+
+	// Next ADB port skips 5555 already held by android-1.
+	nextPort := androidDrv.nextAvailableADBPort("")
+	if nextPort <= 5555 || nextPort%2 == 0 {
+		t.Fatalf("nextAvailableADBPort = %d, want odd port > 5555", nextPort)
+	}
+
+	// Set updates adb_port and resolution.
+	if err := androidDrv.Set(context.Background(), driver.SetRequest{
+		Name:    "android-1",
+		Changes: map[string]any{"adb_port": 5559, "resolution": "720x1280"},
+	}, nil, nil); err != nil {
+		t.Fatalf("Set Android: %v", err)
+	}
+	det, err := androidDrv.Show(context.Background(), "android-1")
+	if err != nil || det.DriverData["adb_port"] != 5559 || det.DriverData["resolution"] != "720x1280" {
+		t.Fatalf("Show after Set = %+v, err=%v", det, err)
+	}
+
+	// InspectVMFolder infers android even if DriverID/marker omitted.
+	extDir := filepath.Join(t.TempDir(), "bliss-ext")
+	_ = os.MkdirAll(extDir, 0o755)
+	_ = os.WriteFile(filepath.Join(extDir, defaultDisk), make([]byte, 1024), 0o644)
+	_ = WriteVMConfig(extDir, VMConfig{
+		SchemaVersion: 1, Name: "bliss-ext", OSKind: "android",
+		CPUs: 4, Memory: "4G", DiskFile: defaultDisk, DiskSize: "32G",
+		Firmware: "uefi", Graphics: "virgl", Network: true, ADBPort: 5561,
+	})
+	info, ok := InspectVMFolder(extDir, "")
+	if !ok || !info.Valid || info.DriverID != driver.BuiltinQemuAndroidDriverID || info.OSKind != "android" {
+		t.Fatalf("InspectVMFolder Android = (%+v, %v)", info, ok)
+	}
+}

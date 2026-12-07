@@ -348,5 +348,20 @@
   "gtDialogLinuxStep2Title": "Run the installer inside Linux",
   "gtDialogLinuxStep2Desc": "Open a Linux terminal and run the command below (auto-mounts LEMONTOOLS and configures clipboard sync, desktop drop, and ~/Lemon-Shared):",
   "gtDialogLinuxUpToDateDesc": "Clipboard sync, drag-and-drop, ~/Lemon-Shared, keep-awake, host proxy sync, host DNS proxy, and custom shared folders are ready.",
-  "gtDialogAttachLive": "Attach tools disk"
+  "gtDialogAttachLive": "Attach tools disk",
+  "specNetADBTip": "Shares the host's network, ADB port {port}",
+  "adbTitle": "ADB",
+  "adbStatusReady": "5555 Ready",
+  "adbStatusAuth": "Auth Required",
+  "adbStatusClosed": "Not Ready",
+  "adbStatusPending": "Checking",
+  "adbCheckBtn": "Test",
+  "adbOpenTerminal": "ADB Terminal",
+  "adbStatusReadyTip": "ADB ready: {banner}",
+  "adbStatusAuthTip": "Android adbd is online; approve the debugging authorization dialog inside Android on first adb connect",
+  "adbStatusGuestOffTip": "Host forwarding to 5555 is active, but Android adbd has not answered yet (booting or ADB over network is off)",
+  "adbStatusPortClosedTip": "Host port {port} is not listening; restart the VM to apply",
+  "adbStatusIdleTip": "Click Test to probe Android port 5555 (works with adb connect, scrcpy, and Android Studio)",
+  "adbInstallCliHint": "Host adb CLI not found on PATH; install with: winget install Google.PlatformTools",
+  "failADB": "Failed to open ADB terminal"
 }

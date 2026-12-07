@@ -664,5 +664,13 @@
   "linuxIsoEmpty": "未挂载 ISO（直接从系统盘启动）",
   "linuxIsoClear": "弹出",
   "linuxDiskResizeHint": "支持增量（如 +20G）或目标容量（如 80G）；扩容后在 Linux 内使用 growpart / resize2fs 扩展分区",
-  "linuxExtraArgsHint": "附加到 qemu-system-x86_64 末尾的原始参数（高级排障用，留空即可）"
+  "linuxExtraArgsHint": "附加到 qemu-system-x86_64 末尾的原始参数（高级排障用，留空即可）",
+  "androidDiskResizeHint": "支持增量（如 +20G）或目标容量（如 64G）；仅扩大虚拟磁盘文件，内部数据分区需在 Android 或恢复环境中调整",
+  "adbNeedsNAT": "ADB 端口转发仅用于 NAT；桥接模式下请直接连接 Android 在局域网中的 IP:5555",
+  "adbProbeBtn": "检测 ADB",
+  "adbProbeReady": "Android adbd 已就绪（{banner}）",
+  "adbProbeAuth": "Android adbd 已响应，首次运行 adb connect 后请在 Android 屏幕确认调试授权弹窗",
+  "adbProbeGuestOff": "宿主机端口已监听，但 Android 5555 端口暂无响应（可能仍在开机，或需在开发者选项开启网络 ADB 调试）",
+  "adbProbePortClosed": "宿主机端口 {port} 未监听，若刚修改端口请重启虚拟机后重试",
+  "adbProbeStopped": "虚拟机未运行，启动后自动映射 127.0.0.1:{port} → :5555"
 }

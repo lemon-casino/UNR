@@ -13,6 +13,9 @@ import (
 //go:embed icons/linux.ico
 var linuxICO []byte
 
+//go:embed icons/android.ico
+var androidICO []byte
+
 var materializeMu sync.Mutex
 
 // Has reports whether an embedded Windows runtime icon is bundled for osKind.
@@ -30,6 +33,11 @@ func Bytes(osKind string) ([]byte, bool) {
 			return nil, false
 		}
 		return linuxICO, true
+	case "android":
+		if len(androidICO) == 0 {
+			return nil, false
+		}
+		return androidICO, true
 	default:
 		return nil, false
 	}

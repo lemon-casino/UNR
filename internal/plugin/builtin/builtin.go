@@ -33,6 +33,8 @@ const (
 	IDDriverReimsMacOS = driver.BuiltinReimsMacOSDriverID
 	// IDDriverQemuLinux is the guest driver ID of the built-in Linux VirtIO-GPU driver.
 	IDDriverQemuLinux = driver.BuiltinQemuLinuxDriverID
+	// IDDriverQemuAndroid is the guest driver ID of the built-in Android (x86-64) VirtIO-GPU driver.
+	IDDriverQemuAndroid = driver.BuiltinQemuAndroidDriverID
 	IDGuestTools      = "builtin.bridge.guest-tools"
 	IDClipboard        = "builtin.bridge.clipboard"
 	IDInput            = "builtin.input"

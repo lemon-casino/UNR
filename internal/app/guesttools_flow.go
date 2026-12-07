@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -492,6 +493,13 @@ func (a *App) stagedLinuxGuestToolsISOPath(name string) string {
 }
 
 func (a *App) syncDriverGuestTools(drv driver.Driver, info driver.VMInfo) {
+	caps := info.Capabilities
+	if len(caps) == 0 && drv != nil {
+		caps = drv.Capabilities()
+	}
+	if !slices.Contains(caps, driver.CapGuestTools) {
+		return
+	}
 	if info.Directory == "" || !a.guestToolsEnabled() {
 		return
 	}
