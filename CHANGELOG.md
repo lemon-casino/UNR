@@ -2,6 +2,17 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
 
+## v0.4.2 — 2026-12-08
+
+### 新功能
+
+- **Android 镜像市场扩充多发行版官方源**：在原有 Bliss OS 与 Android-x86 基础上，新增 **Bass OS**（GitHub Releases，含社区版与远程 `.iso.sha256` 校验解析）、**Bliss OS 20（开发中）**、**LineageOS x86** 与 **PrimeOS** 官方源，全部支持直接下载与 SHA-256 / MD5 完整性校验。
+
+### 优化与修复
+
+- **修复 Windows 浅色/失焦状态下窗口出现 1px 纯黑边框的问题**：补全 Wails `CustomTheme` 在浅色与深色模式激活/失焦状态下的全部 12 项 DWM 配色，并在前端挂载与切换主题时同步更新原生窗口主题与背景色。
+- **更新内置 Android 虚拟机窗口与任务栏图标**：替换嵌入的 `android.ico` 为含 8 档清晰分辨率的彩色 Android 图标。
+
 ## v0.4.1 — 2026-12-08
 
 ### 优化与修复
