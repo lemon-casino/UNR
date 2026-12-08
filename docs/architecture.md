@@ -60,12 +60,13 @@ flowchart TB
 | `internal/runtime` | 多 `RuntimeKind`（`reims-vgpu` 与 `qemu-virtio`）便携运行时拉取（GitHub Releases）、原子解压、多版本切换与子进程环境变量构造 |
 | `internal/fetch` | 发布附件下载：HTTP `Range` 续传与按发布页 `SHA256SUMS.txt` 强制校验，运行时安装与应用内更新共用 |
 | `internal/selfupdate` | 应用内更新：把已校验的新版 `lemon-unr.exe` 换入运行中程序的位置、重新拉起与残留清理 |
-| `internal/installer` | 包装 `reims-util --json` 实现 macOS 离线安装包查询、宿主机直连下载、断点续传、互斥锁保护与缓存清理 |
+| `internal/installer`、`internal/imagemarket` | macOS 官方离线安装包（`reims-util`）与多系统「镜像市场」（macOS / Linux / Android 官方目录拉取、多版本并发下载、断点续传、SHA-256 / MD5 校验与分层存储管理） |
 | `internal/driver/reims` | macOS（Lemon vGPU）`reims-ctl` 与 `qemu-img` 受控子进程包装、输出解析、快照/派生/导入操作、日志与配置脱敏 |
-| `internal/driver/qemu` | 通用 WHPX/QEMU 驱动引擎（`builtin.driver.qemu-linux` 及后续 Android / Windows 档案）：声明式 `vm.json`、OVMF、VirtIO-GPU 3D/2D、Cloud-Init、USB 热插拔与 `qemu-img` 运维 |
-| `internal/osicons` | 按客体平台内嵌多分辨率 `.ico`（如 `linux.ico`）并物化至 `<DataRoot>/cache/os-icons/`，供 `WM_SETICON` 与 `LEMON_VM_ICON` 使用 |
-| `internal/qmp` | QMP 客户端：键盘键入、截屏与 Win10 冷重启监视 |
-| `internal/guesttools` | 本地回环鉴权 HTTP/WebDAV 服务：图文/文件双向剪贴板、共享目录、Windows 盘符只读共享、防休眠开关、`REIMSTOOLS`（macOS）与 `LEMONTOOLS`（Linux，含原生 GNOME Shell Wayland 剪贴板扩展）辅助盘生成 |
+| `internal/driver/qemu` | 通用 WHPX/QEMU 驱动引擎（`builtin.driver.qemu-linux`、`builtin.driver.qemu-android` 及后续 Windows 档案）：声明式 `vm.json`、OVMF、VirtIO-GPU 3D/2D、独立磁盘 IOThread、Cloud-Init、USB 热插拔与 `qemu-img` 运维 |
+| `internal/osicons` | 按客体平台内嵌多分辨率 `.ico`（`linux.ico`、`android.ico` 等）并物化至 `<DataRoot>/cache/os-icons/`，供 `WM_SETICON` 与 `LEMON_VM_ICON` 使用 |
+| `internal/qmp` | QMP 客户端：兼容 `state.json`、`reims-ctl` Windows 哈希套接字（`%TEMP%\reims-ctl\<hash>.qmp`）与旧版 `<vmDir>/qmp.sock`，提供键入、截屏、端口转发热更新、挂起/恢复与 Win10 冷重启监视 |
+| `internal/guesttools` | 本地回环鉴权 HTTP/WebDAV 服务：图文/文件双向剪贴板、共享目录、Windows 盘符只读共享、防休眠开关、宿主代理与 DNS 转发、`REIMSTOOLS`（macOS）与 `LEMONTOOLS`（Linux，含原生 GNOME Shell Wayland 剪贴板扩展）辅助盘生成（Android 通过 `internal/app/adb_flow.go` 提供免装 App 的 ADB Guest Tools） |
+| `internal/mcp` | 内置 Model Context Protocol 服务（47 项工具）：覆盖 macOS / Linux / Android 生命周期管理、DWM/QMP 截屏、键鼠控制与 Android ADB 自动化 |
 | `internal/opencore` | 改写 OpenCore 镜像中的 `prev-lang:kbd`，实现系统外预设 macOS 语言 |
 | `internal/netproxy` | 统一 HTTP Transport：优先环境变量代理，回退读取 Windows 系统代理配置 |
 | `locales/`、`cmd/i18ngen` | 单一事实源分域 JSON 词表（含译者上下文 `$comment` 与 Apple macOS 官方多语种词汇表）及编译期前后端字典代码生成器 |
@@ -85,7 +86,7 @@ flowchart TB
 - `lemon-unr.exe` 编译为 Windows GUI 子系统程序，命令行模式下保留调用方管道/文件句柄，缺失时通过 `AttachConsole` 挂载父控制台；在交互式 PowerShell/cmd 中加 `| Out-Host` 可等待命令执行完毕。
 
 ### 4.2 两条隔离的 QMP 通道
-- **短连接控制通道**：上游 `reims-ctl` 为每台 VM 创建 Winsock `AF_UNIX` 套接字 `qmp.sock`。由于 QEMU 单个 `-qmp` 同一时间只服务一个客户端，键入（`qmp.TypeIntoVM`）与截屏（`qmp.Screendump`）按 VM 串行复用短连接，键入期间暂停截屏。
+- **短连接控制通道**：新版 Windows `reims-ctl`（≥ 2026-12-06）将 Winsock `AF_UNIX` QMP 套接字创建在 `%TEMP%\reims-ctl\<FNV1a64(canonicalize(vmDir))>.qmp`（兼容 exFAT/FAT32 卷），Linux/Android 驱动记录在 `<vmDir>/state.json`，旧版回退 `<vmDir>/qmp.sock`。由于 QEMU 单个 `-qmp` 同一时间只服务一个客户端，键入（`qmp.TypeIntoVM`）与截屏（`qmp.Screendump`）按 VM 串行复用短连接，键入期间暂停截屏。
 - **Win10 冷重启监视通道**：Windows 10 19045 缺少 `WHvResetPartition`，客体热重启会导致 WHPX 退出异常。在 Win10 宿主上，启动时附加 `-no-reboot` 并另开一条独立的 `AF_UNIX` QMP 通道监听重启退出事件，干净退出后自动重新拉起。使用 `AF_UNIX` 而非 TCP，避免客体经 SLIRP 的 `10.0.2.2` 访问宿主机监控接口。
 
 ### 4.3 Guest Tools 与宿客安全边界

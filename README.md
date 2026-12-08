@@ -7,13 +7,13 @@
   </a>
 </p>
 <p align="center">
-  <strong>为 Windows 打造的 macOS 与 Linux 图形加速虚拟机。开箱即用、免编译。</strong>
+  <strong>为 Windows 打造的 macOS、Linux 与 Android 图形加速虚拟机工作台。开箱即用、免编译。</strong>
 </p>
-
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
   <img src="https://img.shields.io/badge/Linux-VirtIO--GPU%203D-2b8a6e?logo=linux&logoColor=white" alt="Linux VirtIO-GPU 3D" />
+  <img src="https://img.shields.io/badge/Android-x86--64%20%7C%20ADB-3ddc84?logo=android&logoColor=16182e" alt="Android x86-64" />
   <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
   <a href="https://github.com/lemon-casino/UNR/releases"><img src="https://img.shields.io/github/v/release/lemon-casino/UNR?label=release&color=3b8cff" alt="release" /></a>
   <a href="https://github.com/lemon-casino/UNR/stargazers"><img src="https://img.shields.io/github/stars/lemon-casino/UNR?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
@@ -24,6 +24,7 @@
   <a href="https://github.com/lemon-casino/UNR/releases"><strong>下载</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#界面">界面</a> ·
+  <a href="./CHANGELOG.md">更新日志</a> ·
   <a href="./docs/roadmap.md">路线图</a>
 </p>
 
@@ -34,28 +35,31 @@
 <br />
 
 <p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="Lemon-UNR 主窗口：浅色外观下的虚拟机页与深色外观下的内核页" />
+  <img src="./.github/readme/hero.webp" width="100%" alt="Lemon-UNR Studio Bento 工作台：虚机管理多系统舰队视图与 macOS 虚拟机详情页" />
 </p>
 
 <br />
 
-Lemon-UNR 是面向 Windows 的免编译桌面虚拟机工作台，基于 [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) 双轨运行时（**macOS · Lemon vGPU** 与 **Linux / Android · VirtIO-GPU**）。安装运行时、下载系统镜像、创建虚拟机和日常使用，都在一个窗口里完成。
+Lemon-UNR 是面向 Windows 的免编译多系统桌面虚拟机工作台，基于 [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) 双轨便携运行时（**macOS · Lemon vGPU** 与 **Linux / Android · VirtIO-GPU**）。安装内核、逛镜像市场下载系统镜像、创建配置虚拟机与日常宿客互通，全部在一个窗口内完成。
 
 > 仍在持续迭代，多平台演进方案见 [多平台虚拟机与 vGPU 路线文档](./docs/multi-os-vgpu-plan.md)。
 
 ## 特点
 
-- **双平台显卡加速**：macOS 的 Metal 图形经 **Lemon vGPU**（Vulkan）交给 Windows 独显执行；Linux 经 **VirtIO-GPU（Venus Vulkan 1.4 / VirGL OpenGL 4.6）**硬件加速。
-- **免编译与分类内核管理**：下载一个 exe 就能用。本机页按 **macOS（Lemon vGPU）** 与 **Linux / Android（VirtIO-GPU）** 分类管理便携运行时，支持应用内一键下载、系统代理和本地压缩包导入。
-- **统一的装机与配置体验**：macOS 支持直连 Apple 下载离线安装包与首启预配置；Linux 支持安装镜像 ISO、云镜像（含 Cloud-Init 自动初始化）、已有磁盘与空白磁盘，具备与 macOS 对齐的 5 步创建向导、6 分类设置弹窗与实时 3D 预览缩略图。
+- **三平台显卡加速**：macOS 的 Metal 图形经 **Lemon vGPU**（Vulkan）交给 Windows 独显执行；Linux 与 Android x86-64 经 **VirtIO-GPU（Venus Vulkan 1.4 / VirGL OpenGL 4.6 & OpenGL ES 3.2）** 硬件加速，配合独立磁盘 I/O 线程与多平面 YUV PBO 流式渲染优化。
+- **免编译与分类内核管理**：下载单个 `lemon-unr.exe` 即用。「硬件内核」按 **macOS · Lemon vGPU** 与 **Linux / Android · VirtIO-GPU** 分类管理便携运行时，支持应用内一键下载、系统代理、断点续传、SHA-256 校验与本地 `.tar.zst` 导入。
+- **内置多系统「镜像市场」**：直连官方源获取 **macOS**（Apple 完整/恢复安装包）、**Linux**（Ubuntu / Debian / Fedora / openSUSE）与 **Android**（Bliss OS / Bass OS / LineageOS x86 / PrimeOS / Android-x86）镜像，支持多版本真正并发下载、可配置分层镜像存储目录与一键新建虚拟机。
+- **Studio Bento × Liquid Glass 工作台**：宽屏「虚机管理」舰队页（卡片/表格视图与实时 3D 缩略图）与「主机总览」、6 套双模式配色（12 种亮/暗视觉方案）、侧栏工作区拖拽排序、`Ctrl+K` 全局命令面板，以及对齐的 5 步创建向导与 6 分类设置弹窗。
 
 装好之后：
 
-- **macOS（`REIMSTOOLS`）与 Linux（`LEMONTOOLS`）均提供 Guest Tools**：图文与文件双向剪贴板（Linux 附带原生 GNOME Shell Wayland 零弹窗剪贴板扩展，并兼容 KDE / wlroots / X11）、文件拖进窗口直传桌面、共享目录与 WebDAV 互通
-- 中文输入法和 emoji 可直接输入；各系统虚拟机自动区分 Windows 窗口与任务栏图标
-- 升级系统前留个恢复点，出问题一键回滚；支持停机扩容、空间回收与关机秒级 CoW 派生副本
-- 关掉窗口后常驻托盘，剪贴板和共享照常工作
-- 支持 SSH 端口转发、端口连通检测与 VS Code 远程连接，常用操作也能在命令行里完成
+- **三平台 Guest Tools**：
+  - **macOS（`REIMSTOOLS`）与 Linux（`LEMONTOOLS`）**：图文与文件双向剪贴板（Linux 内置原生 GNOME Shell Wayland 零弹窗剪贴板扩展，并兼容 KDE / wlroots / X11）、窗口拖放直传桌面、共享目录与 WebDAV、防休眠、宿主代理同步与宿主机 DNS 转发。
+  - **Android（ADB Guest Tools，免装伴生 App）**：自动发现本机 `adb`，提供一键安装 `.apk`、宿客双向文件互传（`/sdcard/Download/LemonShare`）、宿主机代理一键同步、时区同步、实时 DPI 缩放与横竖屏方向切换。
+- 中文输入法和 emoji 可直接输入；macOS / Linux / Android 虚拟机各自显示清晰的独立 Windows 窗口与任务栏图标。
+- 升级系统前留个恢复点，出问题一键回滚；支持停机扩容、空间回收、关机秒级 CoW 派生副本、实时大小核亲和绑核与 Npcap 物理网卡桥接热切。
+- 关掉窗口后常驻系统托盘，剪贴板和共享照常工作。
+- 支持 SSH / ADB 端口转发与连通检测、VS Code Remote-SSH、内置 **Lemon-UNR MCP（47 项跨系统 AI 控制工具）**，常用操作也可通过同一可执行文件的命令行完成。
 
 更多功能见[更新日志](./CHANGELOG.md)。
 
@@ -64,34 +68,32 @@ Lemon-UNR 是面向 Windows 的免编译桌面虚拟机工作台，基于 [lemon
 <table>
   <tr>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/host-dark.webp" />
-        <img src="./.github/readme/host-light.webp" alt="内核页" />
-      </picture>
-      <p align="center"><sub>内核</sub></p>
+      <img src="./.github/readme/fleet.webp" alt="虚机管理多系统舰队页" />
+      <p align="center"><sub>虚机管理（多系统舰队视图）</sub></p>
     </td>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/vm-dark.webp" />
-        <img src="./.github/readme/vm-light.webp" alt="虚拟机页" />
-      </picture>
-      <p align="center"><sub>虚拟机</sub></p>
+      <img src="./.github/readme/market.webp" alt="多系统镜像市场" />
+      <p align="center"><sub>镜像市场（macOS / Linux / Android）</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/settings-dark.webp" />
-        <img src="./.github/readme/settings-light.webp" alt="虚拟机设置" />
-      </picture>
-      <p align="center"><sub>虚拟机设置</sub></p>
+      <img src="./.github/readme/vm-macos.webp" alt="macOS 虚拟机详情页" />
+      <p align="center"><sub>macOS 虚拟机详情（Lemon vGPU）</sub></p>
     </td>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/wizard-dark.webp" />
-        <img src="./.github/readme/wizard-light.webp" alt="新建虚拟机向导" />
-      </picture>
-      <p align="center"><sub>新建虚拟机</sub></p>
+      <img src="./.github/readme/vm-linux.webp" alt="Linux 虚拟机详情页" />
+      <p align="center"><sub>Linux 虚拟机详情（VirtIO-GPU）</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="./.github/readme/wizard.webp" alt="多系统新建虚拟机向导" />
+      <p align="center"><sub>多系统 5 步新建向导</sub></p>
+    </td>
+    <td width="50%">
+      <img src="./.github/readme/settings.webp" alt="6 分类虚拟机设置弹窗" />
+      <p align="center"><sub>6 分类虚拟机设置</sub></p>
     </td>
   </tr>
 </table>
@@ -103,32 +105,36 @@ Lemon-UNR 是面向 Windows 的免编译桌面虚拟机工作台，基于 [lemon
 - Windows 10 / 11（64 位），BIOS 里已开启 Intel VT-x 或 AMD-V
 - 支持 Vulkan 的独立显卡，推荐 NVIDIA RTX 系列
 - 内存 16 GB 以上
-- 磁盘空间 150 GB 以上，最少 60 GB，最好不放在系统盘
+- 磁盘空间 150 GB 以上，最少 60 GB，建议放在非系统盘（NVMe SSD）
 
 ### 安装与上手
 
 从 [Releases](https://github.com/lemon-casino/UNR/releases) 下载 `lemon-unr.exe`，双击运行。
 
-1. **初始化**：按引导选数据目录、检查电脑、安装运行时。虚拟化没开的话可以一键开启，之后重启 Windows。
-2. **新建虚拟机**：点侧边栏的 **+**，安装来源选「离线安装包」，设好 CPU、内存和磁盘。
-3. **安装 macOS**：启动虚拟机，在恢复终端里点键盘图标，装机命令自动键入。看到「设置助理」后点「退出恢复模式」。
-4. **安装 Guest Tools**：进入桌面后，在虚拟机页 Guest Tools 一行点「安装…」，再到 macOS 终端运行页面给出的命令。装好后剪贴板、共享文件夹和中文输入就能用了。
+1. **初始化**：按引导选数据目录、体检电脑并在「硬件内核」一键安装 **macOS · Lemon vGPU** 或 **Linux / Android · VirtIO-GPU** 运行时。虚拟化未开时可一键启用并重启 Windows。
+2. **下载系统镜像**：打开侧边栏「镜像市场」，下载 macOS 离线安装包、Linux 发行版 ISO/云镜像或 Android x86-64 镜像，完成后可直接点「新建虚拟机」。
+3. **安装系统**：
+   - **macOS**：启动后在恢复终端里点向导「一键输入命令」即可自动分区并安装（离线脚本实时显示复制进度），看到「设置助理」后点「退出恢复模式」。
+   - **Linux / Android**：在 5 步向导中选择对应驱动（`Linux (VirtIO-GPU)` / `Android (x86-64)`）和镜像，启动后按系统安装引导完成安装。
+4. **启用 Guest Tools**：macOS / Linux 在虚拟机页点「安装…」运行终端命令即可开通剪贴板、拖放与共享目录；Android 无需安装伴生 App，启动并通过 ADB 连接后即可直接在虚拟机页使用 APK 安装、文件互传、宿主代理、时区、DPI 与方向调节。
 
 <details>
 <summary>命令行</summary>
 
-不带参数运行 `lemon-unr.exe` 会打开窗口，带上子命令则在终端里执行：
+不带参数运行 `lemon-unr.exe` 会打开桌面窗口，带上子命令则在终端里执行：
 
 ```powershell
-lemon-unr doctor | Out-Host                                        # 检查电脑环境
-lemon-unr runtime fetch | Out-Host                                 # 安装 macOS (Lemon vGPU) 运行时
-lemon-unr runtime fetch --kind qemu-virtio --alpha | Out-Host      # 安装 Linux (VirtIO-GPU) 运行时
-lemon-unr installer download tahoe | Out-Host                      # 下载 macOS 离线安装包（支持续传）
-lemon-unr vm create macos-tahoe | Out-Host                         # 新建 macOS 虚拟机
+lemon-unr doctor | Out-Host                                           # 检查电脑环境
+lemon-unr runtime fetch | Out-Host                                    # 安装 macOS (Lemon vGPU) 运行时
+lemon-unr runtime fetch --kind qemu-virtio --alpha | Out-Host         # 安装 Linux / Android (VirtIO-GPU) 运行时
+lemon-unr installer download tahoe | Out-Host                         # 下载 macOS 离线安装包（支持续传）
+lemon-unr vm create macos-tahoe | Out-Host                            # 新建 macOS 虚拟机
 lemon-unr vm create --driver builtin.driver.qemu-linux linux-dev `
-  --opt iso_path=fedora.iso | Out-Host                             # 新建 Linux 虚拟机
-lemon-unr vm start macos-tahoe | Out-Host                          # 启动虚拟机
-lemon-unr vm stop macos-tahoe | Out-Host                           # 关闭虚拟机
+  --opt iso_path=debian.iso | Out-Host                                # 新建 Linux 虚拟机
+lemon-unr vm create --driver builtin.driver.qemu-android android-vm `
+  --opt iso_path=bliss.iso | Out-Host                                 # 新建 Android 虚拟机
+lemon-unr vm start macos-tahoe | Out-Host                             # 启动虚拟机
+lemon-unr vm stop macos-tahoe | Out-Host                              # 关闭虚拟机
 ```
 
 在 PowerShell 或 cmd 里要加上 `| Out-Host`，终端才会等命令执行完再返回。`lemon-unr help` 列出全部子命令。

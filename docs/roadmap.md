@@ -17,15 +17,16 @@
 - **统一发布物与扩展体系**：桌面界面与命令行共用单个 `lemon-unr.exe`，内置多语种架构（`zh-CN` / `en-US` + 语言包插件）、插件安全扫描与市场、内置 MCP / Computer Use 桥接及应用内自更新。
 
 ### 2. macOS、Linux 与 Android 装机与虚拟机管理
-- **macOS（Lemon vGPU）**：直连 Apple 目录下载完整离线安装包（支持断点续传与空间预检）、离线首启预配置（`REIMSPROV`）、QMP 一键键入恢复命令、预设界面语言、Npcap 桥接热切、原始磁盘直通、嵌套虚拟化、时区同步与宿主 DNS 代理。
-- **Linux（VirtIO-GPU 3D，Phase 1 已落地）**：VirtIO-GPU Venus（Vulkan 1.4）/ VirGL（OpenGL 4.6）/ 安全 2D、UEFI (OVMF) 与 Legacy BIOS、对齐 macOS 的 5 步创建向导（ISO / 云镜像 + Cloud-Init / 已有磁盘 / 空白磁盘）与 6 分类设置弹窗。
-- **Android（x86-64，Phase 2 客户端能力已落地，端到端安装与多开真机待验证）**：新增 `builtin.driver.qemu-android` 档案，默认 VirGL OpenGL ES 3.2（可选实验性 Venus / 安全 2D）、`virtio-tablet` 触控、横竖屏手机/平板分辨率预设、自动分配并探测回环 ADB 端口（`adb connect` / ADB 终端）、独立窗口图标与 CoW 派生独立 MAC/ADB 端口多开。
-- **统一运维**：运行中配置编辑与待生效变更汇总、停机扩容与空间回收、CoW 秒级派生、停机恢复点（创建/回滚/删除）、脱敏排障诊断包导出。
+- **多系统「镜像市场」与工作台**：内置 macOS（Apple 官方完整/恢复包）、Linux（Ubuntu / Debian / Fedora / openSUSE）与 Android（Bliss OS / Bass OS / LineageOS x86 / PrimeOS / Android-x86）官方目录，支持多版本并发下载、可配置分层镜像存储目录、Studio Bento × Liquid Glass 多系统工作台、6 套双模式配色、侧栏拖拽排序与 `Ctrl+K` 命令面板。
+- **macOS（Lemon vGPU）**：直连 Apple 目录下载完整离线安装包（支持断点续传、空间预检与离线脚本实时进度）、离线首启预配置（`REIMSPROV`）、QMP 一键键入恢复命令（兼容新版 `reims-ctl` Windows 哈希 QMP 套接字路径）、预设界面语言、Npcap 桥接热切、原始磁盘直通、嵌套虚拟化、时区同步、宿主代理共享与宿主 DNS 代理。
+- **Linux（VirtIO-GPU 3D，Phase 1 已落地）**：VirtIO-GPU Venus（Vulkan 1.4）/ VirGL（OpenGL 4.6）/ 安全 2D、UEFI (OVMF) 与 Legacy BIOS、独立磁盘 I/O 线程、对齐 macOS 的 5 步创建向导（ISO / 云镜像 + Cloud-Init / 已有磁盘 / 空白磁盘）与 6 分类设置弹窗。
+- **Android（x86-64，Phase 2 已落地，多开长期压力待验证）**：内置 `builtin.driver.qemu-android` 档案，默认 VirGL OpenGL ES 3.2（可选实验性 Venus / 安全 2D，配合多平面 YUV PBO 流式上传与独立磁盘 IOThread / 48 kHz DirectSound）、`virtio-tablet` 触控、横竖屏手机/平板分辨率预设、自动分配并探测回环 ADB 端口、免装伴生 App 的 **Android Guest Tools（ADB）**（一键装 APK、`/sdcard/Download/LemonShare` 双向文件互传、宿主代理同步、时区同步、DPI 与横竖屏切换）、独立彩色窗口图标与 CoW 派生独立 MAC/ADB 端口多开。
+- **统一运维与 AI 控制**：运行中配置编辑与待生效变更汇总、自定义多条宿客端口转发（运行中 QMP 热生效 + 冲突检测）、停机扩容与空间回收、CoW 秒级派生、停机恢复点（创建/回滚/删除）、脱敏排障诊断包导出以及内置 47 项跨系统 MCP 工具。
 
 ### 3. 日常使用与宿客互通
 - **显示与性能**：按屏幕分辨率与缩放自动匹配 HiDPI、无边框全屏与全局全屏热键、按 VM 实时 CPU 亲和性、DWM 实时 3D/4K 缩略图预览与全分辨率截图、窗口置前与离屏救援、各系统独立 Windows 窗口与任务栏图标。
-- **双平台 Guest Tools**：macOS（`REIMSTOOLS`）与 Linux（`LEMONTOOLS`，含原生 GNOME Shell Wayland 零弹窗剪贴板扩展与 KDE/wlroots/X11 支持）均提供图文/文件双向剪贴板、窗口拖放直达桌面、共享文件夹与 WebDAV 互通。
-- **常驻与远程连接**：系统托盘常驻与每台 VM 独立子菜单、SSH 22 端口连通检测、交互式开通引导与 VS Code Remote-SSH。
+- **三平台 Guest Tools**：macOS（`REIMSTOOLS`）与 Linux（`LEMONTOOLS`，含原生 GNOME Shell Wayland 零弹窗剪贴板扩展与 KDE/wlroots/X11 支持）均提供图文/文件双向剪贴板、窗口拖放直达桌面、共享文件夹、WebDAV、防休眠、宿主代理同步与宿主机 DNS；Android 提供免装 App 的 ADB Guest Tools。
+- **常驻与远程连接**：系统托盘常驻与每台 VM 独立子菜单、SSH 22 / ADB 5555 端口连通检测、交互式开通引导与 VS Code Remote-SSH。
 
 ---
 
@@ -53,12 +54,8 @@
 ## 下一步计划（P1）
 
 ### 多平台虚拟机演进（详情见 [`multi-os-vgpu-plan.md`](multi-os-vgpu-plan.md)）
-- **Phase 2 真机验收 — Android（x86-64）**：在真实宿主完成 Bliss OS 16+ 持久磁盘装机、CoW 秒级多开并发 ADB 调试、音频稳定性与 `vulkan.virtio.so` / ARM 转译层兼容性验证。
+- **Phase 2 深度打磨 — Android（x86-64）**：在真实宿主完成多开并发 ADB 压力测试、剪贴板双向同步（按需轻量桥接）以及 `vulkan.virtio.so` / ARM 转译层兼容性验证。
 - **Phase 3 — Windows（x86-64）**：新增 `builtin.driver.qemu-windows` 档案，先提供 OVMF + `virtio-win` 官方签名驱动的稳态沙盒，再按需分层评估 3D / Hyper-V GPU-P 扩展。
-
-### 开发者网络与工作流增强
-- 支持自定义多条宿客 TCP 端口转发（含端口冲突检测），无需手写 `--extra-args`。
-- 在 Guest Tools 中提供可选的宿主机代理快捷开关（显式开启、一键清除），方便客体内的 Homebrew / Xcode / npm 下载。
 
 ---
 
