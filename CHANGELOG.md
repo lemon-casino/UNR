@@ -2,6 +2,19 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
 
+## v0.4.3 — 2026-12-08
+
+### 新功能
+
+- **Android Guest Tools（ADB，免装伴生 App）**：在 Android 虚拟机详情页「连接与互通」新增完整的 ADB 工具面板，支持自动探测 `PATH` 与常见 Android SDK / `platform-tools` 目录、一键安装本地 `.apk`（自动授予运行时权限）、宿客双向文件互传（`/sdcard/Download/LemonShare` 并触发 MediaStore 刷新）、宿主机代理一键同步到 Android 全局 HTTP 代理（复用 `10.0.2.2` 本地代理中继并在运行中修改代理共享时自动同步）、Windows 宿主机时区同步，以及实时界面缩放（DPI）与横竖屏方向切换（自动 / 竖屏 / 横屏）。
+
+### 优化与修复
+
+- **完整适配新版 `Lemon vGPU`（`reims-ctl >= 2026-12-06` / `runtime-d9a69fa`）Windows QMP 套接字路径**：按 `reims-ctl` 的规范化目录路径 + FNV-1a64 规则自动发现 `%TEMP%\reims-ctl\<hash>.qmp`（保留对旧版 `<vmDir>\qmp.sock` 的自动兼容与重试动态重解析），修复更新最新 macOS 内核后安装向导一键输入命令报 `actively refused` 的问题，并同步恢复挂起/恢复、快捷键映射、运行中端口转发、桥接热切、截屏与 MCP 键鼠控制。
+- **优化 macOS 离线装机体验（`install.sh` v5）**：复制 `SharedSupport.dmg` 改为 `.part` 原子写入并每 3 秒输出实时进度（MB / 百分比），二次运行时校验文件字节完整性；启动 `startosinstall` 前明确提示 macOS 26 进度条可能超过 100%（如 `103%–108%`）并短暂停顿封包，避免误判卡死关闭窗口。
+- **优化 Linux / Android VirtIO 虚拟机磁盘与音频调度**：为 `virtio-blk-pci` 分配独立磁盘 I/O 线程（`iothread=io0`）减少高吞吐读写对主循环的阻塞，为 `virtio-sound-pci` 显式配置 48 kHz DirectSound 音频输出（避免 SDL 音频同步卡顿），配合最新 `virtio-f293eac` 运行时提升视频播放与桌面流畅度。
+- **统一 VirtIO-GPU 运行时标签为 `Linux / Android`**：将「硬件内核」与创建向导中的 `Linux / 通用` 分类文案更新为 `Linux / Android · VirtIO-GPU` 与 `Linux / Android`。
+
 ## v0.4.2 — 2026-12-08
 
 ### 新功能
