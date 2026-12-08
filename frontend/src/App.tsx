@@ -30,7 +30,7 @@ import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CachedOSI
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { ConfirmDialog, Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
-import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from './wails'
+import { api, events, OnFileDrop, OnFileDropOff, syncWindowTheme, WindowMinimise, WindowToggleMaximise } from './wails'
 
 // Opened on demand, so each is its own chunk and stays out of the startup
 // bundle: the wizard, VM settings and affinity dialogs, first-run setup, and
@@ -178,6 +178,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    syncWindowTheme(theme)
     events.emitTheme(theme)
   }, [theme])
 

@@ -12,6 +12,9 @@ import {
   OnFileDrop as RawOnFileDrop,
   OnFileDropOff as RawOnFileDropOff,
   WindowMinimise as RawWindowMinimise,
+  WindowSetBackgroundColour as RawWindowSetBackgroundColour,
+  WindowSetDarkTheme as RawWindowSetDarkTheme,
+  WindowSetLightTheme as RawWindowSetLightTheme,
   WindowToggleMaximise as RawWindowToggleMaximise,
 } from '../wailsjs/runtime/runtime'
 import type {
@@ -110,6 +113,36 @@ export function WindowToggleMaximise(): void {
     return
   }
   RawWindowToggleMaximise()
+}
+
+export function syncWindowTheme(theme: 'light' | 'dark'): void {
+  try {
+    if (theme === 'dark') {
+      if (typeof capturedRuntime.WindowSetDarkTheme === 'function') {
+        ;(capturedRuntime.WindowSetDarkTheme as () => void)()
+      } else {
+        RawWindowSetDarkTheme()
+      }
+      if (typeof capturedRuntime.WindowSetBackgroundColour === 'function') {
+        ;(capturedRuntime.WindowSetBackgroundColour as (r: number, g: number, b: number, a: number) => void)(15, 19, 28, 255)
+      } else {
+        RawWindowSetBackgroundColour(15, 19, 28, 255)
+      }
+    } else {
+      if (typeof capturedRuntime.WindowSetLightTheme === 'function') {
+        ;(capturedRuntime.WindowSetLightTheme as () => void)()
+      } else {
+        RawWindowSetLightTheme()
+      }
+      if (typeof capturedRuntime.WindowSetBackgroundColour === 'function') {
+        ;(capturedRuntime.WindowSetBackgroundColour as (r: number, g: number, b: number, a: number) => void)(244, 247, 251, 255)
+      } else {
+        RawWindowSetBackgroundColour(244, 247, 251, 255)
+      }
+    }
+  } catch {
+    // Ignore outside Wails desktop runtime (e.g. unit tests / browser preview).
+  }
 }
 
 function eventsOn<T>(eventName: string, cb: (data: T) => void): () => void {
