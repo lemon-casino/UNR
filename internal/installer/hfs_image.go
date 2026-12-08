@@ -888,15 +888,49 @@ if [ -z "$app" ] || [ ! -f "$app/Contents/Resources/startosinstall" ]; then
 fi
 
 shared="$app/Contents/SharedSupport"
-if [ ! -f "$shared/SharedSupport.dmg" ]; then
+pkg_size=$(stat -f %z "$pkg" 2>/dev/null || echo 0)
+cur_size=0
+if [ -f "$shared/SharedSupport.dmg" ]; then
+    cur_size=$(stat -f %z "$shared/SharedSupport.dmg" 2>/dev/null || echo 0)
+fi
+if [ ! -f "$shared/SharedSupport.dmg" ] || { [ "$pkg_size" -gt 0 ] && [ "$cur_size" -ne "$pkg_size" ]; }; then
     echo "Copying InstallAssistant.pkg as SharedSupport.dmg (this takes a few minutes)..."
     mkdir -p "$shared"
     chmod 0755 "$shared"
-    cp "$pkg" "$shared/SharedSupport.dmg"
+    rm -f "$shared/SharedSupport.dmg" "$shared/SharedSupport.dmg.part"
+    part="$shared/SharedSupport.dmg.part"
+    cp "$pkg" "$part" &
+    cp_pid=$!
+    while kill -0 "$cp_pid" 2>/dev/null; do
+        if [ "$pkg_size" -gt 0 ] && [ -f "$part" ]; then
+            done_bytes=$(stat -f %z "$part" 2>/dev/null || echo 0)
+            done_mb=$((done_bytes / 1048576))
+            total_mb=$((pkg_size / 1048576))
+            if [ "$total_mb" -gt 0 ]; then
+                pct=$((done_mb * 100 / total_mb))
+            else
+                pct=0
+            fi
+            printf '\r  Copying SharedSupport.dmg: %d / %d MB (%d%%)   ' "$done_mb" "$total_mb" "$pct"
+        fi
+        sleep 3
+    done
+    if ! wait "$cp_pid"; then
+        printf '\n'
+        rm -f "$part"
+        echo "Failed to copy InstallAssistant.pkg to $shared/SharedSupport.dmg" >&2
+        exit 1
+    fi
+    if [ "$pkg_size" -gt 0 ]; then
+        total_mb=$((pkg_size / 1048576))
+        printf '\r  Copying SharedSupport.dmg: %d / %d MB (100%%)   \n' "$total_mb" "$total_mb"
+    fi
+    mv -f "$part" "$shared/SharedSupport.dmg"
     chflags -h norestricted "$shared/SharedSupport.dmg" 2>/dev/null || true
 fi
 
 chmod -R 755 "$app"
+echo "Note: startosinstall may display >100% (e.g. 103%-108%) and pause 1-2 minutes while sealing the boot volume before auto-reboot; do not close the VM window."
 prov_pkg="/Volumes/REIMSPROV/provision.pkg"
 if [ "$no_provision" -eq 0 ] && [ -f "$prov_pkg" ]; then
     echo "Starting $app with pre-provisioned first-boot package (--installpackage); the VM will restart automatically when ready..."
@@ -918,7 +952,7 @@ func EnsureOfflineHelperImage(xdgCacheDir, offlineImgPath string) (string, error
 	if err != nil {
 		return "", fmt.Errorf("stat offline installer: %w", err)
 	}
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d|v4", filepath.Base(offlineImgPath), info.Size(), info.ModTime().UnixNano())))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d|v5", filepath.Base(offlineImgPath), info.Size(), info.ModTime().UnixNano())))
 	key := hex.EncodeToString(sum[:8])
 	helperDir := filepath.Join(xdgCacheDir, "lemon-unr", "offline-helpers")
 	helperPath := filepath.Join(helperDir, fmt.Sprintf("reims-helper-%s.img", key))

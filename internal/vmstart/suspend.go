@@ -79,10 +79,7 @@ func cleanStaleSuspendBeforeStart(ctx context.Context, vmDir, vmName, tmpDir str
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("cannot start VM: inspect QEMU PID: %w", err)
 	}
-	sockets := []string{qmp.SocketPathForVM(vmDir, vmName, tmpDir)}
-	if own := qmp.SocketPath(vmDir); own != sockets[0] {
-		sockets = append(sockets, own)
-	}
+	sockets := qmp.SocketPathCandidates(vmDir, vmName, tmpDir)
 	for _, socket := range sockets {
 		if _, err := os.Lstat(socket); os.IsNotExist(err) {
 			continue
@@ -285,8 +282,8 @@ func (p *Prep) ResumeSnapshot(ctx context.Context, d reims.VMDetail, rep host.Re
 		p.stopFailedIncoming(ctx, d)
 		return err
 	}
-	socket := qmp.SocketPathForVM(d.Directory, d.Name, p.cfg.TempDir())
-	err = qmp.ResumeFromFile(ctx, socket, state, nil, func(conn *qmp.Conn) error {
+	sockets := qmp.SocketPathCandidates(d.Directory, d.Name, p.cfg.TempDir())
+	err = qmp.ResumeFromFileCandidates(ctx, sockets, state, nil, func(conn *qmp.Conn) error {
 		attached, err := conn.AttachedFiles(d.Directory)
 		if err != nil {
 			return err

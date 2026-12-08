@@ -207,13 +207,14 @@ func ParseInfoUsernet(output string) []UsernetForward {
 }
 
 // DialSocketWithRetry dials a VM's QMP AF_UNIX socket, retrying until timeout
-// while QEMU finishes creating qmp.sock right after launch.
+// while QEMU finishes creating the socket right after launch. Re-resolves
+// SocketPath on each attempt so sockets created under %TEMP%\reims-ctl\*.qmp
+// are picked up as soon as QEMU binds them.
 func DialSocketWithRetry(ctx context.Context, vmDir string, timeout time.Duration) (*Conn, error) {
-	addr := SocketPath(vmDir)
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for {
-		c, err := Dial(ctx, "unix", addr)
+		c, err := Dial(ctx, "unix", SocketPath(vmDir))
 		if err == nil {
 			return c, nil
 		}

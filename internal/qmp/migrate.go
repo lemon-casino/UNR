@@ -173,7 +173,13 @@ func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgr
 //
 // On any error, vmstatePath is left untouched so the caller can retry.
 func ResumeFromFile(ctx context.Context, addr, vmstatePath string, onProgress func(MigrateProgress), checkMedia func(*Conn) error) error {
-	c, err := dialMigrateConnWithRetry(ctx, "unix", addr, 10*time.Second)
+	return ResumeFromFileCandidates(ctx, []string{addr}, vmstatePath, onProgress, checkMedia)
+}
+
+// ResumeFromFileCandidates dials the first reachable QMP socket among addrs
+// while incoming QEMU finishes binding its socket, then restores vmstatePath.
+func ResumeFromFileCandidates(ctx context.Context, addrs []string, vmstatePath string, onProgress func(MigrateProgress), checkMedia func(*Conn) error) error {
+	c, err := dialMigrateCandidatesWithRetry(ctx, "unix", addrs, 10*time.Second)
 	if err != nil {
 		return err
 	}
@@ -374,14 +380,26 @@ func waitMigrateDone(ctx context.Context, c *Conn, onProgress func(MigrateProgre
 }
 
 func dialMigrateConnWithRetry(ctx context.Context, network, addr string, timeout time.Duration) (*Conn, error) {
+	return dialMigrateCandidatesWithRetry(ctx, network, []string{addr}, timeout)
+}
+
+func dialMigrateCandidatesWithRetry(ctx context.Context, network string, addrs []string, timeout time.Duration) (*Conn, error) {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for {
-		c, err := Dial(ctx, network, addr)
-		if err == nil {
-			return c, nil
+		for _, addr := range addrs {
+			if strings.TrimSpace(addr) == "" {
+				continue
+			}
+			c, err := Dial(ctx, network, addr)
+			if err == nil {
+				return c, nil
+			}
+			lastErr = err
 		}
-		lastErr = err
+		if lastErr == nil {
+			lastErr = errors.New("no QMP socket candidate configured")
+		}
 		if ctx.Err() != nil || time.Now().After(deadline) {
 			return nil, lastErr
 		}

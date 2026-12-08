@@ -178,6 +178,9 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 	if err != nil {
 		cfg = config.Default()
 	}
+	if cfg != nil && cfg.DataRoot != "" {
+		qmp.SetRuntimeTempDir(cfg.TempDir())
+	}
 	a := &App{
 		cfg:            cfg,
 		needsSetup:     needsSetup,
@@ -1293,6 +1296,9 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 		a.guestTools.SetHostDNSConfig(a.hostDNSConfigLocked())
 	}
 	a.mu.Unlock()
+	if nextCfg != nil && nextCfg.DataRoot != "" {
+		qmp.SetRuntimeTempDir(nextCfg.TempDir())
+	}
 	a.syncClipboardStagingDir()
 
 	if changed {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -200,11 +201,35 @@ func TypeStrokes(ctx context.Context, q Executor, strokes []Stroke, hold, gap ti
 	return nil
 }
 
-// SocketPath is the QMP socket path for vmDir. For QEMU-managed Linux/Android
-// VMs whose directory exceeds Windows' 108-byte AF_UNIX path limit or contains
-// non-ASCII characters, the active socket recorded in state.json takes
-// precedence over <vmDir>/qmp.sock.
-func SocketPath(vmDir string) string {
+var (
+	runtimeTempDirMu sync.RWMutex
+	runtimeTempDir   string
+)
+
+// SetRuntimeTempDir records Lemon-UNR's active DataRoot temp directory (the
+// TEMP/TMP passed to reims-ctl) so SocketPath(vmDir) can locate Windows
+// reims-ctl QMP sockets stored under %TEMP%\reims-ctl\<hash>.qmp even for VMs
+// imported outside DataRoot.
+func SetRuntimeTempDir(dir string) {
+	runtimeTempDirMu.Lock()
+	runtimeTempDir = strings.TrimSpace(dir)
+	runtimeTempDirMu.Unlock()
+}
+
+func getRuntimeTempDir() string {
+	runtimeTempDirMu.RLock()
+	d := runtimeTempDir
+	runtimeTempDirMu.RUnlock()
+	return d
+}
+
+func fnv1a64Hex(s string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(s))
+	return fmt.Sprintf("%016x", h.Sum64())
+}
+
+func stateJSONSocketPath(vmDir string) string {
 	if raw, err := os.ReadFile(filepath.Join(vmDir, "state.json")); err == nil {
 		var st struct {
 			QMPSocket string `json:"qmp_socket"`
@@ -215,12 +240,118 @@ func SocketPath(vmDir string) string {
 			}
 		}
 	}
+	return ""
+}
+
+// inferDataRootTempDir derives <DataRoot>\tmp when vmDir follows Lemon-UNR's
+// standard layout (<DataRoot>\data\reims-ctl\vms\<name>).
+func inferDataRootTempDir(vmDir string) string {
+	clean := filepath.Clean(vmDir)
+	p1 := filepath.Dir(clean)
+	p2 := filepath.Dir(p1)
+	p3 := filepath.Dir(p2)
+	root := filepath.Dir(p3)
+	if strings.EqualFold(filepath.Base(p1), "vms") &&
+		strings.EqualFold(filepath.Base(p2), "reims-ctl") &&
+		strings.EqualFold(filepath.Base(p3), "data") &&
+		root != "" && root != p3 {
+		return filepath.Join(root, "tmp")
+	}
+	return ""
+}
+
+func reimsOutsideSocketCandidates(vmDir, tmpDir string) []string {
+	if strings.TrimSpace(vmDir) == "" {
+		return nil
+	}
+	name := fnv1a64Hex(canonicalizePathForQMP(vmDir)) + ".qmp"
+	roots := []string{
+		strings.TrimSpace(tmpDir),
+		getRuntimeTempDir(),
+		inferDataRootTempDir(vmDir),
+		os.TempDir(),
+	}
+	seen := make(map[string]bool, len(roots))
+	out := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if r == "" {
+			continue
+		}
+		cand := filepath.Join(r, "reims-ctl", name)
+		key := cand
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(filepath.Clean(cand))
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, cand)
+	}
+	return out
+}
+
+// SocketPath is the QMP socket path for vmDir.
+//   - For QEMU-managed Linux/Android VMs, state.json's qmp_socket takes precedence.
+//   - On Windows, reims-ctl >= 2026-12-06 places every VM's QMP socket under
+//     %TEMP%\reims-ctl\<fnv1a64(canonicalize(vmDir))>.qmp; if such a socket
+//     exists on disk, it is returned before falling back to <vmDir>/qmp.sock.
+func SocketPath(vmDir string) string {
+	if s := stateJSONSocketPath(vmDir); s != "" {
+		return s
+	}
+	if runtime.GOOS == "windows" {
+		for _, cand := range reimsOutsideSocketCandidates(vmDir, "") {
+			if _, err := os.Lstat(cand); err == nil {
+				return cand
+			}
+		}
+	}
 	return filepath.Join(vmDir, "qmp.sock")
 }
 
-// SocketPathForVM mirrors reims-ctl's socket placement for long VM paths.
+// SocketPathCandidates returns all candidate QMP socket paths for a VM in
+// priority order (active state.json socket, Windows reims-ctl outside sockets,
+// and legacy <vmDir>/qmp.sock).
+func SocketPathCandidates(vmDir, vmName, tmpDir string) []string {
+	if s := stateJSONSocketPath(vmDir); s != "" {
+		return []string{s}
+	}
+	own := filepath.Join(vmDir, "qmp.sock")
+	if runtime.GOOS == "windows" {
+		cands := reimsOutsideSocketCandidates(vmDir, tmpDir)
+		return append(cands, own)
+	}
+	primary := SocketPathForVM(vmDir, vmName, tmpDir)
+	if primary == own {
+		return []string{own}
+	}
+	return []string{primary, own}
+}
+
+// SocketPathForVM mirrors reims-ctl's QMP socket placement on Windows
+// (%TEMP%\reims-ctl\<fnv1a64(canonicalize(vmDir))>.qmp, with fallback to legacy
+// <vmDir>/qmp.sock when only that exists) and Unix long-path hashing.
 func SocketPathForVM(vmDir, vmName, tmpDir string) string {
-	own := SocketPath(vmDir)
+	if s := stateJSONSocketPath(vmDir); s != "" {
+		return s
+	}
+	own := filepath.Join(vmDir, "qmp.sock")
+	if runtime.GOOS == "windows" {
+		cands := reimsOutsideSocketCandidates(vmDir, tmpDir)
+		for _, cand := range cands {
+			if _, err := os.Lstat(cand); err == nil {
+				return cand
+			}
+		}
+		if _, err := os.Lstat(own); err == nil {
+			return own
+		}
+		if len(cands) > 0 {
+			return cands[0]
+		}
+		return own
+	}
 	if len(own) < 100 || vmName == "" {
 		return own
 	}
@@ -232,11 +363,9 @@ func SocketPathForVM(vmDir, vmName, tmpDir string) string {
 	if named := filepath.Join(runtimeDir, vmName+".qmp"); len(named) <= maxSocketPath {
 		return named
 	}
-	hash := fnv.New64a()
-	_, _ = hash.Write([]byte(vmName))
-	shortName := fmt.Sprintf("%016x.qmp", hash.Sum64())
+	shortName := fnv1a64Hex(vmName) + ".qmp"
 	hashed := filepath.Join(runtimeDir, shortName)
-	if len(hashed) > maxSocketPath && runtime.GOOS != "windows" {
+	if len(hashed) > maxSocketPath {
 		return filepath.Join("/tmp/reims-ctl", shortName)
 	}
 	return hashed
