@@ -9,11 +9,13 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Code2,
   Copy,
   CopyPlus,
   Cpu,
   Disc,
+  Download,
   Ellipsis,
   FileCode2,
   FolderOpen,
@@ -29,12 +31,14 @@ import {
   Monitor,
   Moon,
   Network,
+  Package,
   Pause,
   Pencil,
   Play,
   Plug,
   Plus,
   Power,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Settings,
@@ -55,7 +59,7 @@ import {
 } from '../lib/format'
 import { hasVisibleDialog } from '../lib/dialogState'
 import { useVMStats } from '../lib/vmStats'
-import { ADBDisplayInfo, ADBProbeResult, DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
+import { ADBOrientation, ADBProbeResult, ADBToolsStatus, DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Segmented, Switch } from '../ui/settings'
@@ -352,8 +356,9 @@ export const VMPage: React.FC<Props> = ({
   const [adbProbe, setAdbProbe] = useState<ADBProbeResult | null>(null)
   const [adbProbeBusy, setAdbProbeBusy] = useState(false)
   const adbProbeSeq = useRef(0)
-  const [adbDisplay, setAdbDisplay] = useState<ADBDisplayInfo | null>(null)
-  const [adbDensityBusy, setAdbDensityBusy] = useState(false)
+  const [adbTools, setAdbTools] = useState<ADBToolsStatus | null>(null)
+  const [adbToolsLoading, setAdbToolsLoading] = useState(false)
+  const [adbBusyKey, setAdbBusyKey] = useState<string | null>(null)
   useEffect(() => {
     setEditingName(false)
     setMoreMenuOpen(false)
@@ -362,7 +367,8 @@ export const VMPage: React.FC<Props> = ({
     setSshGuideDialogOpen(false)
     setSshProbe(null)
     setAdbProbe(null)
-    setAdbDisplay(null)
+    setAdbTools(null)
+    setAdbBusyKey(null)
   }, [name])
   useEffect(() => {
     let live = true
@@ -521,29 +527,151 @@ export const VMPage: React.FC<Props> = ({
     }
   }, [name, running, adbNetOn, adbPort])
 
-  const adbCanQueryDisplay = running && adbNetOn && adbPort > 0 && adbProbe?.status === 'ready' && !!adbProbe.adb_available
+  const adbCanQueryTools = running && adbNetOn && adbPort > 0 && adbProbe?.status === 'ready' && !!adbProbe.adb_available
   useEffect(() => {
-    if (!adbCanQueryDisplay) {
-      setAdbDisplay(null)
+    if (!adbCanQueryTools) {
+      setAdbTools(null)
       return
     }
     let live = true
-    api.GetVMADBDisplay(name)
-      .then((info) => { if (live) setAdbDisplay(info) })
-      .catch(() => { if (live) setAdbDisplay(null) })
+    api.GetVMADBToolsStatus(name)
+      .then((st) => { if (live) setAdbTools(st) })
+      .catch(() => { if (live) setAdbTools(null) })
     return () => { live = false }
-  }, [name, adbCanQueryDisplay])
+  }, [name, adbCanQueryTools])
+
+  const refreshADBTools = async (quiet = false) => {
+    if (!adbCanQueryTools || adbToolsLoading) return
+    if (!quiet) setAdbToolsLoading(true)
+    try {
+      const st = await api.GetVMADBToolsStatus(name)
+      setAdbTools(st)
+    } catch (e) {
+      if (!quiet) onError(tr('failADBTools'), e)
+    } finally {
+      if (!quiet) setAdbToolsLoading(false)
+    }
+  }
 
   const applyADBDensity = async (dpi: number) => {
-    if (adbDensityBusy || !adbCanQueryDisplay) return
-    setAdbDensityBusy(true)
+    if (adbBusyKey || !adbCanQueryTools) return
+    setAdbBusyKey('density')
     try {
       const info = await api.SetVMADBDensity(name, dpi)
-      setAdbDisplay(info)
+      setAdbTools((prev) => (prev ? { ...prev, display: info } : prev))
     } catch (e) {
       onError(tr('failADBDensity'), e)
     } finally {
-      setAdbDensityBusy(false)
+      setAdbBusyKey(null)
+    }
+  }
+
+  const applyADBOrientation = async (mode: ADBOrientation) => {
+    if (adbBusyKey || !adbCanQueryTools) return
+    setAdbBusyKey('orientation')
+    try {
+      const st = await api.SetVMADBOrientation(name, mode)
+      setAdbTools(st)
+    } catch (e) {
+      onError(tr('failADBOrientation'), e)
+    } finally {
+      setAdbBusyKey(null)
+    }
+  }
+
+  const installADBAPK = async () => {
+    if (adbBusyKey || !adbCanQueryTools) return
+    let apkPath = ''
+    try {
+      apkPath = await api.PickFile(tr('adbApkPickTitle'), '*.apk')
+    } catch {
+      return
+    }
+    if (!apkPath) return
+    setAdbBusyKey('apk')
+    try {
+      const res = await api.InstallVMAPK(name, apkPath)
+      onToast(tr('toastADBApkInstalled', { name: res.target || 'APK' }))
+    } catch (e) {
+      onError(tr('failADBApk'), e)
+    } finally {
+      setAdbBusyKey(null)
+    }
+  }
+
+  const pushADBFile = async () => {
+    if (adbBusyKey || !adbCanQueryTools) return
+    let hostPath = ''
+    try {
+      hostPath = await api.PickFile(tr('adbPushPickTitle'), '')
+    } catch {
+      return
+    }
+    if (!hostPath) return
+    setAdbBusyKey('push')
+    try {
+      const res = await api.PushVMFile(name, hostPath)
+      onToast(tr('toastADBFilePushed', { path: res.target || '/sdcard/Download/LemonShare' }))
+    } catch (e) {
+      onError(tr('failADBPush'), e)
+    } finally {
+      setAdbBusyKey(null)
+    }
+  }
+
+  const pullADBFiles = async () => {
+    if (adbBusyKey || !adbCanQueryTools) return
+    let hostDir = ''
+    try {
+      hostDir = await api.PickDirectory(tr('adbPullPickTitle'))
+    } catch {
+      return
+    }
+    if (!hostDir) return
+    setAdbBusyKey('pull')
+    try {
+      const res = await api.PullVMFiles(name, hostDir)
+      if (!res.ok && (res.count ?? 0) === 0) {
+        onToast(tr('toastADBPullEmpty', { dir: adbTools?.share_dir || '/sdcard/Download/LemonShare' }))
+      } else {
+        onToast(tr('toastADBFilesPulled', { count: res.count ?? 0, dir: res.target || hostDir }))
+      }
+    } catch (e) {
+      onError(tr('failADBPull'), e)
+    } finally {
+      setAdbBusyKey(null)
+    }
+  }
+
+  const toggleADBProxySync = async (enable: boolean) => {
+    if (adbBusyKey || !adbCanQueryTools) return
+    setAdbBusyKey('proxy')
+    try {
+      const st = await api.SetVMADBProxySync(name, enable)
+      setAdbTools(st)
+      if (enable) {
+        onToast(tr('toastADBProxyOn', { addr: st.guest_proxy || st.proxy_target || '10.0.2.2' }))
+      } else {
+        onToast(tr('toastADBProxyOff'))
+      }
+    } catch (e) {
+      onError(tr('failADBProxy'), e)
+    } finally {
+      setAdbBusyKey(null)
+    }
+  }
+
+  const syncADBTimezone = async () => {
+    if (adbBusyKey || !adbCanQueryTools) return
+    setAdbBusyKey('timezone')
+    try {
+      const st = await api.SyncVMADBTimezone(name)
+      setAdbTools(st)
+      onToast(tr('toastADBTimezoneSynced', { tz: st.guest_timezone || st.host_timezone || '' }))
+    } catch (e) {
+      onError(tr('failADBTimezone'), e)
+    } finally {
+      setAdbBusyKey(null)
     }
   }
 
@@ -1493,6 +1621,37 @@ export const VMPage: React.FC<Props> = ({
                 ? tr('adbStatusPortClosedTip', { port: adbProbe.port || adbPort })
                 : tr('adbStatusIdleTip')
 
+        const adbToolsTone: 'ok' | 'warn' | 'idle' = !running
+          ? 'idle'
+          : adbProbe && !adbProbe.adb_available
+            ? 'warn'
+            : adbCanQueryTools
+              ? 'ok'
+              : adbProbe?.status === 'auth_required'
+                ? 'warn'
+                : 'idle'
+        const adbToolsStatusLabel = !running
+          ? tr('adbToolsStatusStopped')
+          : adbProbe && !adbProbe.adb_available
+            ? tr('adbToolsStatusNoCli')
+            : adbCanQueryTools
+              ? tr('adbToolsStatusReady')
+              : adbProbe?.status === 'auth_required'
+                ? tr('adbStatusAuth')
+                : tr('adbToolsStatusWaiting')
+        const adbToolsStatusTip = !running
+          ? tr('adbToolsStatusStoppedTip')
+          : adbProbe && !adbProbe.adb_available
+            ? tr('adbToolsStatusNoCliTip')
+            : adbCanQueryTools
+              ? tr('adbToolsStatusReadyTip')
+              : adbProbe?.status === 'auth_required'
+                ? tr('adbStatusAuthTip')
+                : tr('adbToolsStatusWaitingTip')
+        const adbDisplay = adbTools?.display ?? null
+        const adbShareDir = adbTools?.share_dir || '/sdcard/Download/LemonShare'
+        const adbActionDisabled = !!adbBusyKey || !adbCanQueryTools
+
         return (
           <section className="studio-card vm-bento-card vm-bento-main" aria-labelledby="conn-title">
             <div className="vm-bento-head">
@@ -1500,11 +1659,18 @@ export const VMPage: React.FC<Props> = ({
                 <span className="vm-bento-icon tone-connect" aria-hidden="true"><Plug size={15} /></span>
                 <h2 className="vm-bento-title" id="conn-title">{tr('connGroup')}</h2>
               </div>
-              {tools && (
+              {tools ? (
                 <Tip label={gtTip}>
                   <span className={`conn-status is-${gtTone}`} tabIndex={0}>
                     <span className="conn-status-dot" aria-hidden="true" />
                     {gtStatus}
+                  </span>
+                </Tip>
+              ) : adbPort > 0 && (
+                <Tip label={adbToolsStatusTip}>
+                  <span className={`conn-status is-${adbToolsTone}`} tabIndex={0}>
+                    <span className="conn-status-dot" aria-hidden="true" />
+                    {adbToolsStatusLabel}
                   </span>
                 </Tip>
               )}
@@ -1547,31 +1713,190 @@ export const VMPage: React.FC<Props> = ({
                       </div>
                     </div>
                   )}
-                  {adbCanQueryDisplay && adbDisplay && (
+                  <div className="conn-row">
+                    <div className="conn-main">
+                      <span className="conn-row-icon" aria-hidden="true"><Plug size={14} /></span>
+                      <span className="conn-title">{tr('adbToolsTitle')}</span>
+                      <Tip label={adbToolsStatusTip}>
+                        <span className={`conn-status is-${adbToolsTone}`} tabIndex={0}>
+                          <span className="conn-status-dot" aria-hidden="true" />
+                          {adbToolsStatusLabel}
+                        </span>
+                      </Tip>
+                    </div>
+                    {adbCanQueryTools && (
+                      <div className="conn-ctrl">
+                        <Button
+                          icon={<RefreshCw size={13} aria-hidden="true" />}
+                          busy={adbToolsLoading}
+                          disabled={!!adbBusyKey}
+                          onClick={() => void refreshADBTools(false)}
+                        >
+                          {tr('adbToolsRefresh')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  {!adbCanQueryTools && !(running && adbProbe && !adbProbe.adb_available) && (
                     <div className="conn-row conn-sub">
                       <div className="conn-main">
-                        <span className="conn-title">{tr('adbDisplayTitle')}</span>
                         <span className="conn-meta">
-                          {tr('adbDisplayMeta', {
-                            size: (adbDisplay.override_size || adbDisplay.physical_size || '—').replace('x', ' × '),
-                            dpi: adbDisplay.effective_dpi || adbDisplay.physical_density || 160,
-                          })}
+                          {running && adbProbe?.status === 'auth_required'
+                            ? tr('adbStatusAuthTip')
+                            : tr('adbToolsStoppedHint')}
                         </span>
                       </div>
-                      <div className="conn-ctrl">
-                        <Segmented<number>
-                          label={tr('adbDisplayTitle')}
-                          value={adbDisplay.override_density || 0}
-                          onChange={(dpi) => void applyADBDensity(dpi)}
-                          options={[
-                            { value: 0, label: tr('adbDensityDefault'), disabled: adbDensityBusy },
-                            { value: 200, label: '200', disabled: adbDensityBusy },
-                            { value: 240, label: '240', disabled: adbDensityBusy },
-                            { value: 320, label: '320', disabled: adbDensityBusy },
-                          ]}
-                        />
-                      </div>
                     </div>
+                  )}
+                  {adbCanQueryTools && (
+                    <>
+                      <div className="conn-row">
+                        <div className="conn-main">
+                          <span className="conn-row-icon" aria-hidden="true"><Package size={14} /></span>
+                          <span className="conn-title">{tr('adbApkTitle')}</span>
+                          <span className="conn-meta">{tr('adbApkDesc')}</span>
+                        </div>
+                        <div className="conn-ctrl">
+                          <Button
+                            icon={<Package size={13} aria-hidden="true" />}
+                            busy={adbBusyKey === 'apk'}
+                            disabled={adbActionDisabled}
+                            onClick={() => void installADBAPK()}
+                          >
+                            {tr('adbApkBtn')}
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="conn-row">
+                        <div className="conn-main">
+                          <span className="conn-row-icon" aria-hidden="true"><FolderOpen size={14} /></span>
+                          <span className="conn-title">{tr('adbTransferTitle')}</span>
+                          <span className="conn-meta mono" title={adbShareDir}>{adbShareDir}</span>
+                        </div>
+                        <div className="conn-ctrl">
+                          <Button
+                            icon={<Upload size={13} aria-hidden="true" />}
+                            busy={adbBusyKey === 'push'}
+                            disabled={adbActionDisabled}
+                            onClick={() => void pushADBFile()}
+                          >
+                            {tr('adbPushBtn')}
+                          </Button>
+                          <Button
+                            icon={<Download size={13} aria-hidden="true" />}
+                            busy={adbBusyKey === 'pull'}
+                            disabled={adbActionDisabled}
+                            onClick={() => void pullADBFiles()}
+                          >
+                            {tr('adbPullBtn')}
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="conn-row">
+                        <div className="conn-main">
+                          <span className="conn-row-icon" aria-hidden="true"><Globe size={14} /></span>
+                          <span className="conn-title">{tr('adbProxyTitle')}</span>
+                          {adbTools?.proxy_synced ? (
+                            <span className="conn-status is-ok">
+                              <span className="conn-status-dot" aria-hidden="true" />
+                              {tr('adbProxySynced', { addr: adbTools.guest_proxy || adbTools.proxy_target || '' })}
+                            </span>
+                          ) : adbTools?.guest_proxy ? (
+                            <span className="conn-status is-warn">
+                              <span className="conn-status-dot" aria-hidden="true" />
+                              {tr('adbProxyCustom', { addr: adbTools.guest_proxy })}
+                            </span>
+                          ) : adbTools?.proxy_share_enabled && adbTools?.proxy_target ? (
+                            <span className="conn-meta">{tr('adbProxyStale', { addr: adbTools.proxy_target })}</span>
+                          ) : (
+                            <span className="conn-meta">{tr('adbProxyOffHint')}</span>
+                          )}
+                        </div>
+                        <div className="conn-ctrl">
+                          <Switch
+                            label={tr('adbProxyTitle')}
+                            checked={!!adbTools?.proxy_synced}
+                            disabled={adbActionDisabled}
+                            onChange={(checked) => void toggleADBProxySync(checked)}
+                          />
+                        </div>
+                      </div>
+                      <div className="conn-row">
+                        <div className="conn-main">
+                          <span className="conn-row-icon" aria-hidden="true"><Clock size={14} /></span>
+                          <span className="conn-title">{tr('adbTimezoneTitle')}</span>
+                          {adbTools?.timezone_synced && adbTools.guest_timezone ? (
+                            <span className="conn-status is-ok">
+                              <span className="conn-status-dot" aria-hidden="true" />
+                              {tr('adbTimezoneSynced', { tz: adbTools.guest_timezone })}
+                            </span>
+                          ) : (
+                            <span className="conn-meta">
+                              {tr('adbTimezoneDiff', {
+                                guest: adbTools?.guest_timezone || '—',
+                                host: adbTools?.host_timezone || '—',
+                              })}
+                            </span>
+                          )}
+                        </div>
+                        <div className="conn-ctrl">
+                          <Button
+                            icon={<Clock size={13} aria-hidden="true" />}
+                            busy={adbBusyKey === 'timezone'}
+                            disabled={adbActionDisabled || !adbTools?.host_timezone}
+                            onClick={() => void syncADBTimezone()}
+                          >
+                            {tr('adbTimezoneSyncBtn')}
+                          </Button>
+                        </div>
+                      </div>
+                      {adbDisplay && (
+                        <div className="conn-row">
+                          <div className="conn-main">
+                            <span className="conn-row-icon" aria-hidden="true"><Monitor size={14} /></span>
+                            <span className="conn-title">{tr('adbDisplayTitle')}</span>
+                            <span className="conn-meta">
+                              {tr('adbDisplayMeta', {
+                                size: (adbDisplay.override_size || adbDisplay.physical_size || '—').replace('x', ' × '),
+                                dpi: adbDisplay.effective_dpi || adbDisplay.physical_density || 160,
+                              })}
+                            </span>
+                          </div>
+                          <div className="conn-ctrl">
+                            <Segmented<number>
+                              label={tr('adbDisplayTitle')}
+                              value={adbDisplay.override_density || 0}
+                              onChange={(dpi) => void applyADBDensity(dpi)}
+                              options={[
+                                { value: 0, label: tr('adbDensityDefault'), disabled: adbActionDisabled },
+                                { value: 200, label: '200', disabled: adbActionDisabled },
+                                { value: 240, label: '240', disabled: adbActionDisabled },
+                                { value: 320, label: '320', disabled: adbActionDisabled },
+                              ]}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      <div className="conn-row">
+                        <div className="conn-main">
+                          <span className="conn-row-icon" aria-hidden="true"><RotateCw size={14} /></span>
+                          <span className="conn-title">{tr('adbOrientTitle')}</span>
+                          <span className="conn-meta">{tr('adbOrientDesc')}</span>
+                        </div>
+                        <div className="conn-ctrl">
+                          <Segmented<ADBOrientation>
+                            label={tr('adbOrientTitle')}
+                            value={adbTools?.orientation ?? 'auto'}
+                            onChange={(mode) => void applyADBOrientation(mode)}
+                            options={[
+                              { value: 'auto', label: tr('adbOrientAuto'), disabled: adbActionDisabled },
+                              { value: 'portrait', label: tr('adbOrientPortrait'), disabled: adbActionDisabled },
+                              { value: 'landscape', label: tr('adbOrientLandscape'), disabled: adbActionDisabled },
+                            ]}
+                          />
+                        </div>
+                      </div>
+                    </>
                   )}
                 </>
               )}

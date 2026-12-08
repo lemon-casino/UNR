@@ -672,5 +672,7 @@
   "adbProbeAuth": "Android adbd 已响应，首次运行 adb connect 后请在 Android 屏幕确认调试授权弹窗",
   "adbProbeGuestOff": "宿主机端口已监听，但 Android 5555 端口暂无响应（可能仍在开机，或需在开发者选项开启网络 ADB 调试）",
   "adbProbePortClosed": "宿主机端口 {port} 未监听，若刚修改端口请重启虚拟机后重试",
-  "adbProbeStopped": "虚拟机未运行，启动后自动映射 127.0.0.1:{port} → :5555"
+  "adbProbeStopped": "虚拟机未运行，启动后自动映射 127.0.0.1:{port} → :5555",
+  "proxyShareAndroidAutoSync": "Android 自动同步（ADB）",
+  "proxyShareAndroidAutoSyncDesc": "虚拟机运行中开关或更新宿主代理共享时，会自动经 ADB 写入或清除 Android 全局 HTTP 代理（settings global http_proxy）"
 }

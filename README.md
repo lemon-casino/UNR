@@ -39,14 +39,14 @@
 
 <br />
 
-Lemon-UNR 是面向 Windows 的免编译桌面虚拟机工作台，基于 [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) 双轨运行时（**macOS · Lemon vGPU** 与 **Linux / 通用 · VirtIO-GPU**）。安装运行时、下载系统镜像、创建虚拟机和日常使用，都在一个窗口里完成。
+Lemon-UNR 是面向 Windows 的免编译桌面虚拟机工作台，基于 [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) 双轨运行时（**macOS · Lemon vGPU** 与 **Linux / Android · VirtIO-GPU**）。安装运行时、下载系统镜像、创建虚拟机和日常使用，都在一个窗口里完成。
 
 > 仍在持续迭代，多平台演进方案见 [多平台虚拟机与 vGPU 路线文档](./docs/multi-os-vgpu-plan.md)。
 
 ## 特点
 
 - **双平台显卡加速**：macOS 的 Metal 图形经 **Lemon vGPU**（Vulkan）交给 Windows 独显执行；Linux 经 **VirtIO-GPU（Venus Vulkan 1.4 / VirGL OpenGL 4.6）**硬件加速。
-- **免编译与分类内核管理**：下载一个 exe 就能用。本机页按 **macOS（Lemon vGPU）** 与 **Linux / 通用（VirtIO-GPU）** 分类管理便携运行时，支持应用内一键下载、系统代理和本地压缩包导入。
+- **免编译与分类内核管理**：下载一个 exe 就能用。本机页按 **macOS（Lemon vGPU）** 与 **Linux / Android（VirtIO-GPU）** 分类管理便携运行时，支持应用内一键下载、系统代理和本地压缩包导入。
 - **统一的装机与配置体验**：macOS 支持直连 Apple 下载离线安装包与首启预配置；Linux 支持安装镜像 ISO、云镜像（含 Cloud-Init 自动初始化）、已有磁盘与空白磁盘，具备与 macOS 对齐的 5 步创建向导、6 分类设置弹窗与实时 3D 预览缩略图。
 
 装好之后：

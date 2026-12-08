@@ -140,6 +140,8 @@ export function GetTasks():Promise<Array<app.Task>>;
 
 export function GetVMADBDisplay(arg1:string):Promise<app.ADBDisplayInfo>;
 
+export function GetVMADBToolsStatus(arg1:string):Promise<app.ADBToolsStatus>;
+
 export function GetVMAffinity(arg1:string):Promise<app.VMAffinityStatus>;
 
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
@@ -195,6 +197,8 @@ export function InstallRuntimeArchive(arg1:string):Promise<runtime.Installed>;
 export function InstallRuntimeOnline(arg1:string):Promise<string>;
 
 export function InstallRuntimeOnlineForKind(arg1:string,arg2:string):Promise<string>;
+
+export function InstallVMAPK(arg1:string,arg2:string):Promise<app.ADBActionResult>;
 
 export function InvokeDriverAction(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
@@ -265,6 +269,10 @@ export function PreviewCreate(arg1:reims.CreateOpts):Promise<string>;
 export function ProbeVMADB(arg1:string):Promise<app.ADBProbeResult>;
 
 export function ProbeVMSSH(arg1:string):Promise<app.SSHProbeResult>;
+
+export function PullVMFiles(arg1:string,arg2:string):Promise<app.ADBActionResult>;
+
+export function PushVMFile(arg1:string,arg2:string):Promise<app.ADBActionResult>;
 
 export function QuitApp():Promise<void>;
 
@@ -340,6 +348,10 @@ export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;
 
 export function SetVMADBDensity(arg1:string,arg2:number):Promise<app.ADBDisplayInfo>;
 
+export function SetVMADBOrientation(arg1:string,arg2:string):Promise<app.ADBToolsStatus>;
+
+export function SetVMADBProxySync(arg1:string,arg2:boolean):Promise<app.ADBToolsStatus>;
+
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 
 export function SetVMDisplay(arg1:string,arg2:string):Promise<app.VMDisplayStatus>;
@@ -373,6 +385,8 @@ export function SuggestSSHPort(arg1:string):Promise<number>;
 export function SuspendVM(arg1:string):Promise<void>;
 
 export function SyncManagedSSHConfigPort(arg1:string,arg2:number):Promise<boolean>;
+
+export function SyncVMADBTimezone(arg1:string):Promise<app.ADBToolsStatus>;
 
 export function TestHostDNS(arg1:guesttools.HostDNSConfig):Promise<guesttools.HostDNSTestResult>;
 

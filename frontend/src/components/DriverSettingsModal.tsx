@@ -1717,6 +1717,12 @@ export const DriverSettingsModal: React.FC<Props> = ({
                 }
               />
               )}
+              {hasADB && (
+                <SetRow
+                  title={tr('proxyShareAndroidAutoSync')}
+                  desc={tr('proxyShareAndroidAutoSyncDesc')}
+                />
+              )}
             </>
           )}
         </SetGroup>

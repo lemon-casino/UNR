@@ -254,6 +254,10 @@ export function GetVMADBDisplay(arg1) {
   return window['go']['app']['App']['GetVMADBDisplay'](arg1);
 }
 
+export function GetVMADBToolsStatus(arg1) {
+  return window['go']['app']['App']['GetVMADBToolsStatus'](arg1);
+}
+
 export function GetVMAffinity(arg1) {
   return window['go']['app']['App']['GetVMAffinity'](arg1);
 }
@@ -364,6 +368,10 @@ export function InstallRuntimeOnline(arg1) {
 
 export function InstallRuntimeOnlineForKind(arg1, arg2) {
   return window['go']['app']['App']['InstallRuntimeOnlineForKind'](arg1, arg2);
+}
+
+export function InstallVMAPK(arg1, arg2) {
+  return window['go']['app']['App']['InstallVMAPK'](arg1, arg2);
 }
 
 export function InvokeDriverAction(arg1, arg2, arg3) {
@@ -504,6 +512,14 @@ export function ProbeVMADB(arg1) {
 
 export function ProbeVMSSH(arg1) {
   return window['go']['app']['App']['ProbeVMSSH'](arg1);
+}
+
+export function PullVMFiles(arg1, arg2) {
+  return window['go']['app']['App']['PullVMFiles'](arg1, arg2);
+}
+
+export function PushVMFile(arg1, arg2) {
+  return window['go']['app']['App']['PushVMFile'](arg1, arg2);
 }
 
 export function QuitApp() {
@@ -654,6 +670,14 @@ export function SetVMADBDensity(arg1, arg2) {
   return window['go']['app']['App']['SetVMADBDensity'](arg1, arg2);
 }
 
+export function SetVMADBOrientation(arg1, arg2) {
+  return window['go']['app']['App']['SetVMADBOrientation'](arg1, arg2);
+}
+
+export function SetVMADBProxySync(arg1, arg2) {
+  return window['go']['app']['App']['SetVMADBProxySync'](arg1, arg2);
+}
+
 export function SetVMAffinity(arg1, arg2) {
   return window['go']['app']['App']['SetVMAffinity'](arg1, arg2);
 }
@@ -720,6 +744,10 @@ export function SuspendVM(arg1) {
 
 export function SyncManagedSSHConfigPort(arg1, arg2) {
   return window['go']['app']['App']['SyncManagedSSHConfigPort'](arg1, arg2);
+}
+
+export function SyncVMADBTimezone(arg1) {
+  return window['go']['app']['App']['SyncVMADBTimezone'](arg1);
 }
 
 export function TestHostDNS(arg1) {

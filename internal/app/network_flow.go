@@ -576,6 +576,13 @@ func (a *App) SetVMProxyShare(name string, cfg vmstart.ProxyShareConfig) (VMNetw
 	} else {
 		a.emitLog(name, "Host proxy sharing disabled (cleared guest shell proxy if synced)")
 	}
+	if strings.EqualFold(d.OSKind, "android") && d.State == "running" && d.Network && d.NetworkMode != "bridge" && d.ADBPort > 0 {
+		target := ""
+		if saved.Enabled && status.RelayActive && status.RelayPort > 0 {
+			target = formatAndroidProxyHostPort(status.RelayPort)
+		}
+		go a.applyAndroidProxyBestEffort(d.Name, d.ADBPort, target)
+	}
 	a.emitStateChanged()
 	return a.buildVMNetworkStatus(ctx, loc, d), nil
 }

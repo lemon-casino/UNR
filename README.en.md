@@ -39,14 +39,14 @@
 
 <br />
 
-Lemon-UNR is a zero-compile Windows desktop VM workbench powered by dual-track portable runtimes from [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) (**macOS · Lemon vGPU** and **Linux / Multi-OS · VirtIO-GPU**). Installing runtimes, provisioning guests, and using them day to day all happen in one window.
+Lemon-UNR is a zero-compile Windows desktop VM workbench powered by dual-track portable runtimes from [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) (**macOS · Lemon vGPU** and **Linux / Android · VirtIO-GPU**). Installing runtimes, provisioning guests, and using them day to day all happen in one window.
 
 > Active development — see the [Multi-OS & vGPU Plan](./docs/multi-os-vgpu-plan.md) for the Linux / Android / Windows roadmap.
 
 ## Highlights
 
 - **Dual-platform GPU acceleration**: macOS Metal graphics run on your Windows GPU via **Lemon vGPU** (Vulkan); Linux desktops run with hardware-accelerated **VirtIO-GPU (Venus Vulkan 1.4 / VirGL OpenGL 4.6)**.
-- **Nothing to compile & organized runtimes**: download one exe and run it. The Engine page groups **macOS (Lemon vGPU)** and **Linux / Multi-OS (VirtIO-GPU)** runtimes separately, with one-click online install, proxy support, and local archive import.
+- **Nothing to compile & organized runtimes**: download one exe and run it. The Engine page groups **macOS (Lemon vGPU)** and **Linux / Android (VirtIO-GPU)** runtimes separately, with one-click online install, proxy support, and local archive import.
 - **Unified setup & management**: macOS supports direct Apple offline installers and first-boot provisioning; Linux supports installer ISOs, cloud images (with Cloud-Init auto-provisioning), existing disks, and blank disks in a matching 5-step wizard, 6-category settings modal, and live 3D preview thumbnails.
 
 Once your VM is running:

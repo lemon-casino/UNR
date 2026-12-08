@@ -12,7 +12,7 @@
 ## 已实现能力
 
 ### 1. 免编译与双轨运行时体系
-- **双轨便携运行时**：剥离 MSYS2 / Rust / 源码仓库依赖，本机页按 **macOS（Lemon vGPU）** 与 **Linux / 通用（VirtIO-GPU）** 分类管理，支持 GitHub Release（含系统代理）在线下载、断点续传、SHA-256 校验、原子切换与本地 `.tar.zst` 导入。
+- **双轨便携运行时**：剥离 MSYS2 / Rust / 源码仓库依赖，本机页按 **macOS（Lemon vGPU）** 与 **Linux / Android（VirtIO-GPU）** 分类管理，支持 GitHub Release（含系统代理）在线下载、断点续传、SHA-256 校验、原子切换与本地 `.tar.zst` 导入。
 - **宿主机体检与引导**：免提权检测 WHPX（缺失时支持 UAC 一键开启）、Hyper-V 启动项开关门禁、物理与可用提交内存预检、Vulkan 独立显卡识别、大小核（P/E/LP-E）拓扑与处理器计划检查、数据盘总线类型风险提示。
 - **统一发布物与扩展体系**：桌面界面与命令行共用单个 `lemon-unr.exe`，内置多语种架构（`zh-CN` / `en-US` + 语言包插件）、插件安全扫描与市场、内置 MCP / Computer Use 桥接及应用内自更新。
 

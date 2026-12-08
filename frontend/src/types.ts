@@ -141,6 +141,12 @@ export type ADBProbeResult = Omit<Model<app.ADBProbeResult>, 'status'> & {
   status: ADBProbeStatus
 }
 export type ADBDisplayInfo = Model<app.ADBDisplayInfo>
+export type ADBOrientation = 'auto' | 'portrait' | 'landscape'
+export type ADBToolsStatus = Omit<Model<app.ADBToolsStatus>, 'display' | 'orientation'> & {
+  display: ADBDisplayInfo
+  orientation: ADBOrientation
+}
+export type ADBActionResult = Model<app.ADBActionResult>
 export type VMNetworkStatus = Omit<Model<app.VMNetworkStatus>, 'ssh_conflict' | 'port_forwards' | 'proxy_share'> & {
   ssh_conflict?: PortConflict | null
   port_forwards: PortForwardItem[] | null

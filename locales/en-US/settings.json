@@ -672,5 +672,7 @@
   "adbProbeAuth": "Android adbd responded; approve the debugging authorization prompt on the Android screen after running adb connect",
   "adbProbeGuestOff": "Host forwarding is active, but Android port 5555 did not reply (still booting, or enable ADB over network in Developer Options)",
   "adbProbePortClosed": "Host port {port} is not listening; restart the VM if you just changed the port",
-  "adbProbeStopped": "VM is stopped; 127.0.0.1:{port} -> :5555 activates on start"
+  "adbProbeStopped": "VM is stopped; 127.0.0.1:{port} -> :5555 activates on start",
+  "proxyShareAndroidAutoSync": "Android auto-sync (ADB)",
+  "proxyShareAndroidAutoSyncDesc": "While Android is running, toggling or updating host proxy sharing automatically writes or clears Android's global http_proxy over ADB"
 }

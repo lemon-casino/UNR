@@ -2,8 +2,10 @@ package app
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -126,5 +128,157 @@ func TestParseWMDisplayOutputAndValidateDensity(t *testing.T) {
 		if err := validateADBDensity(bad); err == nil {
 			t.Fatalf("validateADBDensity(%d) should fail", bad)
 		}
+	}
+}
+
+func TestParseADBToolsOutput(t *testing.T) {
+	raw := strings.Join([]string{
+		"__SIZE__",
+		"Physical size: 1920x1080",
+		"__DENSITY__",
+		"Physical density: 160",
+		"Override density: 240",
+		"__PROXY__",
+		"10.0.2.2:19870",
+		"__ACCEL__",
+		"0",
+		"__ROT__",
+		"1",
+		"__TZ__",
+		"Asia/Shanghai",
+	}, "\r\n")
+
+	disp, orient, proxy, tz := parseADBToolsOutput(raw)
+	if disp.PhysicalSize != "1920x1080" || disp.EffectiveDPI != 240 {
+		t.Fatalf("display = %+v", disp)
+	}
+	if orient != "portrait" {
+		t.Fatalf("orientation = %q, want portrait", orient)
+	}
+	if proxy != "10.0.2.2:19870" {
+		t.Fatalf("proxy = %q, want 10.0.2.2:19870", proxy)
+	}
+	if tz != "Asia/Shanghai" {
+		t.Fatalf("tz = %q, want Asia/Shanghai", tz)
+	}
+
+	rawCleared := strings.Join([]string{
+		"__SIZE__",
+		"Physical size: 1280x720",
+		"__DENSITY__",
+		"Physical density: 160",
+		"__PROXY__",
+		":0",
+		"__ACCEL__",
+		"1",
+		"__ROT__",
+		"0",
+		"__TZ__",
+		"UTC",
+	}, "\n")
+	_, orient2, proxy2, tz2 := parseADBToolsOutput(rawCleared)
+	if orient2 != "auto" || proxy2 != "" || tz2 != "UTC" {
+		t.Fatalf("cleared parse = orient:%q proxy:%q tz:%q", orient2, proxy2, tz2)
+	}
+}
+
+func TestOrientationRotationMapping(t *testing.T) {
+	// Natural landscape display (1920x1080)
+	if got := orientationFromSettings("1920x1080", 1, 1); got != "auto" {
+		t.Fatalf("accel=1 -> %q, want auto", got)
+	}
+	if got := orientationFromSettings("1920x1080", 0, 0); got != "landscape" {
+		t.Fatalf("landscape rot=0 -> %q", got)
+	}
+	if got := orientationFromSettings("1920x1080", 0, 1); got != "portrait" {
+		t.Fatalf("landscape rot=1 -> %q", got)
+	}
+	a, r, err := rotationForOrientation("1920x1080", "portrait")
+	if err != nil || a != 0 || r != 1 {
+		t.Fatalf("rotationForOrientation(landscape, portrait) = (%d,%d,%v)", a, r, err)
+	}
+
+	// Natural portrait display (720x1280)
+	if got := orientationFromSettings("720x1280", 0, 0); got != "portrait" {
+		t.Fatalf("portrait rot=0 -> %q", got)
+	}
+	if got := orientationFromSettings("720x1280", 0, 1); got != "landscape" {
+		t.Fatalf("portrait rot=1 -> %q", got)
+	}
+	a, r, err = rotationForOrientation("720x1280", "landscape")
+	if err != nil || a != 0 || r != 1 {
+		t.Fatalf("rotationForOrientation(portrait, landscape) = (%d,%d,%v)", a, r, err)
+	}
+	if _, _, err := rotationForOrientation("1920x1080", "sideways"); err == nil {
+		t.Fatalf("expected error for invalid orientation")
+	}
+}
+
+func TestADBHelpersSecurityAndFormatting(t *testing.T) {
+	if got := formatAndroidProxyHostPort(19870); got != "10.0.2.2:19870" {
+		t.Fatalf("formatAndroidProxyHostPort = %q", got)
+	}
+	if got := formatAndroidProxyHostPort(0); got != "" {
+		t.Fatalf("formatAndroidProxyHostPort(0) = %q", got)
+	}
+	if got := normalizeAndroidProxySetting("null\r\n"); got != "" {
+		t.Fatalf("normalize null = %q", got)
+	}
+	if got := shellQuoteSingle("a'b$(rm -rf /)"); got != `'a'\''b$(rm -rf /)'` {
+		t.Fatalf("shellQuoteSingle = %q", got)
+	}
+	if err := validateRemoteFileName("demo video (1).mp4"); err != nil {
+		t.Fatalf("valid filename rejected: %v", err)
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "a\nb"} {
+		if err := validateRemoteFileName(bad); err == nil {
+			t.Fatalf("validateRemoteFileName(%q) should fail", bad)
+		}
+	}
+	if !hasADBInstallFailure("Performing Streamed Install\nadb: failed to install app.apk: Failure [INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries]") {
+		t.Fatalf("expected failure detection")
+	}
+	if got := parseADBInstallError("Performing Streamed Install\nFailure [INSTALL_FAILED_VERSION_DOWNGRADE]\n"); got != "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]" {
+		t.Fatalf("parseADBInstallError = %q", got)
+	}
+	if !shouldRetryInstallWithoutGrant("Unknown option: -g", errors.New("exit status 1")) {
+		t.Fatalf("expected retry without -g")
+	}
+	if shouldRetryInstallWithoutGrant("Failure [INSTALL_FAILED_NO_MATCHING_ABIS]", errors.New("exit status 1")) {
+		t.Fatalf("should not retry ABI failure")
+	}
+	if got := countADBListEntries("photo.jpg\r\nvideo.mp4\r\n\r\n"); got != 2 {
+		t.Fatalf("countADBListEntries = %d, want 2", got)
+	}
+	if got := countADBListEntries("ls: /sdcard/Download/LemonShare: No such file or directory\n"); got != 0 {
+		t.Fatalf("countADBListEntries(err) = %d, want 0", got)
+	}
+}
+
+func TestADBCandidatePathsWindowsDedup(t *testing.T) {
+	env := map[string]string{
+		"ANDROID_HOME":     `C:\Users\Dev\AppData\Local\Android\Sdk`,
+		"ANDROID_SDK_ROOT": `c:\users\dev\appdata\local\android\sdk`,
+		"LOCALAPPDATA":     `C:\Users\Dev\AppData\Local`,
+		"USERPROFILE":      `C:\Users\Dev`,
+	}
+	got := adbCandidatePaths(func(k string) string { return env[k] }, "windows")
+	if len(got) == 0 {
+		t.Fatalf("expected candidate paths")
+	}
+	seen := map[string]bool{}
+	foundD := false
+	for _, p := range got {
+		low := strings.ToLower(p)
+		if seen[low] {
+			t.Fatalf("duplicate path %q in %v", p, got)
+		}
+		seen[low] = true
+		if low == `d:\platform-tools\adb.exe` {
+			foundD = true
+		}
+	}
+	if !foundD {
+		t.Fatalf("expected D:\\platform-tools\\adb.exe in %v", got)
 	}
 }
