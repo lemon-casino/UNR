@@ -123,10 +123,12 @@ func TestBuildLaunchSpecLinuxVenusUEFIAndNVIDIAWorkaround(t *testing.T) {
 		"-device virtio-vga-gl,blob=on,hostmem=4G,venus=on",
 		"-display sdl,gl=on",
 		"-chardev qemu-vdagent,id=ch1,name=vdagent,clipboard=on",
-		"-device virtio-sound-pci",
+		"-audiodev sdl,id=snd0,out.frequency=48000,out.buffer-length=10667,out.buffer-count=4",
+		"-device virtio-sound-pci,audiodev=snd0",
 		"hostfwd=tcp:127.0.0.1:2223-:22",
+		"-object iothread,id=io0",
 		"drive=cd0,bootindex=1",
-		"drive=hd0,bootindex=2",
+		"drive=hd0,bootindex=2,iothread=io0",
 		"-qmp unix:",
 	} {
 		if !strings.Contains(joined, want) {
@@ -723,7 +725,10 @@ func TestAndroidProfileLaunchSpecPortraitAndADB(t *testing.T) {
 		"-display sdl,gl=on",
 		"-device virtio-tablet-pci",
 		"hostfwd=tcp:127.0.0.1:5555-:5555",
-		"-device virtio-sound-pci",
+		"-audiodev sdl,id=snd0,out.frequency=48000,out.buffer-length=10667,out.buffer-count=4",
+		"-device virtio-sound-pci,audiodev=snd0",
+		"-object iothread,id=io0",
+		"drive=hd0,bootindex=1,iothread=io0",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("Android args missing %q\nfull args: %s", want, joined)

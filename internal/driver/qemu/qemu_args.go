@@ -206,9 +206,16 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		)
 	}
 
-	// Audio via virtio-sound-pci.
+	// Audio via virtio-sound-pci backed by SDL3/WASAPI at 48 kHz with a
+	// compact 42.7 ms callback ring (4 x 10.67 ms) so Linux/Android ALSA
+	// virtio-snd TX descriptors are paced at 1x realtime instead of being
+	// drained instantaneously into DirectSound's 185 ms macOS-tuned buffer
+	// (which triggered continuous 21 ms EPIPE underruns in Android AudioFlinger).
 	if vmCfg.Audio {
-		args = append(args, "-device", "virtio-sound-pci")
+		args = append(args,
+			"-audiodev", "sdl,id=snd0,out.frequency=48000,out.buffer-length=10667,out.buffer-count=4",
+			"-device", "virtio-sound-pci,audiodev=snd0",
+		)
 	}
 
 	// Networking: NAT (SLIRP + optional SSH forward), Npcap Bridge (AF_UNIX stream +
@@ -287,8 +294,9 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		diskDrive += ",cache=unsafe"
 	}
 	args = append(args,
+		"-object", "iothread,id=io0",
 		"-drive", diskDrive,
-		"-device", fmt.Sprintf("virtio-blk-pci,drive=hd0,bootindex=%d", hdBootIndex),
+		"-device", fmt.Sprintf("virtio-blk-pci,drive=hd0,bootindex=%d,iothread=io0", hdBootIndex),
 	)
 	if hasISO {
 		args = append(args,
