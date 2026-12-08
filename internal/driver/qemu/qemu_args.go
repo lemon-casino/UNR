@@ -206,14 +206,14 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		)
 	}
 
-	// Audio via virtio-sound-pci backed by SDL3/WASAPI at 48 kHz with a
-	// compact 42.7 ms callback ring (4 x 10.67 ms) so Linux/Android ALSA
-	// virtio-snd TX descriptors are paced at 1x realtime instead of being
-	// drained instantaneously into DirectSound's 185 ms macOS-tuned buffer
-	// (which triggered continuous 21 ms EPIPE underruns in Android AudioFlinger).
+	// Audio via virtio-sound-pci backed by DirectSound at 48 kHz (native rate
+	// for Android AudioFlinger, Linux PipeWire/ALSA, and Windows guests).
+	// Avoid -audiodev sdl on Windows: sdl2-compat/SDL3 WASAPI open/close/lock
+	// calls run synchronously on the QEMU main loop thread and stall display/
+	// input for ~200 ms whenever a guest restarts an audio stream.
 	if vmCfg.Audio {
 		args = append(args,
-			"-audiodev", "sdl,id=snd0,out.frequency=48000,out.buffer-length=10667,out.buffer-count=4",
+			"-audiodev", "dsound,id=snd0,out.frequency=48000",
 			"-device", "virtio-sound-pci,audiodev=snd0",
 		)
 	}
