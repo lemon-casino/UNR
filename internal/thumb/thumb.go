@@ -183,12 +183,15 @@ func scaleRGBA(dst, src *image.RGBA, sw, sh, dw, dh int) {
 
 // Blank reports whether a frame is (almost) one flat colour — a powered-off
 // or not-yet-drawn console — so the UI can keep its placeholder instead.
+// Uses independent X/Y steps so both portrait mobile screens and ultrawide
+// desktop frames sample a balanced ~64x64 2D grid.
 func Blank(img image.Image) bool {
 	b := img.Bounds()
-	step := max(1, b.Dx()/64)
+	stepX := max(1, b.Dx()/64)
+	stepY := max(1, b.Dy()/64)
 	var samples blankSamples
-	for y := b.Min.Y; y < b.Max.Y; y += step {
-		for x := b.Min.X; x < b.Max.X; x += step {
+	for y := b.Min.Y; y < b.Max.Y; y += stepY {
+		for x := b.Min.X; x < b.Max.X; x += stepX {
 			r, g, bl, _ := img.At(x, y).RGBA()
 			samples.add(uint8(r>>8), uint8(g>>8), uint8(bl>>8))
 		}

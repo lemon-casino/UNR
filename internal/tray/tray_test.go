@@ -23,6 +23,7 @@ func TestBuildMenuPerState(t *testing.T) {
 		{Name: "macos-dev", State: "stopped"},
 		{Name: "macos-busy", State: "starting"},
 		{Name: "macos-sleep", State: "suspended"},
+		{Name: "macos-ram", State: "paused"},
 	}})
 	if !menu[0].Default || menu[0].ID != cmdShow {
 		t.Fatalf("first item should be the default Show, got %+v", menu[0])
@@ -70,6 +71,11 @@ func TestBuildMenuPerState(t *testing.T) {
 	if susp == nil || susp.Dot != dotSuspended || susp.Sub[0].ID != vmCmd(3, ActResume) || !susp.Sub[0].Default {
 		t.Fatalf("suspended VM should default to Resume: %+v", susp)
 	}
+
+	pausedEntry := findEntry(menu, "macos-ram\t已暂停")
+	if pausedEntry == nil || pausedEntry.Dot != dotSuspended || pausedEntry.Sub[0].ID != vmCmd(4, ActUnpause) || !pausedEntry.Sub[0].Default {
+		t.Fatalf("paused VM should default to Unpause: %+v", pausedEntry)
+	}
 }
 
 func TestSuspendedVMWithoutCompatibleRuntime(t *testing.T) {
@@ -89,14 +95,14 @@ func TestSuspendedVMWithoutCompatibleRuntime(t *testing.T) {
 
 func TestDecodeVMCmdRoundTrip(t *testing.T) {
 	for i := 0; i < maxTrayVMs; i++ {
-		for act := ActStart; act <= ActDiscardSuspend; act++ {
+		for act := ActStart; act <= ActUnpause; act++ {
 			gi, ga, ok := decodeVMCmd(vmCmd(i, act))
 			if !ok || gi != i || ga != act {
 				t.Fatalf("vmCmd(%d,%d) decoded to (%d,%d,%v)", i, act, gi, ga, ok)
 			}
 		}
 	}
-	for _, id := range []int{cmdShow, cmdQuit, cmdNewVM, cmdVMBase, vmCmd(0, ActDiscardSuspend+1), cmdVMBase + maxTrayVMs*vmSlot} {
+	for _, id := range []int{cmdShow, cmdQuit, cmdNewVM, cmdVMBase, vmCmd(0, ActUnpause+1), cmdVMBase + maxTrayVMs*vmSlot} {
 		if _, _, ok := decodeVMCmd(id); ok {
 			t.Fatalf("id %d should not decode as a VM command", id)
 		}

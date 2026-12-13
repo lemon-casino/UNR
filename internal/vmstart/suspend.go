@@ -189,6 +189,7 @@ func (p *Prep) SuspendSnapshot(ctx context.Context, d reims.VMDetail, progress f
 			}
 		}
 	}
+	_ = reims.ClearPausedState(d.Directory)
 	return info, nil
 }
 
@@ -303,6 +304,7 @@ func (p *Prep) finishSnapshotResume(vmDir string, err error, stopFailedIncoming 
 		}
 		return err
 	}
+	_ = reims.ClearPausedState(vmDir)
 	if err := reims.RemoveSuspendState(vmDir); err != nil {
 		p.log("Warning: could not remove consumed suspend files: " + err.Error())
 	}

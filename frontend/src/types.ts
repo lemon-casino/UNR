@@ -71,7 +71,7 @@ export type RemoteRuntime = Model<runtime.Remote> & {
 }
 
 export type VMListItem = Model<reims.VMListItem> & {
-  state: 'running' | 'stopped' | 'suspended' | 'broken'
+  state: 'running' | 'paused' | 'stopped' | 'suspended' | 'broken'
 }
 
 export type PendingChange = app.PendingChange
@@ -92,7 +92,7 @@ export type VMDetail = reims.VMDetail
 export type SMBIOSIdentity = opencore.SMBIOSIdentity
 export type VMStats = app.VMStats
 export type VMSummary = Omit<Model<app.VMSummary>, 'state'> & {
-  state: 'running' | 'stopped' | 'suspended' | 'broken' | 'starting' | 'stopping' | 'suspending' | 'resuming' | string
+  state: 'running' | 'paused' | 'stopped' | 'suspended' | 'broken' | 'starting' | 'stopping' | 'suspending' | 'resuming' | string
 }
 export type RunningVMLiveStat = Model<app.RunningVMLiveStat>
 export type HostLiveMetrics = Omit<Model<app.HostLiveMetrics>, 'vm_stats'> & {
@@ -157,6 +157,7 @@ export type VMAffinityUpdate = {
   mode: VMAffinityMode
   cpus?: number[]
   disable_eco_qos: boolean
+  isolate_vcpu_threads?: boolean
 }
 export type VMAffinityStatus = Omit<Model<app.VMAffinityStatus>, 'mode' | 'effective_mode'> & {
   mode: VMAffinityMode

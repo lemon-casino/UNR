@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lemon-casino/UNR/internal/thumb"
 )
 
 const (
@@ -130,18 +132,24 @@ func decodeScreenImage(encoded, mimeType string) (image.Image, error) {
 }
 
 func decodeGrayThumb(encoded, mimeType string) ([]uint8, bool) {
+	gray, _, ok := decodeGrayThumbAndBlank(encoded, mimeType)
+	return gray, ok
+}
+
+func decodeGrayThumbAndBlank(encoded, mimeType string) ([]uint8, bool, bool) {
 	if encoded == "" {
-		return nil, false
+		return nil, false, false
 	}
 	img, err := decodeScreenImage(encoded, mimeType)
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	b := img.Bounds()
 	srcW, srcH := b.Dx(), b.Dy()
 	if srcW <= 0 || srcH <= 0 {
-		return nil, false
+		return nil, false, false
 	}
+	blank := thumb.Blank(img)
 	gray := make([]uint8, thumbW*thumbH)
 	for y := range thumbH {
 		sy := b.Min.Y + (y*srcH)/thumbH
@@ -153,7 +161,7 @@ func decodeGrayThumb(encoded, mimeType string) ([]uint8, bool) {
 			gray[rowOff+x] = uint8(luma)
 		}
 	}
-	return gray, true
+	return gray, blank, true
 }
 
 func frameDiffRatio(a, b []uint8) float64 {

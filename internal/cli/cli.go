@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/lemon-casino/UNR/internal/config"
 	"github.com/lemon-casino/UNR/internal/datamigrate"
@@ -145,6 +146,8 @@ func printUsage(loc i18n.Locale) {
 		"cli.usage.cmd_vm_compact",
 		"cli.usage.cmd_vm_start",
 		"cli.usage.cmd_vm_stop",
+		"cli.usage.cmd_vm_pause",
+		"cli.usage.cmd_vm_unpause",
 		"cli.usage.cmd_vm_suspend",
 		"cli.usage.cmd_vm_resume",
 		"cli.usage.cmd_vm_discard_suspend",
@@ -602,6 +605,40 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return err
 		}
 		return prep.Client.Delete(ctx, target, *keepFiles, os.Stdout, os.Stderr)
+	case "pause":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm pause <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			qdrv, ok := drv.(*qemu.Driver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support pause", drv.ID())
+			}
+			t0 := time.Now()
+			if err := qdrv.Pause(ctx, args[1]); err != nil {
+				return err
+			}
+			fmt.Printf("Paused %s in RAM (0%% CPU, %dms)\n", args[1], time.Since(t0).Milliseconds())
+			return nil
+		}
+	case "unpause", "wake":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm unpause <name>")
+		}
+		if drv, _, done, ok := resolveCLINonMacOSDriver(ctx, cfg, args[1]); ok {
+			defer done()
+			qdrv, ok := drv.(*qemu.Driver)
+			if !ok {
+				return fmt.Errorf("driver %s does not support unpause", drv.ID())
+			}
+			t0 := time.Now()
+			if err := qdrv.Unpause(ctx, args[1]); err != nil {
+				return err
+			}
+			fmt.Printf("Woke %s from RAM pause in %dms\n", args[1], time.Since(t0).Milliseconds())
+			return nil
+		}
 	case "suspend":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: lemon-unr vm suspend <name>")
@@ -922,7 +959,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 				optsMap["disk_cache"] = strings.TrimSpace(*diskCache)
 			}
 			if strings.TrimSpace(*resolution) != "" {
-				optsMap["resolution"] = strings.TrimSpace(*resolution)
+				optsMap["resolution"] = reims.ResolveDisplayPreset(*resolution)
 			}
 			if visited["displays"] {
 				optsMap["displays"] = *displays
@@ -1006,6 +1043,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		displaysFlag := fs.Int("displays", 0, "Display count (1-4)")
 		borderlessFlag := fs.String("borderless", "", "Launch fullscreen (true/false)")
 		_ = fs.String("audio-backend", "", "")
+		_ = fs.String("log-level", "", "")
 		_ = fs.String("guest-lang", "", "")
 		_ = fs.Bool("nested-virt", false, "")
 		if err := fs.Parse(args[1:]); err == nil && fs.NArg() >= 1 {
@@ -1047,7 +1085,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 					changes["disk_cache"] = strings.TrimSpace(*diskCacheFlag)
 				}
 				if visited["resolution"] {
-					changes["resolution"] = strings.TrimSpace(*resolutionFlag)
+					changes["resolution"] = reims.ResolveDisplayPreset(*resolutionFlag)
 				}
 				if visited["displays"] && *displaysFlag > 0 {
 					changes["displays"] = *displaysFlag
@@ -1083,6 +1121,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		diskMode := fs.String("disk-mode", "", "Existing disk attach mode (copy, in-place)")
 		diskCache := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
 		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
+		resFlag := fs.String("resolution", "", "Initial display resolution or Mac preset (e.g. 1920x1080, mbp14, mbp14@2x, imac-24)")
 		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
 		network := fs.Bool("network", true, "Enable virtual NAT network")
 		sshPort := fs.Int("ssh-port", 0, "Forward localhost TCP port to guest SSH (0 for off)")
@@ -1147,21 +1186,22 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		}
 		startAfterCreate := *start
 		opts := reims.CreateOpts{
-			Name:      name,
-			Dir:       *dir,
-			MacOS:     *macos,
-			CPUs:      *cpus,
-			Memory:    *mem,
-			DiskSize:  *diskSize,
-			Disk:      strings.TrimSpace(*disk),
-			DiskMode:  strings.TrimSpace(*diskMode),
-			DiskCache: strings.TrimSpace(*diskCache),
-			GPU:       *gpu,
-			Capture:   capture,
-			SSHPort:   *sshPort,
-			Logs:      logs,
-			GuestLang: strings.TrimSpace(*guestLang),
-			Start:     false,
+			Name:       name,
+			Dir:        *dir,
+			MacOS:      *macos,
+			CPUs:       *cpus,
+			Memory:     *mem,
+			DiskSize:   *diskSize,
+			Disk:       strings.TrimSpace(*disk),
+			DiskMode:   strings.TrimSpace(*diskMode),
+			DiskCache:  strings.TrimSpace(*diskCache),
+			GPU:        *gpu,
+			Resolution: reims.ResolveDisplayPreset(*resFlag),
+			Capture:    capture,
+			SSHPort:    *sshPort,
+			Logs:       logs,
+			GuestLang:  strings.TrimSpace(*guestLang),
+			Start:      false,
 		}
 		if networkSet {
 			netVal := *network
@@ -1295,6 +1335,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		gpu := fs.String("gpu", "", "GPU selector or Vulkan ICD JSON")
 		res := fs.String("resolution", "", "Window resolution WIDTHxHEIGHT")
 		audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
+		logLevel := fs.String("log-level", "", "reims-vgpu log filter (optimal, error, warn, info, debug, trace, or custom RUST_LOG)")
 		networkFlag := fs.String("network", "", "Enable or disable NAT network (true/false)")
 		sshPortFlag := fs.Int("ssh-port", -1, "Forward localhost TCP port to guest SSH (0 to disable)")
 		guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
@@ -1305,14 +1346,19 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if fs.NArg() < 1 {
 			return fmt.Errorf("usage: lemon-unr vm set [flags] <name>")
 		}
+		resolvedLogLevel := strings.TrimSpace(*logLevel)
+		if strings.EqualFold(resolvedLogLevel, "optimal") {
+			resolvedLogLevel = reims.OptimalVGPULogLevel
+		}
 		setOpts := reims.SetOpts{
 			Name:         fs.Arg(0),
 			CPUs:         *cpus,
 			Memory:       *mem,
 			DiskCache:    strings.TrimSpace(*diskCache),
 			GPU:          *gpu,
-			Resolution:   *res,
+			Resolution:   reims.ResolveDisplayPreset(*res),
 			AudioBackend: strings.TrimSpace(*audioBackend),
+			LogLevel:     resolvedLogLevel,
 			GuestLang:    strings.TrimSpace(*guestLang),
 		}
 		if rawNet := strings.TrimSpace(strings.ToLower(*networkFlag)); rawNet != "" {
@@ -1386,7 +1432,29 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return err
 		}
 		defer release()
-		return client.Stop(ctx, args[1], os.Stdout, os.Stderr)
+		if d, serr := client.Show(ctx, args[1]); serr == nil && d.Directory != "" {
+			if _, paused := reims.ReadPausedState(d.Directory); paused {
+				_ = qmp.ContCandidates(ctx, qmp.SocketPathCandidates(d.Directory, args[1], cfg.TempDir()))
+				_ = reims.ClearPausedState(d.Directory)
+			}
+		}
+		err = client.Stop(ctx, args[1], os.Stdout, os.Stderr)
+		if err == nil {
+			if d, serr := client.Show(ctx, args[1]); serr == nil && d.Directory != "" {
+				_ = reims.ClearPausedState(d.Directory)
+			}
+		}
+		return err
+	case "pause":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm pause <name>")
+		}
+		return pauseVM(ctx, cfg, prep, args[1])
+	case "unpause", "wake":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: lemon-unr vm unpause <name>")
+		}
+		return unpauseVM(ctx, cfg, prep, args[1])
 	case "suspend":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: lemon-unr vm suspend <name>")

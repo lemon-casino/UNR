@@ -210,4 +210,15 @@ func TestBlank(t *testing.T) {
 	if Blank(busy) {
 		t.Fatal("checkerboard frame should not be blank")
 	}
+
+	// Portrait mobile/simulator frame with a status/home bar band must be detected via 2D stepX/stepY grid.
+	portrait := image.NewRGBA(image.Rect(0, 0, 390, 844))
+	for y := 40; y < 80; y++ {
+		for x := 20; x < 370; x++ {
+			portrait.Set(x, y, color.RGBA{240, 240, 245, 255})
+		}
+	}
+	if Blank(portrait) {
+		t.Fatal("portrait frame with status UI band should not be blank")
+	}
 }

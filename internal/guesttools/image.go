@@ -149,6 +149,8 @@ func ToolsDiskFiles(cfg VMConfig) []ToolsDiskFile {
 		{"dns-proxy.pl", guestDNSProxy},
 		{"Apply-Host-DNS.command", guestApplyHostDNS},
 		{"Disable-Host-DNS.command", guestDisableHostDNS},
+		{"Optimize-macOS-VM.command", GuestOptimizeMacOSScript()},
+		{"Restore-macOS-Defaults.command", GuestRestoreMacOSScript()},
 		{"active-window-reporter.js", guestWindowReporter},
 	} {
 		// The Windows checkout may have CRLF line endings.

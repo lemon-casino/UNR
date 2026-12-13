@@ -106,6 +106,8 @@ func (a *App) computerUseHostHandlers(mgr *plugin.Manager, pluginID string) map[
 		"host/vm.forceStop":        a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.forceStop", a.handleComputerUseVMForceStop),
 		"host/vm.suspend":          a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.suspend", a.handleComputerUseVMSuspend),
 		"host/vm.resume":           a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.resume", a.handleComputerUseVMResume),
+		"host/vm.pause":            a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.pause", a.handleComputerUseVMPause),
+		"host/vm.unpause":          a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.unpause", a.handleComputerUseVMUnpause),
 		"host/vm.stats":            a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/vm.stats", a.handleComputerUseVMStats),
 		"host/vm.logs":             a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/vm.logs", a.handleComputerUseVMLogs),
 		"host/vm.focus":            a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.focus", a.handleComputerUseVMFocus),
@@ -302,6 +304,7 @@ func (a *App) computerUseVMView(d reims.VMDetail, mgr *plugin.Manager, pluginID 
 		view["graphics"] = d.Graphics
 	}
 	view["suspended"] = d.SuspendInfo != nil
+	view["paused"] = state == "paused"
 	if accessEnabled {
 		if d.SSHPort > 0 {
 			view["ssh_port"] = d.SSHPort
@@ -469,6 +472,40 @@ func (a *App) handleComputerUseVMResume(_ context.Context, raw json.RawMessage, 
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
+}
+
+func (a *App) handleComputerUseVMPause(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
+	var req struct {
+		VM string `json:"vm"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	d, err := a.resolveAuthorizedVMDetail(mgr, pluginID, req.VM)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.PauseVM(d.Name); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "state": "paused"}, nil
+}
+
+func (a *App) handleComputerUseVMUnpause(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
+	var req struct {
+		VM string `json:"vm"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	d, err := a.resolveAuthorizedVMDetail(mgr, pluginID, req.VM)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.UnpauseVM(d.Name); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "state": "running"}, nil
 }
 
 func (a *App) handleComputerUseVMStats(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {

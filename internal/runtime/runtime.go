@@ -363,9 +363,11 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 		"TMPDIR":          tmpDir,
 	}
 	host.ConfigureVulkanDrivers()
+	defaults := ShaderCacheDefaults(cfg)
 	env := os.Environ()
-	out := make([]string, 0, len(env)+len(overrides))
+	out := make([]string, 0, len(env)+len(overrides)+len(defaults))
 	seenPath := false
+	seenKeys := make(map[string]bool, len(env))
 	for _, kv := range env {
 		idx := strings.IndexByte(kv, '=')
 		if idx <= 0 {
@@ -373,6 +375,7 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 		}
 		k := kv[:idx]
 		v := kv[idx+1:]
+		seenKeys[strings.ToUpper(k)] = true
 		if strings.EqualFold(k, "PATH") {
 			out = append(out, k+"="+binDir+string(os.PathListSeparator)+v)
 			seenPath = true
@@ -394,6 +397,12 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 	}
 	for k, v := range overrides {
 		out = append(out, k+"="+v)
+		seenKeys[strings.ToUpper(k)] = true
+	}
+	for k, v := range defaults {
+		if !seenKeys[strings.ToUpper(k)] {
+			out = append(out, k+"="+v)
+		}
 	}
 	return out
 }
@@ -417,9 +426,11 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 		}
 	}
 	host.ConfigureVulkanDrivers()
+	defaults := ShaderCacheDefaults(cfg)
 	env := os.Environ()
-	out := make([]string, 0, len(env)+len(overrides)+1)
+	out := make([]string, 0, len(env)+len(overrides)+len(defaults)+1)
 	seenPath := false
+	seenKeys := make(map[string]bool, len(env))
 	for _, kv := range env {
 		idx := strings.IndexByte(kv, '=')
 		if idx <= 0 {
@@ -427,6 +438,7 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 		}
 		k := kv[:idx]
 		v := kv[idx+1:]
+		seenKeys[strings.ToUpper(k)] = true
 		if strings.EqualFold(k, "PATH") {
 			out = append(out, k+"="+qemuBinDir+string(os.PathListSeparator)+v)
 			seenPath = true
@@ -448,6 +460,12 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 	}
 	for k, v := range overrides {
 		out = append(out, k+"="+v)
+		seenKeys[strings.ToUpper(k)] = true
+	}
+	for k, v := range defaults {
+		if !seenKeys[strings.ToUpper(k)] {
+			out = append(out, k+"="+v)
+		}
 	}
 	return out
 }

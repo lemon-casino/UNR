@@ -415,5 +415,13 @@
   "failADBPull": "Failed to pull files from Android",
   "failADBProxy": "Failed to update Android proxy",
   "failADBTimezone": "Failed to sync Android timezone",
-  "failADBOrientation": "Failed to change Android orientation"
+  "failADBOrientation": "Failed to change Android orientation",
+  "pausedNoticeTitle": "VM paused in RAM (0% CPU)",
+  "pausedNoticeDesc": "Guest RAM and GPU state remain resident. Click Continue for instant wake, or suspend to disk / shut down.",
+  "macPerfTitle": "macOS Performance Mode",
+  "macPerfDesc": "Losslessly disable Spotlight indexing, sleep, and 22 background analysis agents (reversible)",
+  "macPerfStandard": "Standard",
+  "macPerfMinimalUI": "Minimal UI",
+  "macPerfRestore": "Restore",
+  "macPerfRunHint": "Run in macOS Terminal (or click the keyboard icon to type automatically):"
 }

@@ -48,8 +48,9 @@ type migrateInfo struct {
 
 // VMStatus reports the execution state returned by QMP query-status.
 type VMStatus struct {
-	Running bool   `json:"running"`
-	Status  string `json:"status"`
+	Running    bool   `json:"running"`
+	Singlestep bool   `json:"singlestep,omitempty"`
+	Status     string `json:"status"`
 }
 
 // ErrIncompleteSuspend marks a save that QEMU rejected, failed, or cancelled.

@@ -490,6 +490,10 @@ export function PanelBridgeCall(arg1, arg2, arg3) {
   return window['go']['app']['App']['PanelBridgeCall'](arg1, arg2, arg3);
 }
 
+export function PauseVM(arg1) {
+  return window['go']['app']['App']['PauseVM'](arg1);
+}
+
 export function PeekPluginMarket(arg1, arg2) {
   return window['go']['app']['App']['PeekPluginMarket'](arg1, arg2);
 }
@@ -784,6 +788,10 @@ export function TypeClipboard(arg1) {
 
 export function TypeText(arg1, arg2) {
   return window['go']['app']['App']['TypeText'](arg1, arg2);
+}
+
+export function UnpauseVM(arg1) {
+  return window['go']['app']['App']['UnpauseVM'](arg1);
 }
 
 export function UpdateVMPortForward(arg1, arg2) {

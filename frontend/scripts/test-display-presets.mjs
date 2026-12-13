@@ -2,8 +2,21 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadTestModule } from './load-test-module.mjs'
 
-const { windowDisplayPresets, fullscreenDisplayPresets, recommendedDisplayPresets, recommendedResolution, hostDisplayAdvice, canKeepDisplayPreset } =
-  await loadTestModule(`export * from './lib/format'`)
+const {
+  windowDisplayPresets,
+  fullscreenDisplayPresets,
+  recommendedDisplayPresets,
+  recommendedResolution,
+  hostDisplayAdvice,
+  canKeepDisplayPreset,
+  MAC_DEVICE_DISPLAY_PRESETS,
+  resolveMacDevicePresetResolution,
+  DEV_PORT_FORWARD_PRESETS,
+  statusKind,
+} = await loadTestModule(`
+  export * from './lib/format'
+  export { statusKind } from './ui/controls'
+`)
 
 function profile(width, height) {
   return {
@@ -96,4 +109,35 @@ test('the effective target profile determines the added window resolution', () =
   const target = { ...primary, primary_display: { width: 2560, height: 1600, scale_pct: 150 } }
   assert.equal(windowDisplayPresets(target, true).at(-1).resolution, '2560x1600')
   assert.equal(windowDisplayPresets(primary, true).at(-1).resolution, '3840x2160')
+})
+
+test('Mac device viewport presets select 2x Retina framebuffer when host scale starts HiDPI and 1x logical otherwise', () => {
+  assert.equal(MAC_DEVICE_DISPLAY_PRESETS.length, 7)
+  const mbp14 = MAC_DEVICE_DISPLAY_PRESETS.find((p) => p.id === 'mbp14')
+  const studio = MAC_DEVICE_DISPLAY_PRESETS.find((p) => p.id === 'studio')
+  assert.ok(mbp14 && studio)
+
+  // 1080p @ 100%: 3024x1964 < 3840x2160 and scale < 150 -> picks 1x logical 1512x982
+  assert.deepEqual(
+    resolveMacDevicePresetResolution(mbp14, { primary_display: { width: 1920, height: 1080, scale_pct: 100 } }, true, false),
+    { resolution: '1512x982', hidpi: false },
+  )
+  // 2560x1600 @ 150% with fixedModeSupported: 3024x1964 >= 2048x1536 and scale >= 150 -> picks 2x Retina 3024x1964
+  assert.deepEqual(
+    resolveMacDevicePresetResolution(mbp14, { primary_display: { width: 2560, height: 1600, scale_pct: 150 } }, true, false),
+    { resolution: '3024x1964', hidpi: true },
+  )
+  // Studio Display 2x (5120x2880 >= 3840x2160) starts 2x HiDPI at any host scale when scale-to-fit / borderless is active
+  assert.deepEqual(
+    resolveMacDevicePresetResolution(studio, { primary_display: { width: 3840, height: 2160, scale_pct: 100 } }, true, false),
+    { resolution: '5120x2880', hidpi: true },
+  )
+})
+
+test('DEV_PORT_FORWARD_PRESETS and paused statusKind are well-formed', () => {
+  assert.ok(DEV_PORT_FORWARD_PRESETS.some((p) => p.port === 3000))
+  assert.ok(DEV_PORT_FORWARD_PRESETS.some((p) => p.port === 5173))
+  assert.ok(DEV_PORT_FORWARD_PRESETS.some((p) => p.port === 8081))
+  assert.equal(statusKind('paused'), 'suspended')
+  assert.equal(statusKind('running'), 'running')
 })

@@ -468,6 +468,8 @@
   "tray.menu.new_vm": "&New Virtual Machine…",
   "tray.menu.quit": "&Quit Lemon-UNR",
   "tray.menu.start": "&Start",
+  "tray.menu.pause": "P&ause",
+  "tray.menu.unpause": "&Continue",
   "tray.menu.suspend": "Sus&pend",
   "tray.menu.resume": "Res&ume",
   "tray.menu.resume_unavailable": "Resume (runtime lacks suspend support)",
@@ -481,6 +483,7 @@
   "tray.menu.shared_folder": "Open S&hared Folder",
   "tray.menu.open_in_app": "Show in &Lemon-UNR",
   "tray.state.running": "Running",
+  "tray.state.paused": "Paused",
   "tray.state.stopped": "Stopped",
   "tray.state.suspended": "Suspended",
   "tray.state.starting": "Starting…",
@@ -491,6 +494,18 @@
   "tray.state.unknown": "Unknown",
   "tray.notify.start_fail": {
     "message": "Couldn't start {name}",
+    "$params": [
+      "name"
+    ]
+  },
+  "tray.notify.pause_fail": {
+    "message": "Couldn't pause {name}",
+    "$params": [
+      "name"
+    ]
+  },
+  "tray.notify.unpause_fail": {
+    "message": "Couldn't wake {name}",
     "$params": [
       "name"
     ]
@@ -908,6 +923,8 @@
   "cli.usage.cmd_vm_compact": "  vm compact <name>          Compact stopped .qcow2 disk to reclaim unused space",
   "cli.usage.cmd_vm_start": "  vm start <name>            Start a VM in the Lemon-UNR window process (launched in the tray if needed),\n                             with clipboard and shared folders; with --data-root it starts in this process",
   "cli.usage.cmd_vm_stop": "  vm stop|eject <name>       Stop / eject installer",
+  "cli.usage.cmd_vm_pause": "  vm pause <name>            Pause a running VM in RAM (0% CPU, zero disk I/O)",
+  "cli.usage.cmd_vm_unpause": "  vm unpause <name>          Instantly wake a RAM-paused VM (alias: wake)",
   "cli.usage.cmd_vm_suspend": "  vm suspend <name>          Suspend a running VM to disk for fast resume across restarts",
   "cli.usage.cmd_vm_resume": "  vm resume <name>           Resume a suspended VM from disk",
   "cli.usage.cmd_vm_discard_suspend": "  vm discard-suspend <name>  Discard a saved suspend state and return the VM to powered off",

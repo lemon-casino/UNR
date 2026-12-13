@@ -59,7 +59,7 @@ Lemon-UNR 是面向 Windows 的免编译多系统桌面虚拟机工作台，基�
 - 中文输入法和 emoji 可直接输入；macOS / Linux / Android 虚拟机各自显示清晰的独立 Windows 窗口与任务栏图标。
 - 升级系统前留个恢复点，出问题一键回滚；支持停机扩容、空间回收、关机秒级 CoW 派生副本、实时大小核亲和绑核与 Npcap 物理网卡桥接热切。
 - 关掉窗口后常驻系统托盘，剪贴板和共享照常工作。
-- 支持 SSH / ADB 端口转发与连通检测、VS Code Remote-SSH、内置 **Lemon-UNR MCP（47 项跨系统 AI 控制工具）**，常用操作也可通过同一可执行文件的命令行完成。
+- 支持 SSH / ADB 端口转发与连通检测、VS Code Remote-SSH、内置 **Lemon-UNR MCP（54 项跨系统 AI 控制工具）**，常用操作也可通过同一可执行文件的命令行完成。
 
 更多功能见[更新日志](./CHANGELOG.md)。
 

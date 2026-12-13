@@ -245,7 +245,7 @@ func (a *App) buildVMSummary(vm reims.VMListItem, transition string, pendingCoun
 			s.ADBPort = cfg.ADBPort
 			s.HasInstaller = strings.TrimSpace(cfg.ISOPath) != ""
 			diskPath = cfg.DiskPath(vm.Dir)
-			if s.State == "running" {
+			if isLiveVMState(s.State) {
 				if rtSt, rerr := qemu.ReadRuntimeState(vm.Dir); rerr == nil && rtSt.EffectiveGraphics != "" {
 					s.Graphics = rtSt.EffectiveGraphics
 				}
@@ -263,7 +263,7 @@ func (a *App) buildVMSummary(vm reims.VMListItem, transition string, pendingCoun
 		}
 	}
 
-	if vm.State == "running" && s.PID > 0 {
+	if isLiveVMState(vm.State) && s.PID > 0 {
 		if sample, err := host.SampleProcessStats(s.PID); err == nil {
 			a.mu.Lock()
 			prev := a.procSamples[vm.Name]
@@ -323,7 +323,7 @@ func (a *App) GetHostLiveMetrics() HostLiveMetrics {
 	}
 	for _, s := range summaries {
 		switch s.State {
-		case "running":
+		case "running", "paused":
 			out.RunningVMs++
 			out.AllocatedVCPUs += s.CPUs
 			out.RunningRAMBytes += s.MemoryRSSBytes

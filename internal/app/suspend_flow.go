@@ -19,8 +19,15 @@ import (
 
 func enrichVMListStates(vms []reims.VMListItem) {
 	for i := range vms {
-		if vms[i].State == "stopped" && reims.HasSuspendState(vms[i].Dir) {
-			vms[i].State = "suspended"
+		if vms[i].State == "running" && vms[i].PID != nil && reims.IsPausedForPID(vms[i].Dir, *vms[i].PID) {
+			vms[i].State = "paused"
+			continue
+		}
+		if vms[i].State == "stopped" {
+			_ = reims.ClearPausedState(vms[i].Dir)
+			if reims.HasSuspendState(vms[i].Dir) {
+				vms[i].State = "suspended"
+			}
 		}
 	}
 }

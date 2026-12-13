@@ -259,6 +259,8 @@ export function OptimizeVMDisk(arg1:string):Promise<reims.DiskCompactResult>;
 
 export function PanelBridgeCall(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
+export function PauseVM(arg1:string):Promise<void>;
+
 export function PeekPluginMarket(arg1:string,arg2:string):Promise<plugin.MarketBrowseResult>;
 
 export function PickDirectory(arg1:string):Promise<string>;
@@ -406,6 +408,8 @@ export function ToggleVMFullscreen(arg1:string):Promise<boolean>;
 export function TypeClipboard(arg1:string):Promise<number>;
 
 export function TypeText(arg1:string,arg2:string):Promise<number>;
+
+export function UnpauseVM(arg1:string):Promise<void>;
 
 export function UpdateVMPortForward(arg1:string,arg2:vmstart.PortForwardRule):Promise<app.VMNetworkStatus>;
 

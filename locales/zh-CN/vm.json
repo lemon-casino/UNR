@@ -415,5 +415,13 @@
   "failADBPull": "从 Android 拉取文件失败",
   "failADBProxy": "同步 Android 代理失败",
   "failADBTimezone": "同步 Android 时区失败",
-  "failADBOrientation": "切换 Android 屏幕方向失败"
+  "failADBOrientation": "切换 Android 屏幕方向失败",
+  "pausedNoticeTitle": "虚拟机已在内存中暂停（0% CPU）",
+  "pausedNoticeDesc": "客体内存与显存保持常驻，点击「继续运行」即可毫秒级唤醒；也可直接挂起到磁盘或正常关机。",
+  "macPerfTitle": "macOS 性能模式",
+  "macPerfDesc": "无损关闭 Spotlight 索引、休眠与 22 项后台分析服务（可随时还原）",
+  "macPerfStandard": "标准加速",
+  "macPerfMinimalUI": "精简动效",
+  "macPerfRestore": "还原默认",
+  "macPerfRunHint": "在客体「终端」运行（或点击键盘图标自动键入）："
 }

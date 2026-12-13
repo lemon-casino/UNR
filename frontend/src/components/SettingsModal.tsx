@@ -4,8 +4,11 @@ import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, use
 import '../i18n/domains/settings.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
 import {
+  DEV_PORT_FORWARD_PRESETS,
   GUEST_LANG_PRESETS,
+  MAC_DEVICE_DISPLAY_PRESETS,
   MACOS_ENABLE_SSH_CMD,
+  resolveMacDevicePresetResolution,
   guestLangOptions,
   MEMORY_MARKS,
   findGPU,
@@ -101,6 +104,8 @@ const FIELD_CAT: Record<Field, Cat> = {
 const FIELDS = Object.keys(FIELD_CAT) as Field[]
 
 const LOG_LEVELS = ['error', 'warn', 'info', 'debug', 'trace'] as const
+export const OPTIMAL_VGPU_LOG_LEVEL = 'warn,reims_vgpu_vulkan::rt_platform=info,reims_vgpu_vulkan::device_choice=info'
+const isPresetLogLevel = (v?: string) => !v || v === OPTIMAL_VGPU_LOG_LEVEL || (LOG_LEVELS as readonly string[]).includes(v)
 const CUSTOM = '__custom'
 const PRIMARY_DISPLAY_OPT = '__primary'
 
@@ -333,7 +338,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
     fixedModeSupported,
     forceCustomRes,
   })
-  const [customLog, setCustomLog] = useState(!!form.log_level && !(LOG_LEVELS as readonly string[]).includes(form.log_level))
+  const [customLog, setCustomLog] = useState(!isPresetLogLevel(form.log_level))
 
   // The detail the panel opened with can be a stale one (reopened right after
   // a save, before the refreshed detail arrives) or refreshed in the background:
@@ -349,14 +354,14 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
       setIssues([])
       setErr('')
       setCustomRes(false)
-      setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
+      setCustomLog(!isPresetLogLevel(base.log_level))
     } else {
       const touched = touchedFieldsRef.current
       if (!touched.has('resolution') && !touched.has('auto_resolution')) {
         setCustomRes(false)
       }
       if (!touched.has('log_level')) {
-        setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
+        setCustomLog(!isPresetLogLevel(base.log_level))
       }
     }
     setForm((cur) => reconcileSettingsFormOnBaseChange({
@@ -396,7 +401,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
     })
     setIssues((list) => list.filter((i) => !toClear.includes(i.field as Field)))
     if (f === 'resolution' || f === 'auto_resolution' || f === 'borderless') setCustomRes(false)
-    if (f === 'log_level') setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
+    if (f === 'log_level') setCustomLog(!isPresetLogLevel(base.log_level))
   }
   const changed = FIELDS.filter(dirty)
   const changedCount = countChangedSettingsFields(changed)
@@ -915,7 +920,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
     setForm(base)
     setIssues([])
     setCustomRes(false)
-    setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
+    setCustomLog(!isPresetLogLevel(base.log_level))
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -1451,28 +1456,48 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
                 })}
               />
               {customRes && (
-                <input
-                  className="input mono res-input"
-                  aria-label={tr('resolution')}
-                  placeholder={form.borderless ? '5120x2880' : '2560x1600'}
-                  autoFocus
-                  value={form.resolution ?? ''}
-                  onChange={(e) => set({ resolution: e.target.value })}
-                  onBlur={() => {
-                    const blurred = resolveCustomResBlur({
-                      resolution: form.resolution,
-                      autoResolution: form.auto_resolution,
-                      forceCustomRes,
-                      activePresets,
-                    })
-                    if (blurred.nextResolution !== undefined && blurred.nextResolution !== form.resolution) {
-                      set({ resolution: blurred.nextResolution })
-                    }
-                    if (blurred.exitCustom) {
-                      setCustomRes(false)
-                    }
-                  }}
-                />
+                <div className="stack-2">
+                  <div className="presets" role="group" aria-label={tr('macDevicePresetsLabel')}>
+                    {MAC_DEVICE_DISPLAY_PRESETS.map((mp) => {
+                      const resolved = resolveMacDevicePresetResolution(mp, host, fixedModeSupported, !!form.borderless, activeTargetDisplay)
+                      const curNorm = normalizeResolution(form.resolution)
+                      const active = curNorm === normalizeResolution(mp.logical) || curNorm === normalizeResolution(mp.retina2x)
+                      return (
+                        <button
+                          key={mp.id}
+                          type="button"
+                          className="preset"
+                          aria-pressed={active}
+                          onClick={() => set({ auto_resolution: false, resolution: resolved.resolution })}
+                        >
+                          {mp.label} {mp.logical.replace('x', '×')}{resolved.hidpi ? ' (2×)' : ''}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <input
+                    className="input mono res-input"
+                    aria-label={tr('resolution')}
+                    placeholder={form.borderless ? '5120x2880' : '2560x1600'}
+                    autoFocus
+                    value={form.resolution ?? ''}
+                    onChange={(e) => set({ resolution: e.target.value })}
+                    onBlur={() => {
+                      const blurred = resolveCustomResBlur({
+                        resolution: form.resolution,
+                        autoResolution: form.auto_resolution,
+                        forceCustomRes,
+                        activePresets,
+                      })
+                      if (blurred.nextResolution !== undefined && blurred.nextResolution !== form.resolution) {
+                        set({ resolution: blurred.nextResolution })
+                      }
+                      if (blurred.exitCustom) {
+                        setCustomRes(false)
+                      }
+                    }}
+                  />
+                </div>
               )}
               {!form.borderless && hidpiAdvice && <div className="srow-desc res-advice">{hidpiAdvice}</div>}
             </>
@@ -2327,7 +2352,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
                   setCustomLog(false)
                   set({ log_level: v })
                 }}
-                options={[...LOG_LEVELS.map((l) => ({ value: l as string, label: l })), { value: CUSTOM, label: tr('logLevelCustom') }]}
+                options={[
+                  { value: OPTIMAL_VGPU_LOG_LEVEL, label: tr('logLevelOptimal') },
+                  ...LOG_LEVELS.map((l) => ({ value: l as string, label: l })),
+                  { value: CUSTOM, label: tr('logLevelCustom') },
+                ]}
               />
               {customLog && (
                 <input
@@ -2548,12 +2577,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
             <div className="field">
               <span className="field-label">{tr('portFwdPresetsLabel')}</span>
               <div className="presets">
-                {[
-                  { name: 'Web', proto: 'tcp' as const, port: 3000 },
-                  { name: 'Vite', proto: 'tcp' as const, port: 5173 },
-                  { name: 'API', proto: 'tcp' as const, port: 8080 },
-                  { name: 'VNC', proto: 'tcp' as const, port: 5900 },
-                ].map((p) => (
+                {DEV_PORT_FORWARD_PRESETS.map((p) => (
                   <button
                     key={p.name}
                     type="button"

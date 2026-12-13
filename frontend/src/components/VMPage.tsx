@@ -70,6 +70,8 @@ import { VersionArt } from './VersionArt'
 
 export type VMAction =
   | 'start'
+  | 'pause'
+  | 'unpause'
   | 'suspend'
   | 'resume'
   | 'discardSuspend'
@@ -100,6 +102,9 @@ export type VMAction =
 const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const HOST_DNS_APPLY_CMD = 'sh /Volumes/REIMSTOOLS/Apply-Host-DNS.command'
 const HOST_DNS_DISABLE_CMD = 'sh /Volumes/REIMSTOOLS/Disable-Host-DNS.command'
+const MACOS_OPTIMIZE_CMD = 'sh /Volumes/REIMSTOOLS/Optimize-macOS-VM.command'
+const MACOS_OPTIMIZE_MINIMAL_UI_CMD = 'sh /Volumes/REIMSTOOLS/Optimize-macOS-VM.command --minimal-ui'
+const MACOS_RESTORE_DEFAULTS_CMD = 'sh /Volumes/REIMSTOOLS/Restore-macOS-Defaults.command'
 const LINUX_HOST_DNS_APPLY_CMD = 'sh "$HOME/.local/share/lemon-guest-tools/enable-host-dns.sh"'
 const LINUX_HOST_DNS_DISABLE_CMD = 'sh "$HOME/.local/share/lemon-guest-tools/disable-host-dns.sh"'
 export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
@@ -202,15 +207,16 @@ export const VMPage: React.FC<Props> = ({
   const hasCap = (c: string) => isMacOS || (detail?.capabilities ?? []).includes(c)
   const vmCanSuspend = isMacOS ? canSuspend : hasCap('suspend')
   const running = state === 'running'
+  const paused = state === 'paused'
   const suspended = state === 'suspended'
-  const guestToolsLocked = suspended || state === 'suspending' || state === 'resuming'
+  const guestToolsLocked = paused || suspended || state === 'suspending' || state === 'resuming'
   const resumeHintId = useId()
   const guestToolsHintId = useId()
   const installing = isMacOS && !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
   const canUseHostDNS = !!detail && !installing && !detail.guest_tools_disabled && state !== 'broken' && hasCap('guest_tools')
   // Polled here rather than in App so each tick re-renders only this page.
-  const stats = useVMStats(name, running)
+  const stats = useVMStats(name, running || paused)
 
   // Per-VM Host DNS proxy state (host_dns_flow.go).
   const [hostDNS, setHostDNS] = useState<{
@@ -222,6 +228,7 @@ export const VMPage: React.FC<Props> = ({
   const [hostDNSLoadErr, setHostDNSLoadErr] = useState('')
   const [hostDNSBusy, setHostDNSBusy] = useState(false)
   const [guestToolsDialogOpen, setGuestToolsDialogOpen] = useState(false)
+  const [macPerfMode, setMacPerfMode] = useState<'standard' | 'minimal' | 'restore'>('standard')
   const hostDNSWriteSeq = useRef(0)
   useEffect(() => {
     hostDNSWriteSeq.current += 1
@@ -838,6 +845,27 @@ export const VMPage: React.FC<Props> = ({
     primary = <Button busy>{tr('state_suspending')}</Button>
   } else if (state === 'resuming') {
     primary = <Button variant="primary" busy>{tr('state_resuming')}</Button>
+  } else if (paused) {
+    primary = (
+      <Tip label={tr('unpauseTip')} shortcut={PRIMARY_SHORTCUT}>
+        <Button variant="primary" icon={<Play size={14} aria-hidden="true" />} busy={busyAction === 'unpause'} disabled={busy} onClick={() => onAction('unpause')}>
+          {tr('unpause')}
+        </Button>
+      </Tip>
+    )
+    secondary = (
+      <>
+        <Button icon={<AppWindow size={13} aria-hidden="true" />} busy={busyAction === 'focus'} disabled={busy} onClick={() => onAction('focus')}>
+          {tr('showWindow')}
+        </Button>
+        {vmCanSuspend && (
+          <Button icon={<Moon size={13} aria-hidden="true" />} busy={busyAction === 'suspend'} disabled={busy} onClick={() => onAction('suspend')}>
+            {tr('suspend')}
+          </Button>
+        )}
+        <ShutdownButton key={name} locale={locale} busyAction={busyAction} onAction={onAction} />
+      </>
+    )
   } else if (running) {
     const showLabel = tr(guideActive ? 'showInstallGuide' : 'showWindow')
     primary = (
@@ -849,8 +877,13 @@ export const VMPage: React.FC<Props> = ({
     )
     secondary = (
       <>
+        <Tip label={tr('pauseTip')}>
+          <Button icon={<Pause size={13} aria-hidden="true" />} busy={busyAction === 'pause'} disabled={busy} onClick={() => onAction('pause')}>
+            {tr('pause')}
+          </Button>
+        </Tip>
         {vmCanSuspend && (
-          <Button icon={<Pause size={13} aria-hidden="true" />} busy={busyAction === 'suspend'} disabled={busy} onClick={() => onAction('suspend')}>
+          <Button icon={<Moon size={13} aria-hidden="true" />} busy={busyAction === 'suspend'} disabled={busy} onClick={() => onAction('suspend')}>
             {tr('suspend')}
           </Button>
         )}
@@ -953,7 +986,7 @@ export const VMPage: React.FC<Props> = ({
                     <Menu.Item className="menu-item" disabled={busy || suspended || transitioning} onSelect={() => onAction('enterRecovery')}>
                       <LifeBuoy size={14} /> {tr('enterRecovery')}
                     </Menu.Item>
-                    <Menu.Item className="menu-item" disabled={running || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
+                    <Menu.Item className="menu-item" disabled={running || paused || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
                       <CopyPlus size={14} /> {tr('cloneVM')}
                     </Menu.Item>
                   </>
@@ -966,7 +999,7 @@ export const VMPage: React.FC<Props> = ({
                     </Menu.Item>
                   )}
                   {hasCap('cow_clone') && (
-                    <Menu.Item className="menu-item" disabled={running || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
+                    <Menu.Item className="menu-item" disabled={running || paused || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
                       <CopyPlus size={14} /> {tr('cloneVM')}
                     </Menu.Item>
                   )}
@@ -1020,12 +1053,12 @@ export const VMPage: React.FC<Props> = ({
               <Power size={14} /> {tr('discardSuspend')}
             </Menu.Item>
           )}
-          {(running || transitioning) && (
+          {(running || paused || transitioning) && (
             <Menu.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onAction('forceStop')}>
               <Power size={14} /> {tr('forceStop')}
             </Menu.Item>
           )}
-          <Menu.Item className="menu-item danger" disabled={running || suspended || transitioning || busy} onSelect={onDelete}>
+          <Menu.Item className="menu-item danger" disabled={running || paused || suspended || transitioning || busy} onSelect={onDelete}>
             <Trash size={14} /> {tr('delete')}
           </Menu.Item>
         </Menu.Content>
@@ -1037,7 +1070,7 @@ export const VMPage: React.FC<Props> = ({
   // Row 1 carries live usage bars; raw upstream values stay in "Technical details".
   const specs: Spec[] = []
   if (detail) {
-    const live = running && !!stats
+    const live = (running || paused) && !!stats
     const cpuPct = live ? clampPct(stats!.cpu_percent || 0) : 0
     const memGB = parseMemoryGB(detail.memory) ?? 0
     const rss = live ? stats!.memory_rss_bytes : 0
@@ -1123,7 +1156,7 @@ export const VMPage: React.FC<Props> = ({
     onCopy(rows.join('\n'))
   }
 
-  const pillClass = running ? ' is-running' : suspended ? ' is-suspended' : state === 'broken' ? ' is-broken' : transitioning ? ' is-busy' : ''
+  const pillClass = running ? ' is-running' : (suspended || paused) ? ' is-suspended' : state === 'broken' ? ' is-broken' : transitioning ? ' is-busy' : ''
   const osKind: 'macos' | 'linux' | 'android' = isMacOS
     ? 'macos'
     : detail?.os_kind === 'android'
@@ -1177,14 +1210,14 @@ export const VMPage: React.FC<Props> = ({
                 const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec((detail?.resolution ?? '').trim())
                 return !!m && Number(m[2]) > Number(m[1])
               })()}
-              running={running}
+              running={running || paused}
               stateLabel={tr(`state_${state}` as I18nKey)}
-              startLabel={suspended ? tr('resume') : tr('start')}
+              startLabel={paused ? tr('unpause') : suspended ? tr('resume') : tr('start')}
               showLabel={tr('showWindow')}
               shotLabel={tr('copyScreenshot')}
-              onStart={!busy && (state === 'stopped' || (suspended && vmCanSuspend)) ? () => onAction(suspended ? 'resume' : 'start') : undefined}
-              onShow={running && !busy ? () => onAction('focus') : undefined}
-              onScreenshot={running && !busy ? () => onAction('screenshot') : undefined}
+              onStart={!busy && (state === 'stopped' || paused || (suspended && vmCanSuspend)) ? () => onAction(paused ? 'unpause' : suspended ? 'resume' : 'start') : undefined}
+              onShow={(running || paused) && !busy ? () => onAction('focus') : undefined}
+              onScreenshot={(running || paused) && !busy ? () => onAction('screenshot') : undefined}
             />
           </div>
 
@@ -1272,7 +1305,7 @@ export const VMPage: React.FC<Props> = ({
 
       {/* Band 2: Hardware Bento Metric Strip */}
       {specs.length > 0 && (
-        <div className={`vm-spec-card rg-p-vm-summary${running ? ' is-live' : ''}`} role="list" data-rg-slot="vm.card">
+        <div className={`vm-spec-card rg-p-vm-summary${(running || paused) ? ' is-live' : ''}`} role="list" data-rg-slot="vm.card">
           {specs.map((s) => (
             <Tip key={s.key} label={s.tip}>
               <div className="studio-card vm-spec-cell" role="listitem" tabIndex={0}>
@@ -1298,6 +1331,18 @@ export const VMPage: React.FC<Props> = ({
           <span className="notice-main">
             <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
             <span>{tr('brokenHint')}</span>
+          </span>
+        </div>
+      )}
+
+      {paused && (
+        <div className="notice notice-info">
+          <span className="notice-main">
+            <Pause size={15} className="notice-icon" aria-hidden="true" />
+            <span className="notice-text">
+              <span className="notice-title">{tr('pausedNoticeTitle')}</span>
+              <span className="notice-sub">{tr('pausedNoticeDesc')}</span>
+            </span>
           </span>
         </div>
       )}
@@ -2257,6 +2302,50 @@ export const VMPage: React.FC<Props> = ({
                         </div>
                       </div>
                     )}
+                  </>
+                )
+              })()}
+              {isMacOS && tools && !gtOff && detail.guest_tools_attached && (() => {
+                const perfCmd = macPerfMode === 'minimal'
+                  ? MACOS_OPTIMIZE_MINIMAL_UI_CMD
+                  : macPerfMode === 'restore'
+                    ? MACOS_RESTORE_DEFAULTS_CMD
+                    : MACOS_OPTIMIZE_CMD
+                return (
+                  <>
+                    <div className="conn-row">
+                      <div className="conn-main">
+                        <span className="conn-row-icon" aria-hidden="true"><Activity size={14} /></span>
+                        <span className="conn-title">{tr('macPerfTitle')}</span>
+                        <span className="conn-meta">{tr('macPerfDesc')}</span>
+                      </div>
+                      <div className="conn-ctrl">
+                        <Segmented<'standard' | 'minimal' | 'restore'>
+                          label={tr('macPerfTitle')}
+                          value={macPerfMode}
+                          onChange={setMacPerfMode}
+                          options={[
+                            { value: 'standard', label: tr('macPerfStandard') },
+                            { value: 'minimal', label: tr('macPerfMinimalUI') },
+                            { value: 'restore', label: tr('macPerfRestore') },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                    <div className="conn-row conn-sub">
+                      <div className="conn-main">
+                        <span className="conn-meta">{tr('macPerfRunHint')}</span>
+                      </div>
+                      <div className="conn-ctrl conn-ctrl-grow">
+                        <div className="ssh-pill">
+                          <code title={perfCmd}>{perfCmd}</code>
+                          <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(perfCmd)} />
+                          {running && (
+                            <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(perfCmd)} />
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </>
                 )
               })()}

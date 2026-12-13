@@ -130,6 +130,7 @@ const VMCard: React.FC<{
   const osKind = normalizeOSKind(vm.os_kind, vm.driver_id)
   const isMac = osKind === 'macos'
   const running = state === 'running'
+  const paused = state === 'paused'
   const stopped = state === 'stopped'
   const suspended = state === 'suspended'
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
@@ -179,10 +180,27 @@ const VMCard: React.FC<{
     const Sep = isCtx ? Ctx.Separator : Menu.Separator
     return (
       <>
+        {paused && (
+          <>
+            <Item className="menu-item" disabled={busy} onSelect={() => onAction('unpause')}>
+              <Play size={14} /> {tr('unpause')}
+            </Item>
+            <Item className="menu-item" disabled={busy} onSelect={() => onAction('focus')}>
+              <AppWindow size={14} /> {tr('showWindow')}
+            </Item>
+            <Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onAction('forceStop')}>
+              <Power size={14} /> {tr('forceStop')}
+            </Item>
+            <Sep className="menu-sep" />
+          </>
+        )}
         {running && (
           <>
             <Item className="menu-item" disabled={busy} onSelect={() => onAction('focus')}>
               <AppWindow size={14} /> {tr('showWindow')}
+            </Item>
+            <Item className="menu-item" disabled={busy} onSelect={() => onAction('pause')}>
+              <Pause size={14} /> {tr('pause')}
             </Item>
             <Item className="menu-item" disabled={busy} onSelect={() => onAction('fullscreen')}>
               <Maximize2 size={14} /> {tr('toggleFullscreen')}
@@ -225,7 +243,7 @@ const VMCard: React.FC<{
           <FolderOpen size={14} /> {tr('openFolder')}
         </Item>
         <Sep className="menu-sep" />
-        <Item className="menu-item danger" disabled={busy || running || suspended || transitioning} onSelect={() => onAction('delete')}>
+        <Item className="menu-item danger" disabled={busy || running || paused || suspended || transitioning} onSelect={() => onAction('delete')}>
           <Trash size={14} /> {tr('delete')}
         </Item>
       </>
@@ -260,11 +278,11 @@ const VMCard: React.FC<{
         <div className="fleet-preview-scrim" aria-hidden="true" />
 
         <div className="fleet-preview-badges">
-          <span className={`fleet-preview-state${running ? ' is-live' : suspended ? ' is-suspended' : ''}`}>
+          <span className={`fleet-preview-state${running ? ' is-live' : (suspended || paused) ? ' is-suspended' : ''}`}>
             <span className="fleet-preview-dot" aria-hidden="true" />
             {running ? tr('fleetLiveBadge') : tr(`state_${state}` as I18nKey)}
           </span>
-          {running && (vm.pid ?? 0) > 0 && (
+          {(running || paused) && (vm.pid ?? 0) > 0 && (
             <span className="fleet-preview-pid mono tnum">PID {vm.pid}</span>
           )}
         </div>
@@ -276,6 +294,7 @@ const VMCard: React.FC<{
           onClick={(e) => {
             e.stopPropagation()
             if (running) onAction('focus')
+            else if (paused) onAction('unpause')
             else if (suspended) onAction('resume')
             else onAction('start')
           }}
@@ -284,6 +303,11 @@ const VMCard: React.FC<{
             <>
               <AppWindow size={13} aria-hidden="true" />
               <span>{tr('showWindow')}</span>
+            </>
+          ) : paused ? (
+            <>
+              <Play size={13} aria-hidden="true" />
+              <span>{tr('unpause')}</span>
             </>
           ) : suspended ? (
             <>
@@ -351,7 +375,7 @@ const VMCard: React.FC<{
               {vm.disk_size}
             </span>
           )}
-          {running && (vm.memory_rss_bytes ?? 0) > 0 && (
+          {(running || paused) && (vm.memory_rss_bytes ?? 0) > 0 && (
             <span className="fleet-pill pill-emerald mono tnum">
               {(vm.cpu_percent ?? 0).toFixed(0)}% · {formatBytes(vm.memory_rss_bytes ?? 0, locale)}
             </span>
@@ -396,6 +420,15 @@ const VMCard: React.FC<{
             <>
               <button
                 type="button"
+                className="fleet-act-btn"
+                disabled={busy}
+                onClick={() => onAction('pause')}
+              >
+                <Pause size={12} aria-hidden="true" />
+                <span>{tr('pause')}</span>
+              </button>
+              <button
+                type="button"
                 className="fleet-act-btn is-warn"
                 disabled={busy}
                 onClick={() => onAction('stop')}
@@ -403,17 +436,27 @@ const VMCard: React.FC<{
                 <Square size={12} aria-hidden="true" />
                 <span>{tr('stop')}</span>
               </button>
-              {vmCanSuspend && (
-                <button
-                  type="button"
-                  className="fleet-act-btn"
-                  disabled={busy}
-                  onClick={() => onAction('suspend')}
-                >
-                  <Pause size={12} aria-hidden="true" />
-                  <span>{tr('suspend')}</span>
-                </button>
-              )}
+            </>
+          ) : paused ? (
+            <>
+              <button
+                type="button"
+                className="fleet-act-btn is-primary"
+                disabled={busy}
+                onClick={() => onAction('unpause')}
+              >
+                <Play size={12} aria-hidden="true" />
+                <span>{tr('unpause')}</span>
+              </button>
+              <button
+                type="button"
+                className="fleet-act-btn is-warn"
+                disabled={busy}
+                onClick={() => onAction('stop')}
+              >
+                <Square size={12} aria-hidden="true" />
+                <span>{tr('stop')}</span>
+              </button>
             </>
           ) : suspended ? (
             <button
@@ -573,9 +616,9 @@ export const VMFleetPage: React.FC<VMFleetPageProps> = ({
       const osKind = normalizeOSKind(vm.os_kind, vm.driver_id)
       const st = transitions[vm.name] ?? vm.state
       if (osFilter !== 'all' && osKind !== osFilter) return false
-      if (stateFilter === 'running' && st !== 'running' && st !== 'starting') return false
+      if (stateFilter === 'running' && st !== 'running' && st !== 'paused' && st !== 'starting') return false
       if (stateFilter === 'stopped' && st !== 'stopped') return false
-      if (stateFilter === 'suspended' && st !== 'suspended') return false
+      if (stateFilter === 'suspended' && st !== 'suspended' && st !== 'paused') return false
       if (q) {
         const hay = `${vm.name} ${vm.display_name || ''} ${osKind} ${vm.graphics || ''} ${vm.resolution || ''} ${vm.ssh_port || ''} ${vm.adb_port || ''}`.toLowerCase()
         if (!hay.includes(q)) return false
@@ -583,7 +626,7 @@ export const VMFleetPage: React.FC<VMFleetPageProps> = ({
       return true
     })
 
-    const rankState = (st: string) => (st === 'running' ? 0 : st === 'starting' || st === 'resuming' ? 1 : st === 'suspended' ? 2 : 3)
+    const rankState = (st: string) => (st === 'running' ? 0 : st === 'paused' || st === 'starting' || st === 'resuming' ? 1 : st === 'suspended' ? 2 : 3)
     const dir = sortAsc ? 1 : -1
     return [...list].sort((a, b) => {
       const sa = transitions[a.name] ?? a.state
@@ -808,6 +851,7 @@ export const VMFleetPage: React.FC<VMFleetPageProps> = ({
                 const osKind = normalizeOSKind(vm.os_kind, vm.driver_id)
                 const st = transitions[vm.name] ?? vm.state
                 const running = st === 'running'
+                const paused = st === 'paused'
                 const suspended = st === 'suspended'
                 const transitioning = st === 'starting' || st === 'stopping' || st === 'suspending' || st === 'resuming'
                 const busy = Object.prototype.hasOwnProperty.call(busyActions, vm.name)
@@ -846,7 +890,7 @@ export const VMFleetPage: React.FC<VMFleetPageProps> = ({
                       </div>
                     </td>
                     <td className="mono tnum">
-                      {running ? (
+                      {(running || paused) ? (
                         <span className="fleet-live-stat">
                           {(vm.cpu_percent ?? 0).toFixed(0)}%
                           {(vm.memory_rss_bytes ?? 0) > 0 ? ` · ${formatBytes(vm.memory_rss_bytes ?? 0, locale)}` : ''}
@@ -865,6 +909,12 @@ export const VMFleetPage: React.FC<VMFleetPageProps> = ({
                         {running ? (
                           <>
                             <IconButton small label={tr('showWindow')} icon={<AppWindow size={13} />} disabled={busy} onClick={() => onAction(vm.name, 'focus')} />
+                            <IconButton small label={tr('pause')} icon={<Pause size={13} />} disabled={busy} onClick={() => onAction(vm.name, 'pause')} />
+                            <IconButton small label={tr('stop')} icon={<Square size={13} />} disabled={busy} onClick={() => onAction(vm.name, 'stop')} />
+                          </>
+                        ) : paused ? (
+                          <>
+                            <IconButton small label={tr('unpause')} icon={<Play size={13} />} disabled={busy} onClick={() => onAction(vm.name, 'unpause')} />
                             <IconButton small label={tr('stop')} icon={<Square size={13} />} disabled={busy} onClick={() => onAction(vm.name, 'stop')} />
                           </>
                         ) : suspended ? (

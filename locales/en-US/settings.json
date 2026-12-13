@@ -704,5 +704,8 @@
   "dataRootMigrationPick": "Choose an empty destination folder",
   "dataRootMigrationConfirm": "Move the data to the folder below. VMs cannot start during the move. After switching folders, Lemon-UNR removes the migrated data from the original folder.",
   "dataRootMigrationStop": "Shut down “{name}” before moving the data",
-  "dataRootMigrationDone": "Data folder moved"
+  "dataRootMigrationDone": "Data folder moved",
+  "affinityThreadPin": "1:1 physical core vCPU pinning",
+  "affinityThreadPinDesc": "Pin each vCPU thread 1:1 to a distinct physical core primary thread via QMP and isolate QEMU I/O & Vulkan worker threads onto remaining/E-cores",
+  "logLevelOptimal": "Optimal"
 }

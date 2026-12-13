@@ -60,7 +60,7 @@ Once your VM is running:
 - Type with Windows IMEs and emoji directly; macOS, Linux, and Android VMs each display their own crisp Windows window and taskbar icon.
 - Save a restore point before updates and roll back in one click; resize/compact disks, CoW-clone a stopped VM in seconds, tune live hybrid CPU core affinity, and hot-switch Npcap bridged uplinks.
 - Close the window and it stays in the tray, with clipboard and sharing still working.
-- SSH & ADB port forwarding with live status checks, VS Code Remote-SSH, built-in **Lemon-UNR MCP (47 cross-OS AI control tools)**, and full CLI support from the same executable.
+- SSH & ADB port forwarding with live status checks, VS Code Remote-SSH, built-in **Lemon-UNR MCP (54 cross-OS AI control tools)**, and full CLI support from the same executable.
 
 For everything else, see the [changelog](./CHANGELOG.md).
 

@@ -47,6 +47,8 @@ const (
 	ActSuspend
 	ActResume
 	ActDiscardSuspend
+	ActPause
+	ActUnpause
 )
 
 // Callbacks wires tray actions back into the Wails application. Each runs
@@ -96,9 +98,10 @@ type menuEntry struct {
 type texts struct {
 	show, newVM, quit                                 string
 	start, stop, forceStop, restart, showWindow, shot string
+	pause, unpause                                    string
 	suspend, resume, discardSuspend                   string
 	shared, openInApp                                 string
-	running, stopped, suspended                       string
+	running, paused, stopped, suspended               string
 	starting, stopping, suspending, resuming          string
 	broken, unknown                                   string
 
@@ -124,6 +127,8 @@ func menuTexts(snap Snapshot) texts {
 		stop:           i18n.T(loc, "tray.menu.stop"),
 		forceStop:      i18n.T(loc, "tray.menu.force_stop"),
 		restart:        i18n.T(loc, "tray.menu.restart"),
+		pause:          i18n.T(loc, "tray.menu.pause"),
+		unpause:        i18n.T(loc, "tray.menu.unpause"),
 		suspend:        i18n.T(loc, "tray.menu.suspend"),
 		resume:         i18n.T(loc, "tray.menu.resume"),
 		discardSuspend: i18n.T(loc, "tray.menu.discard_suspend"),
@@ -132,6 +137,7 @@ func menuTexts(snap Snapshot) texts {
 		shared:         i18n.T(loc, "tray.menu.shared_folder"),
 		openInApp:      i18n.T(loc, "tray.menu.open_in_app"),
 		running:        i18n.T(loc, "tray.state.running"),
+		paused:         i18n.T(loc, "tray.state.paused"),
 		stopped:        i18n.T(loc, "tray.state.stopped"),
 		suspended:      i18n.T(loc, "tray.state.suspended"),
 		starting:       i18n.T(loc, "tray.state.starting"),
@@ -156,7 +162,7 @@ func decodeVMCmd(id int) (int, Action, bool) {
 	}
 	off := id - cmdVMBase
 	act := Action(off % vmSlot)
-	if act < ActStart || act > ActDiscardSuspend {
+	if act < ActStart || act > ActUnpause {
 		return 0, 0, false
 	}
 	return off / vmSlot, act, true
@@ -192,12 +198,28 @@ func buildMenu(snap Snapshot) []menuEntry {
 			sub = []menuEntry{
 				show, cmd(ActToggleFullscreen, t.toggleFullscreen),
 				cmd(ActScreenshot, t.shot), cmd(ActSharedFolder, t.shared), sep,
+				cmd(ActPause, t.pause),
 			}
 			if snap.CanSuspend {
 				sub = append(sub, cmd(ActSuspend, t.suspend))
 			}
 			sub = append(sub,
 				cmd(ActRestart, t.restart), cmd(ActStop, t.stop), cmd(ActForceStop, t.forceStop), sep,
+				cmd(ActOpenInApp, t.openInApp),
+			)
+		case "paused":
+			dot, state = dotSuspended, t.paused
+			unpause := cmd(ActUnpause, t.unpause)
+			unpause.Default = true
+			sub = []menuEntry{
+				unpause, cmd(ActShowWindow, t.showWindow),
+				cmd(ActScreenshot, t.shot), cmd(ActSharedFolder, t.shared), sep,
+			}
+			if snap.CanSuspend {
+				sub = append(sub, cmd(ActSuspend, t.suspend))
+			}
+			sub = append(sub,
+				cmd(ActStop, t.stop), cmd(ActForceStop, t.forceStop), sep,
 				cmd(ActOpenInApp, t.openInApp),
 			)
 		case "suspended":

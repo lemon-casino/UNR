@@ -925,6 +925,7 @@ export namespace app {
 	    mode: string;
 	    cpus: number[];
 	    disable_eco_qos: boolean;
+	    isolate_vcpu_threads: boolean;
 	    effective_mode: string;
 	    effective_cpus: number[];
 	    effective_mask_hex: string;
@@ -935,6 +936,9 @@ export namespace app {
 	    live_cpus?: number[];
 	    live_mask_hex?: string;
 	    live_read_error?: string;
+	    thread_pin_active?: boolean;
+	    vcpu_pin_map?: Record<number, number>;
+	    helper_cpus?: number[];
 	
 	    static createFrom(source: any = {}) {
 	        return new VMAffinityStatus(source);
@@ -945,6 +949,7 @@ export namespace app {
 	        this.mode = source["mode"];
 	        this.cpus = source["cpus"];
 	        this.disable_eco_qos = source["disable_eco_qos"];
+	        this.isolate_vcpu_threads = source["isolate_vcpu_threads"];
 	        this.effective_mode = source["effective_mode"];
 	        this.effective_cpus = source["effective_cpus"];
 	        this.effective_mask_hex = source["effective_mask_hex"];
@@ -955,12 +960,16 @@ export namespace app {
 	        this.live_cpus = source["live_cpus"];
 	        this.live_mask_hex = source["live_mask_hex"];
 	        this.live_read_error = source["live_read_error"];
+	        this.thread_pin_active = source["thread_pin_active"];
+	        this.vcpu_pin_map = source["vcpu_pin_map"];
+	        this.helper_cpus = source["helper_cpus"];
 	    }
 	}
 	export class VMAffinityUpdate {
 	    mode: string;
 	    cpus?: number[];
 	    disable_eco_qos: boolean;
+	    isolate_vcpu_threads?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new VMAffinityUpdate(source);
@@ -971,6 +980,7 @@ export namespace app {
 	        this.mode = source["mode"];
 	        this.cpus = source["cpus"];
 	        this.disable_eco_qos = source["disable_eco_qos"];
+	        this.isolate_vcpu_threads = source["isolate_vcpu_threads"];
 	    }
 	}
 	export class VMDisplayStatus {

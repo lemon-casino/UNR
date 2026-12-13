@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -250,6 +251,76 @@ func (s *guestSSH) Exec(ctx context.Context, vm, address, username, command, cwd
 		LogTruncated: writer.logTruncated(),
 		LogID:        logID,
 	}, nil
+}
+
+// ExecStream runs a non-interactive command over pinned SSH with optional
+// streaming stdin and separate bounded stdout/stderr buffers (used by iOS
+// Simulator tar bundle installs and raw PNG screenshot streaming without writing
+// binary payloads to guest-exec text logs).
+func (s *guestSSH) ExecStream(
+	ctx context.Context,
+	vm, address, username, command string,
+	stdin io.Reader,
+	maxStdoutBytes int,
+	timeout time.Duration,
+) (stdout []byte, stderr string, exitCode int, err error) {
+	if strings.TrimSpace(command) == "" {
+		return nil, "", -1, errors.New("command is required")
+	}
+	if timeout <= 0 || timeout > 30*time.Minute {
+		return nil, "", -1, errors.New("command timeout must be between 1 millisecond and 30 minutes")
+	}
+	if maxStdoutBytes <= 0 {
+		maxStdoutBytes = 32 << 20
+	}
+	client, err := s.connect(ctx, vm, address, username)
+	if err != nil {
+		return nil, "", -1, err
+	}
+	defer client.Close()
+	stopOnContext := closeOnContext(ctx, client)
+	defer stopOnContext()
+
+	session, err := client.NewSession()
+	if err != nil {
+		return nil, "", -1, err
+	}
+	defer session.Close()
+
+	var outBuf, errBuf bytes.Buffer
+	session.Stdout = &limitedWriter{buf: &outBuf, limit: maxStdoutBytes + 1}
+	session.Stderr = &limitedWriter{buf: &errBuf, limit: maxADBOutputBytes}
+	if stdin != nil {
+		session.Stdin = stdin
+	}
+	remote := shellCommand(command, "", nil)
+	if err := session.Start(remote); err != nil {
+		return nil, "", -1, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- session.Wait() }()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		_ = stopRemote(session, client, done)
+		return nil, errBuf.String(), -1, ctx.Err()
+	case <-timer.C:
+		_ = stopRemote(session, client, done)
+		return nil, errBuf.String(), -1, fmt.Errorf("SSH command timed out after %s", timeout)
+	}
+	if outBuf.Len() > maxStdoutBytes {
+		return nil, errBuf.String(), -1, fmt.Errorf("SSH stdout exceeded %d bytes", maxStdoutBytes)
+	}
+	if err != nil {
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) {
+			return outBuf.Bytes(), errBuf.String(), exitErr.ExitStatus(), nil
+		}
+		return outBuf.Bytes(), errBuf.String(), -1, err
+	}
+	return outBuf.Bytes(), errBuf.String(), 0, nil
 }
 
 func stopRemote(session *ssh.Session, client *ssh.Client, done <-chan error) error {

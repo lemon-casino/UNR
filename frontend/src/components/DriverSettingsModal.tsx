@@ -6,6 +6,7 @@ import '../i18n/domains/wizard.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
 import {
   adbCommand,
+  DEV_PORT_FORWARD_PRESETS,
   hostDisplayDesc,
   LINUX_ENABLE_SSH_CMD,
   MEMORY_MARKS,
@@ -1845,12 +1846,7 @@ export const DriverSettingsModal: React.FC<Props> = ({
               <div className="field">
                 <span className="field-label">{tr('portFwdPresetsLabel')}</span>
                 <div className="presets">
-                  {[
-                    { name: 'Web', proto: 'tcp' as const, port: 3000 },
-                    { name: 'Vite', proto: 'tcp' as const, port: 5173 },
-                    { name: 'API', proto: 'tcp' as const, port: 8080 },
-                    { name: 'VNC', proto: 'tcp' as const, port: 5900 },
-                  ].map((p) => (
+                  {DEV_PORT_FORWARD_PRESETS.map((p) => (
                     <button
                       key={p.name}
                       type="button"

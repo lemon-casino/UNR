@@ -29,9 +29,10 @@ const (
 // VMAffinityConfig is persisted per VM in <vmDir>/.lemon-unr-affinity.json
 // without modifying upstream vm.toml.
 type VMAffinityConfig struct {
-	Mode          AffinityMode `json:"mode"`
-	CPUs          []int        `json:"cpus,omitempty"`
-	DisableEcoQoS *bool        `json:"disable_eco_qos,omitempty"`
+	Mode               AffinityMode `json:"mode"`
+	CPUs               []int        `json:"cpus,omitempty"`
+	DisableEcoQoS      *bool        `json:"disable_eco_qos,omitempty"`
+	IsolateVCPUThreads *bool        `json:"isolate_vcpu_threads,omitempty"`
 }
 
 // ShouldDisableEcoQoS reports whether Windows EcoQoS power throttling should
@@ -41,6 +42,16 @@ func (c VMAffinityConfig) ShouldDisableEcoQoS() bool {
 		return true
 	}
 	return *c.DisableEcoQoS
+}
+
+// ShouldIsolateVCPUThreads reports whether guest vCPU threads should be pinned
+// 1:1 to distinct physical cores while QEMU helper/I/O threads run on remaining
+// cores. Defaults to true.
+func (c VMAffinityConfig) ShouldIsolateVCPUThreads() bool {
+	if c.IsolateVCPUThreads == nil {
+		return true
+	}
+	return *c.IsolateVCPUThreads
 }
 
 // NormalizeAffinityMode maps empty or unknown mode values to AffinityAuto.
@@ -62,9 +73,11 @@ func NormalizeAffinityMode(m AffinityMode) AffinityMode {
 // DefaultVMAffinityConfig returns the default per-VM affinity preference.
 func DefaultVMAffinityConfig() VMAffinityConfig {
 	eco := true
+	iso := true
 	return VMAffinityConfig{
-		Mode:          AffinityAuto,
-		DisableEcoQoS: &eco,
+		Mode:               AffinityAuto,
+		DisableEcoQoS:      &eco,
+		IsolateVCPUThreads: &iso,
 	}
 }
 
@@ -93,6 +106,10 @@ func ReadVMAffinity(vmDir string) VMAffinityConfig {
 		eco := true
 		cfg.DisableEcoQoS = &eco
 	}
+	if cfg.IsolateVCPUThreads == nil {
+		iso := true
+		cfg.IsolateVCPUThreads = &iso
+	}
 	return cfg
 }
 
@@ -114,6 +131,10 @@ func SaveVMAffinity(vmDir string, cfg VMAffinityConfig, maxCPUs int) (VMAffinity
 	if cfg.DisableEcoQoS == nil {
 		eco := true
 		cfg.DisableEcoQoS = &eco
+	}
+	if cfg.IsolateVCPUThreads == nil {
+		iso := true
+		cfg.IsolateVCPUThreads = &iso
 	}
 	if cfg.Mode == AffinityCustom {
 		limit := maxCPUs
@@ -146,15 +167,16 @@ func SaveVMAffinity(vmDir string, cfg VMAffinityConfig, maxCPUs int) (VMAffinity
 
 // ResolvedAffinity is the concrete CPU mask computed for a VM on the current host.
 type ResolvedAffinity struct {
-	ConfigMode    AffinityMode
-	EffectiveMode AffinityMode
-	Mask          uint64
-	MaskHex       string
-	CPUs          []int
-	ShouldPin     bool
-	DisableEcoQoS bool
-	AutoSkipped   bool
-	PThreads      int
+	ConfigMode         AffinityMode
+	EffectiveMode      AffinityMode
+	Mask               uint64
+	MaskHex            string
+	CPUs               []int
+	ShouldPin          bool
+	DisableEcoQoS      bool
+	IsolateVCPUThreads bool
+	AutoSkipped        bool
+	PThreads           int
 }
 
 // ResolveVMAffinity computes the effective host CPU mask for a VM given its
@@ -175,13 +197,14 @@ func ResolveVMAffinity(cfg VMAffinityConfig, globalAutoPin bool, rep host.Report
 
 	mode := NormalizeAffinityMode(cfg.Mode)
 	res := ResolvedAffinity{
-		ConfigMode:    mode,
-		EffectiveMode: AffinityAll,
-		Mask:          allMask,
-		MaskHex:       fmt.Sprintf("0x%X", allMask),
-		CPUs:          allCPUs,
-		DisableEcoQoS: cfg.ShouldDisableEcoQoS(),
-		PThreads:      len(rep.PCoreLogicalCPUs),
+		ConfigMode:         mode,
+		EffectiveMode:      AffinityAll,
+		Mask:               allMask,
+		MaskHex:            fmt.Sprintf("0x%X", allMask),
+		CPUs:               allCPUs,
+		DisableEcoQoS:      cfg.ShouldDisableEcoQoS(),
+		IsolateVCPUThreads: cfg.ShouldIsolateVCPUThreads(),
+		PThreads:           len(rep.PCoreLogicalCPUs),
 	}
 	if res.PThreads == 0 {
 		res.PThreads = rep.PCoreCount
@@ -240,11 +263,36 @@ func ResolveVMAffinity(cfg VMAffinityConfig, globalAutoPin bool, rep host.Report
 	}
 }
 
+// ThreadApplyResult captures the outcome of 1:1 per-thread vCPU pinning.
+type ThreadApplyResult struct {
+	Active        bool
+	VCPUPinMap    map[int]int
+	HelperCPUs    []int
+	PinnedVCPUs   int
+	PinnedHelpers int
+}
+
 // ApplyVMAffinity applies the VM's persisted CPU affinity mask and EcoQoS
 // setting to a running QEMU PID. When forceApplyAll is true (e.g. a live user
 // edit switching back to "all"), SetProcessAffinityMask is called even for the
 // all-CPUs mask to clear any previous restriction.
 func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoPin bool, pid, vcpus int, forceApplyAll bool) (string, error) {
+	_, line, err := ApplyVMAffinityWithThreads(loc, rep, vmDir, globalAutoPin, pid, vcpus, nil, forceApplyAll)
+	return line, err
+}
+
+// ApplyVMAffinityWithThreads applies process-level affinity, EcoQoS disabling,
+// and (when IsolateVCPUThreads is enabled and vcpuThreads are provided via QMP
+// `query-cpus-fast`) 1:1 physical-core vCPU thread pinning + helper isolation.
+func ApplyVMAffinityWithThreads(
+	loc i18n.Locale,
+	rep host.Report,
+	vmDir string,
+	globalAutoPin bool,
+	pid, vcpus int,
+	vcpuThreads []host.VCPUThread,
+	forceApplyAll bool,
+) (ThreadApplyResult, string, error) {
 	cfg := ReadVMAffinity(vmDir)
 	res := ResolveVMAffinity(cfg, globalAutoPin, rep, vcpus)
 
@@ -260,6 +308,33 @@ func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoP
 		ecoSuffix = i18n.T(loc, "affinity.eco_suffix")
 	}
 
+	wantThreadPin := res.IsolateVCPUThreads &&
+		len(vcpuThreads) > 0 &&
+		res.ConfigMode != AffinityAll &&
+		(res.ShouldPin || (res.ConfigMode == AffinityAuto && globalAutoPin))
+
+	if wantThreadPin {
+		tids, _ := host.ListProcessThreads(uint32(pid))
+		plan := host.PlanThreadPinning(rep, string(res.EffectiveMode), res.Mask, vcpuThreads, tids)
+		if len(plan.VCPUMaskByTID) > 0 {
+			pinnedV, pinnedH, err := host.ApplyThreadPinPlan(uint32(pid), plan)
+			if err == nil && pinnedV > 0 {
+				out := ThreadApplyResult{
+					Active:        true,
+					VCPUPinMap:    plan.VCPUPinMap,
+					HelperCPUs:    plan.HelperCPUs,
+					PinnedVCPUs:   pinnedV,
+					PinnedHelpers: pinnedH,
+				}
+				line := fmt.Sprintf(
+					"[CPU] 1:1 thread pinning applied to PID %d: %d vCPU(s) -> distinct physical cores %v, %d helper thread(s) -> %v (process mask 0x%X)%s",
+					pid, pinnedV, plan.VCPUPinMap, pinnedH, plan.HelperCPUs, plan.ProcessMask, ecoSuffix,
+				)
+				return out, line, nil
+			}
+		}
+	}
+
 	if res.ShouldPin || forceApplyAll {
 		targetMask := res.Mask
 		if res.EffectiveMode == AffinityAll {
@@ -268,38 +343,44 @@ func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoP
 			}
 		}
 		if targetMask == 0 {
-			return "", i18n.NewCodedError(loc, "E_AFFINITY_EMPTY_MASK", "err.affinity.empty_mask", nil, nil)
+			return ThreadApplyResult{}, "", i18n.NewCodedError(loc, "E_AFFINITY_EMPTY_MASK", "err.affinity.empty_mask", nil, nil)
 		}
-		if err := host.SetProcessAffinityMask(uint32(pid), targetMask); err != nil {
+		var err error
+		if forceApplyAll && (!res.IsolateVCPUThreads || res.ConfigMode == AffinityAll) {
+			err = host.ResetProcessThreadAffinities(uint32(pid), targetMask)
+		} else {
+			err = host.SetProcessAffinityMask(uint32(pid), targetMask)
+		}
+		if err != nil {
 			line := fmt.Sprintf("[CPU] Warning: CPU affinity update failed for PID %d (mask 0x%X): %v", pid, targetMask, err)
-			return line, err
+			return ThreadApplyResult{}, line, err
 		}
 		count := bits.OnesCount64(targetMask)
 		maskHex := fmt.Sprintf("0x%X", targetMask)
 		vars := i18n.Vars{"pid": pid, "count": count, "mask": maskHex, "eco": ecoSuffix}
 		switch res.EffectiveMode {
 		case AffinityPCores:
-			return i18n.M(loc, "affinity.applied.pcores", vars), nil
+			return ThreadApplyResult{}, i18n.M(loc, "affinity.applied.pcores", vars), nil
 		case AffinityNonLPE:
-			return i18n.M(loc, "affinity.applied.non_lpe", vars), nil
+			return ThreadApplyResult{}, i18n.M(loc, "affinity.applied.non_lpe", vars), nil
 		case AffinityCustom:
-			return i18n.M(loc, "affinity.applied.custom", vars), nil
+			return ThreadApplyResult{}, i18n.M(loc, "affinity.applied.custom", vars), nil
 		default:
-			return i18n.M(loc, "affinity.applied.all", vars), nil
+			return ThreadApplyResult{}, i18n.M(loc, "affinity.applied.all", vars), nil
 		}
 	}
 
 	if res.AutoSkipped {
-		return i18n.M(loc, "affinity.skipped", i18n.Vars{
+		return ThreadApplyResult{}, i18n.M(loc, "affinity.skipped", i18n.Vars{
 			"vcpus":    vcpus,
 			"pthreads": res.PThreads,
 			"eco":      ecoSuffix,
 		}), nil
 	}
 	if ecoDisabled {
-		return i18n.M(loc, "affinity.eco_only", i18n.Vars{"pid": pid}), nil
+		return ThreadApplyResult{}, i18n.M(loc, "affinity.eco_only", i18n.Vars{"pid": pid}), nil
 	}
-	return "", nil
+	return ThreadApplyResult{}, "", nil
 }
 
 // AffinitySummary formats a concise summary for startup logs.

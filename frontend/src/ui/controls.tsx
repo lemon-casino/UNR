@@ -91,7 +91,7 @@ export type StatusKind = 'running' | 'stopped' | 'suspended' | 'busy' | 'broken'
 
 export function statusKind(state: string): StatusKind {
   if (state === 'running') return 'running'
-  if (state === 'suspended') return 'suspended'
+  if (state === 'suspended' || state === 'paused') return 'suspended'
   if (state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming' || state === 'creating') return 'busy'
   if (state === 'driver_unavailable') return 'warn'
   if (state === 'broken') return 'broken'

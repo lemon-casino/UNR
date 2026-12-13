@@ -283,7 +283,10 @@ export const Sidebar: React.FC<Props> = ({
   }
 
   const pinnedSet = new Set(pinnedVMs)
-  const runningCount = vms.filter((v) => (transitions[v.name] ?? v.state) === 'running').length
+  const runningCount = vms.filter((v) => {
+    const st = transitions[v.name] ?? v.state
+    return st === 'running' || st === 'paused'
+  }).length
 
   // Quick-access list shows active (running / transitioning / suspended), pinned,
   // or currently selected VMs so large multi-OS fleets never flood the sidebar.
@@ -405,6 +408,7 @@ export const Sidebar: React.FC<Props> = ({
               {quickVMs.map((vm) => {
                 const st = transitions[vm.name] ?? vm.state
                 const running = st === 'running'
+                const paused = st === 'paused'
                 const stopped = st === 'stopped'
                 const suspended = st === 'suspended'
                 const transitioning = st === 'starting' || st === 'stopping' || st === 'suspending' || st === 'resuming'
@@ -463,6 +467,24 @@ export const Sidebar: React.FC<Props> = ({
                             </Ctx.Item>
                           </>
                         )}
+                        {paused && (
+                          <>
+                            <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'unpause')}>
+                              <Play size={14} /> {tr('unpause')}
+                            </Ctx.Item>
+                            <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'focus')}>
+                              <AppWindow size={14} /> {tr('showWindow')}
+                            </Ctx.Item>
+                            {vmCanSuspend && (
+                              <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'suspend')}>
+                                <Pause size={14} /> {tr('suspend')}
+                              </Ctx.Item>
+                            )}
+                            <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'stop')}>
+                              <Square size={14} /> {tr('stop')}
+                            </Ctx.Item>
+                          </>
+                        )}
                         {running && (
                           <>
                             <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'focus')}>
@@ -473,6 +495,9 @@ export const Sidebar: React.FC<Props> = ({
                             </Ctx.Item>
                             <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'screenshot')}>
                               <Camera size={14} /> {tr('copyScreenshot')}
+                            </Ctx.Item>
+                            <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'pause')}>
+                              <Pause size={14} /> {tr('pause')}
                             </Ctx.Item>
                             {vmCanSuspend && (
                               <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'suspend')}>
@@ -487,7 +512,7 @@ export const Sidebar: React.FC<Props> = ({
                             </Ctx.Item>
                           </>
                         )}
-                        {(running || transitioning) && (
+                        {(running || paused || transitioning) && (
                           <Ctx.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onVMContextAction(vm.name, 'forceStop')}>
                             <Power size={14} /> {tr('forceStop')}
                           </Ctx.Item>
@@ -516,7 +541,7 @@ export const Sidebar: React.FC<Props> = ({
                           <FolderOpen size={14} /> {tr('openFolder')}
                         </Ctx.Item>
                         <Ctx.Separator className="menu-sep" />
-                        <Ctx.Item className="menu-item danger" disabled={vmBusy || running || suspended || transitioning} onSelect={() => onVMContextAction(vm.name, 'delete')}>
+                        <Ctx.Item className="menu-item danger" disabled={vmBusy || running || paused || suspended || transitioning} onSelect={() => onVMContextAction(vm.name, 'delete')}>
                           <Trash size={14} /> {tr('delete')}
                         </Ctx.Item>
                       </Ctx.Content>

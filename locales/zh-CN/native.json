@@ -468,6 +468,8 @@
   "tray.menu.new_vm": "新建虚拟机(&N)…",
   "tray.menu.quit": "退出 Lemon-UNR(&Q)",
   "tray.menu.start": "启动(&S)",
+  "tray.menu.pause": "暂停(&A)",
+  "tray.menu.unpause": "继续运行(&G)",
   "tray.menu.suspend": "挂起(&P)",
   "tray.menu.resume": "恢复(&U)",
   "tray.menu.resume_unavailable": "恢复（当前内核不支持挂起）",
@@ -481,6 +483,7 @@
   "tray.menu.shared_folder": "打开共享文件夹(&H)",
   "tray.menu.open_in_app": "在 Lemon-UNR 中查看(&V)",
   "tray.state.running": "运行中",
+  "tray.state.paused": "已暂停",
   "tray.state.stopped": "已停止",
   "tray.state.suspended": "已挂起",
   "tray.state.starting": "启动中…",
@@ -491,6 +494,18 @@
   "tray.state.unknown": "未知",
   "tray.notify.start_fail": {
     "message": "无法启动 {name}",
+    "$params": [
+      "name"
+    ]
+  },
+  "tray.notify.pause_fail": {
+    "message": "无法暂停 {name}",
+    "$params": [
+      "name"
+    ]
+  },
+  "tray.notify.unpause_fail": {
+    "message": "无法唤醒 {name}",
     "$params": [
       "name"
     ]
@@ -908,6 +923,8 @@
   "cli.usage.cmd_vm_compact": "  vm compact <name>          停机回收 .qcow2 磁盘未用空间",
   "cli.usage.cmd_vm_start": "  vm start <name>            启动虚拟机：交给界面进程（未运行则在托盘拉起），带剪贴板与共享目录；指定 --data-root 时在本进程内启动",
   "cli.usage.cmd_vm_stop": "  vm stop|eject <name>       停止 / 弹出安装盘",
+  "cli.usage.cmd_vm_pause": "  vm pause <name>            在内存中极速暂停运行中的虚拟机（0% CPU，零磁盘读写）",
+  "cli.usage.cmd_vm_unpause": "  vm unpause <name>          毫秒级唤醒已内存暂停的虚拟机（别名：wake）",
   "cli.usage.cmd_vm_suspend": "  vm suspend <name>          挂起运行中的虚拟机至磁盘（退出后或重启宿主可秒级恢复）",
   "cli.usage.cmd_vm_resume": "  vm resume <name>           从磁盘挂起状态恢复虚拟机",
   "cli.usage.cmd_vm_discard_suspend": "  vm discard-suspend <name>  放弃已保存的挂起状态并回到关机状态",

@@ -435,5 +435,15 @@
   "imgMarketPickCachedMac": "Pick from downloaded macOS installers",
   "imgMarketPickCachedEmpty": "No cached ISOs in Image Market yet",
   "lockAspectRatio": "Lock window aspect ratio",
-  "taskDataRootMigration": "Moving the data folder"
+  "taskDataRootMigration": "Moving the data folder",
+  "state_paused": "Paused",
+  "pause": "Pause",
+  "unpause": "Continue",
+  "pauseTip": "Freeze vCPUs in RAM (0% host CPU, zero disk I/O, instant wake)",
+  "unpauseTip": "Instantly resume execution from RAM pause",
+  "toastPaused": "Paused {name} (0% CPU)",
+  "toastUnpaused": "Resumed {name}",
+  "failPause": "Failed to pause VM",
+  "failUnpause": "Failed to wake VM",
+  "macDevicePresetsLabel": "Mac device viewport presets"
 }

@@ -49,7 +49,8 @@ func LoadPreviewFrame(path, format string, maxWidth int) (image.Image, bool, err
 	img := image.NewRGBA(image.Rect(0, 0, dw, dh))
 	row := make([]byte, w*3)
 	sums := make([][3]uint64, dw)
-	step := max(1, w/64)
+	stepX := max(1, w/64)
+	stepY := max(1, h/64)
 	var samples blankSamples
 	for y := 0; y < dh; y++ {
 		y0, y1 := y*h/dh, (y+1)*h/dh
@@ -58,8 +59,8 @@ func LoadPreviewFrame(path, format string, maxWidth int) (image.Image, bool, err
 			if _, err := io.ReadFull(r, row); err != nil {
 				return nil, false, fmt.Errorf("ppm: %w", err)
 			}
-			if sy%step == 0 {
-				for x := 0; x < w; x += step {
+			if (sy % stepY) == 0 {
+				for x := 0; x < w; x += stepX {
 					samples.add(row[3*x], row[3*x+1], row[3*x+2])
 				}
 			}

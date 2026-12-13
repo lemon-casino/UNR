@@ -97,6 +97,7 @@ export const AffinityDialog: React.FC<Props> = ({
   const [mode, setMode] = useState<VMAffinityMode>('auto')
   const [selected, setSelected] = useState<number[]>(allIndices)
   const [disableEcoQoS, setDisableEcoQoS] = useState(true)
+  const [isolateVCPUThreads, setIsolateVCPUThreads] = useState(true)
 
   useEffect(() => {
     let live = true
@@ -113,6 +114,7 @@ export const AffinityDialog: React.FC<Props> = ({
           : (st.effective_cpus?.length > 0 ? st.effective_cpus : allIndicesRef.current)
         setSelected([...initial].sort((a, b) => a - b))
         setDisableEcoQoS(st.disable_eco_qos)
+        setIsolateVCPUThreads(st.isolate_vcpu_threads ?? true)
       })
       .catch((e) => {
         if (live) setErr(parseAppError(e).summary)
@@ -202,6 +204,21 @@ export const AffinityDialog: React.FC<Props> = ({
     custom: 'affinityModeCustomHint',
   }
 
+  const vcpuByHostCPU = useMemo(() => {
+    const map = new Map<number, number[]>()
+    if (!status?.thread_pin_active || !status.vcpu_pin_map) return map
+    for (const [vcpuStr, hostCPU] of Object.entries(status.vcpu_pin_map)) {
+      const vIdx = Number(vcpuStr)
+      if (!Number.isFinite(vIdx) || typeof hostCPU !== 'number') continue
+      const list = map.get(hostCPU) ?? []
+      list.push(vIdx)
+      map.set(hostCPU, list)
+    }
+    for (const list of map.values()) list.sort((a, b) => a - b)
+    return map
+  }, [status?.thread_pin_active, status?.vcpu_pin_map])
+
+  const helperCPUSet = useMemo(() => new Set(status?.thread_pin_active ? (status.helper_cpus ?? []) : []), [status?.thread_pin_active, status?.helper_cpus])
   const emptyCustom = mode === 'custom' && selected.length === 0
   const oversubscribed = effectiveVCPUs > 0 && selected.length > 0 && selected.length < effectiveVCPUs
   const allSelected = selected.length === allIndices.length && allIndices.length > 0
@@ -219,6 +236,7 @@ export const AffinityDialog: React.FC<Props> = ({
         mode,
         cpus: mode === 'custom' ? selected : [],
         disable_eco_qos: disableEcoQoS,
+        isolate_vcpu_threads: isolateVCPUThreads,
       })
       onApplied(updated)
     } catch (e) {
@@ -329,6 +347,12 @@ export const AffinityDialog: React.FC<Props> = ({
                 </span>
                 <span className="affinity-cpu-name tnum">CPU {cpu.index}</span>
                 <span className="affinity-cpu-meta">
+                  {vcpuByHostCPU.has(cpu.index) && (
+                    <span className="affinity-core-tag tnum">v{vcpuByHostCPU.get(cpu.index)!.join(',')}</span>
+                  )}
+                  {!vcpuByHostCPU.has(cpu.index) && helperCPUSet.has(cpu.index) && (
+                    <span className="affinity-core-tag tnum">I/O</span>
+                  )}
                   {cpu.smt && <span className="affinity-core-tag tnum">C{cpu.core_index}</span>}
                   {tLabel && <span className={`affinity-tier tier-${cpu.tier}`}>{tLabel}</span>}
                 </span>
@@ -357,6 +381,19 @@ export const AffinityDialog: React.FC<Props> = ({
             </span>
           </div>
         )}
+
+        <div className="affinity-eco-row">
+          <div className="row-main">
+            <div className="row-title">{tr('affinityThreadPin')}</div>
+            <div className="row-sub">{tr('affinityThreadPinDesc')}</div>
+          </div>
+          <Switch
+            label={tr('affinityThreadPin')}
+            checked={isolateVCPUThreads}
+            disabled={locked || mode === 'all'}
+            onChange={setIsolateVCPUThreads}
+          />
+        </div>
 
         <div className="affinity-eco-row">
           <div className="row-main">

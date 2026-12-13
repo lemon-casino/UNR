@@ -231,6 +231,11 @@ type SetOpts struct {
 	NestedVirt *bool `json:"nested_virt,omitempty"`
 }
 
+// OptimalVGPULogLevel suppresses hot-path per-frame info/debug I/O overhead in
+// reims-vgpu while keeping Vulkan device selection and metal2vulkan runtime
+// startup diagnostics visible in qemu.log.
+const OptimalVGPULogLevel = "warn,reims_vgpu_vulkan::rt_platform=info,reims_vgpu_vulkan::device_choice=info"
+
 var (
 	reVMName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	reSizeG  = regexp.MustCompile(`(?i)^(\d+)\s*([GM])$`)

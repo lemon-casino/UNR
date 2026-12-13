@@ -51,3 +51,52 @@ func TestBuildChildEnvRedirectsTemp(t *testing.T) {
 		}
 	}
 }
+
+func TestShaderCacheDefaultsRespectExplicitOverrides(t *testing.T) {
+	root := t.TempDir()
+	cfg := &config.Config{DataRoot: root}
+	rt := Installed{Dir: filepath.Join(root, "runtimes", "245b413")}
+
+	// Clear host shader env vars, then explicitly override one NVIDIA key.
+	for _, k := range []string{
+		"__GL_SHADER_DISK_CACHE",
+		"__GL_SHADER_DISK_CACHE_PATH",
+		"__GL_SHADER_DISK_CACHE_SIZE",
+		"__GL_SHADER_DISK_CACHE_SKIP_CLEANUP",
+		"MESA_SHADER_CACHE_DIR",
+		"MESA_SHADER_CACHE_MAX_SIZE",
+		"MESA_SHADER_CACHE_DISABLE",
+	} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+	t.Setenv("__GL_SHADER_DISK_CACHE_SIZE", "1073741824")
+
+	parse := func(env []string) map[string]string {
+		m := map[string]string{}
+		for _, kv := range env {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				m[strings.ToUpper(k)] = v
+			}
+		}
+		return m
+	}
+
+	child := parse(BuildChildEnv(cfg, rt))
+	wantNvidia := filepath.Join(cfg.XDGCacheDir(), "shader-cache", "nvidia")
+	wantMesa := filepath.Join(cfg.XDGCacheDir(), "shader-cache", "mesa")
+	if child["__GL_SHADER_DISK_CACHE_PATH"] != wantNvidia {
+		t.Fatalf("__GL_SHADER_DISK_CACHE_PATH = %q, want %q", child["__GL_SHADER_DISK_CACHE_PATH"], wantNvidia)
+	}
+	if child["MESA_SHADER_CACHE_DIR"] != wantMesa || child["MESA_SHADER_CACHE_MAX_SIZE"] != "4G" {
+		t.Fatalf("unexpected Mesa shader cache defaults: %+v", child)
+	}
+	if child["__GL_SHADER_DISK_CACHE_SIZE"] != "1073741824" {
+		t.Fatalf("explicit user env __GL_SHADER_DISK_CACHE_SIZE was clobbered: got %q", child["__GL_SHADER_DISK_CACHE_SIZE"])
+	}
+
+	qemuEnv := parse(BuildQemuChildEnv(cfg, rt, map[string]string{"MESA_SHADER_CACHE_MAX_SIZE": "8G"}))
+	if qemuEnv["MESA_SHADER_CACHE_MAX_SIZE"] != "8G" {
+		t.Fatalf("extra override MESA_SHADER_CACHE_MAX_SIZE = %q, want 8G", qemuEnv["MESA_SHADER_CACHE_MAX_SIZE"])
+	}
+}

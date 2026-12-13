@@ -58,12 +58,12 @@ func (a *App) pickCachedRecoveryInstaller() (string, error) {
 }
 
 func (a *App) isVMRunning(ctx context.Context, c *reims.Client, name string, d reims.VMDetail) bool {
-	if d.State == "running" {
+	if isLiveVMState(d.State) {
 		return true
 	}
 	if list, err := c.List(ctx); err == nil {
 		for _, vm := range list {
-			if vm.Name == name && vm.State == "running" {
+			if vm.Name == name && isLiveVMState(vm.State) {
 				return true
 			}
 		}

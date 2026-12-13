@@ -109,7 +109,7 @@ func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {
 // the polled cache is stale.
 func (a *App) FocusVMWindow(name string) error {
 	polledPID := 0
-	if vm, ok := a.polledVM(name); ok && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+	if vm, ok := a.polledVM(name); ok && isLiveVMState(vm.State) && vm.PID != nil && *vm.PID > 0 {
 		polledPID = *vm.PID
 	}
 	pid, err := focusVMWindow(
@@ -187,7 +187,7 @@ type fullscreenVMClient interface {
 
 func findRunningVMPID(vms []reims.VMListItem, name string) (uint32, bool) {
 	for _, vm := range vms {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+		if vm.Name == name && isLiveVMState(vm.State) && vm.PID != nil && *vm.PID > 0 {
 			return uint32(*vm.PID), true
 		}
 	}
@@ -208,7 +208,7 @@ func toggleVMFullscreen(ctx context.Context, name string, loc i18n.Locale, c ful
 	if err != nil {
 		return false, i18n.NewCodedError(loc, "E_FULLSCREEN_FAILED", "err.fullscreen_failed", vars, err)
 	}
-	if detail.State != "running" {
+	if !isLiveVMState(detail.State) {
 		return false, i18n.NewCodedError(loc, "E_VM_NOT_RUNNING", "err.vm_not_running", vars, nil)
 	}
 	if detail.Graphics == "vmware-svga" {
@@ -236,7 +236,7 @@ func toggleVMFullscreen(ctx context.Context, name string, loc i18n.Locale, c ful
 // and writes it as a PNG/DIB image to the Windows clipboard.
 func (a *App) CopyVMScreenshot(name string) error {
 	vm, ok := a.polledVM(name)
-	if !ok || vm.State != "running" || vm.Dir == "" {
+	if !ok || !isLiveVMState(vm.State) || vm.Dir == "" {
 		return fmt.Errorf("VM %s is not running", name)
 	}
 	mu := vmThumbLock(name)

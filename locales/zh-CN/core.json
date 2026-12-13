@@ -435,5 +435,15 @@
   "imgMarketPickCachedMac": "选择镜像市场已下载的安装镜像",
   "imgMarketPickCachedEmpty": "镜像市场暂无已下载的此类 ISO",
   "lockAspectRatio": "锁定窗口宽高比",
-  "taskDataRootMigration": "正在迁移数据目录"
+  "taskDataRootMigration": "正在迁移数据目录",
+  "state_paused": "已暂停",
+  "pause": "暂停",
+  "unpause": "继续运行",
+  "pauseTip": "在内存中冻结 vCPU（0% 宿主 CPU，零磁盘读写，毫秒级唤醒）",
+  "unpauseTip": "从内存暂停状态毫秒级恢复运行",
+  "toastPaused": "已暂停 {name}（0% CPU）",
+  "toastUnpaused": "已恢复运行 {name}",
+  "failPause": "暂停虚拟机失败",
+  "failUnpause": "唤醒虚拟机失败",
+  "macDevicePresetsLabel": "Mac 真机视口预设"
 }

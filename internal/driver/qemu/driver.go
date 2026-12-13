@@ -127,6 +127,11 @@ func (d *Driver) liveState(vmDir string) (state string, pid *int, rtState Runtim
 
 func (d *Driver) buildVMInfo(vmDir string, vmCfg VMConfig, probeDisk bool) driver.VMInfo {
 	state, pid, rtState := d.liveState(vmDir)
+	if state == "running" && pid != nil && reims.IsPausedForPID(vmDir, *pid) {
+		state = "paused"
+	} else if state == "stopped" {
+		_ = reims.ClearPausedState(vmDir)
+	}
 	diskPath := vmCfg.DiskPath(vmDir)
 	diskSummary := vmCfg.DiskSize
 	if probeDisk {
@@ -799,6 +804,7 @@ func (d *Driver) Start(ctx context.Context, name string, stdout, stderr io.Write
 		RebootQMPSocket:   spec.RebootQMPSocket,
 		EffectiveGraphics: spec.EffectiveGraphics,
 	}
+	_ = reims.ClearPausedState(dir)
 	if err := WriteRuntimeState(dir, st); err != nil {
 		return err
 	}
@@ -814,21 +820,28 @@ func (d *Driver) Stop(ctx context.Context, name string, force bool, stdout, _ io
 	dir := d.vmDir(name)
 	state, pid, rtState := d.liveState(dir)
 	if state != "running" || pid == nil {
+		_ = reims.ClearPausedState(dir)
 		ClearRuntimeState(dir)
 		return nil
 	}
 	sock := rtState.QMPSocket
 	if !force && sock != "" {
+		wasPaused := reims.IsPausedForPID(dir, *pid)
 		writeLine(stdout, fmt.Sprintf("Sending ACPI shutdown to %q via QMP...", name))
 		qctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		conn, err := qmp.Dial(qctx, "unix", sock)
 		cancel()
 		if err == nil {
+			if wasPaused {
+				_ = conn.Execute("cont", nil)
+				_ = reims.ClearPausedState(dir)
+			}
 			_ = conn.Execute("system_powerdown", nil)
 			_ = conn.Close()
 			waitDeadline := time.Now().Add(20 * time.Second)
 			for time.Now().Before(waitDeadline) {
 				if !isProcessAlive(*pid, qemuImageSuffix()) {
+					_ = reims.ClearPausedState(dir)
 					ClearRuntimeState(dir)
 					_ = os.Remove(sock)
 					writeLine(stdout, fmt.Sprintf("Stopped VM %q gracefully", name))
@@ -856,6 +869,7 @@ func (d *Driver) Stop(ctx context.Context, name string, force bool, stdout, _ io
 			return fmt.Errorf("terminate QEMU PID %d: %w", *pid, err)
 		}
 	}
+	_ = reims.ClearPausedState(dir)
 	ClearRuntimeState(dir)
 	if sock != "" {
 		_ = os.Remove(sock)
@@ -865,6 +879,51 @@ func (d *Driver) Stop(ctx context.Context, name string, force bool, stdout, _ io
 	}
 	writeLine(stdout, fmt.Sprintf("Stopped VM %q", name))
 	return nil
+}
+
+// Pause halts the guest's vCPUs in RAM via QMP `stop` (0% host CPU, zero disk I/O)
+// and records the paused PID sidecar in the VM directory.
+func (d *Driver) Pause(ctx context.Context, name string) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	dir := d.vmDir(name)
+	state, pid, rtState := d.liveState(dir)
+	if state != "running" || pid == nil || *pid <= 0 {
+		return fmt.Errorf("VM %q is not running", name)
+	}
+	sock := rtState.QMPSocket
+	if sock == "" {
+		cfg := d.config()
+		sock = QMPSocketPath(dir, cfg.TempDir(), name)
+	}
+	if err := qmp.PauseAt(ctx, sock); err != nil {
+		return err
+	}
+	return reims.WritePausedState(dir, *pid)
+}
+
+// Unpause instantly resumes a QMP-paused guest in RAM via QMP `cont` and clears
+// the paused PID sidecar.
+func (d *Driver) Unpause(ctx context.Context, name string) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	dir := d.vmDir(name)
+	state, pid, rtState := d.liveState(dir)
+	if state != "running" || pid == nil || *pid <= 0 {
+		_ = reims.ClearPausedState(dir)
+		return fmt.Errorf("VM %q is not running", name)
+	}
+	sock := rtState.QMPSocket
+	if sock == "" {
+		cfg := d.config()
+		sock = QMPSocketPath(dir, cfg.TempDir(), name)
+	}
+	if err := qmp.ContAt(ctx, sock); err != nil {
+		return err
+	}
+	return reims.ClearPausedState(dir)
 }
 
 func (d *Driver) Delete(_ context.Context, name string, keepFiles bool, stdout, _ io.Writer) error {

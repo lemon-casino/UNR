@@ -50,7 +50,7 @@ func (a *App) GetVMStats(name string) (VMStats, error) {
 	isNonMac := false
 	for _, vm := range vms {
 		if vm.Name == name {
-			stats.Running = vm.State == "running"
+			stats.Running = isLiveVMState(vm.State)
 			vmDir = vm.Dir
 			if vm.PID != nil {
 				pid = *vm.PID

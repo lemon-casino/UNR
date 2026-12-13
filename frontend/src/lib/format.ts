@@ -576,3 +576,64 @@ export function pendingChangeText(locale: Locale, p: { field: string; from: stri
   if (!f) return `${p.field} ${p.from} → ${p.to}`
   return `${tr(f.label)} ${f.fmt(p.from)} → ${f.fmt(p.to)}`
 }
+
+export interface MacDeviceDisplayPreset {
+  id: string
+  label: string
+  logical: string
+  retina2x: string
+}
+
+/** Modern Apple Silicon Mac & Apple Display reference viewports (1× logical & 2× HiDPI framebuffer). */
+export const MAC_DEVICE_DISPLAY_PRESETS: readonly MacDeviceDisplayPreset[] = [
+  { id: 'mba13', label: 'MacBook Air 13"', logical: '1470x956', retina2x: '2940x1912' },
+  { id: 'mbp14', label: 'MacBook Pro 14"', logical: '1512x982', retina2x: '3024x1964' },
+  { id: 'mba15', label: 'MacBook Air 15"', logical: '1710x1107', retina2x: '3420x2214' },
+  { id: 'mbp16', label: 'MacBook Pro 16"', logical: '1728x1117', retina2x: '3456x2234' },
+  { id: 'imac24', label: 'iMac 24"', logical: '2240x1260', retina2x: '4480x2520' },
+  { id: 'studio', label: 'Studio Display', logical: '2560x1440', retina2x: '5120x2880' },
+  { id: 'xdr', label: 'Pro Display XDR', logical: '3008x1692', retina2x: '6016x3384' },
+]
+
+/**
+ * Picks 2× Retina framebuffer pixels when the host display starts that size in
+ * HiDPI (RgfxDisplayIdentity.hpp: >=3840×2160 at any scale, or >=2048×1536 at >=150%
+ * Windows scaling) and fits or scales into the window; otherwise returns the 1×
+ * logical Mac viewport so 1080p/1440p host screens get authentic Mac proportions.
+ */
+export function resolveMacDevicePresetResolution(
+  preset: MacDeviceDisplayPreset,
+  host: HostReport,
+  fixedModeSupported: boolean,
+  borderless: boolean,
+  targetDisplay?: DisplayInfo,
+): { resolution: string; hidpi: boolean } {
+  const d = targetDisplay ?? host.primary_display ?? (host.displays ?? [])[0]
+  const m = /^(\d+)x(\d+)$/i.exec(preset.retina2x)
+  if (!d || !m || d.width <= 0 || d.height <= 0) {
+    return { resolution: preset.logical, hidpi: false }
+  }
+  const rw = Number(m[1])
+  const rh = Number(m[2])
+  const scalePct = d.scale_pct || 100
+  const startsHiDPI = (rw >= 3840 && rh >= 2160) || (scalePct >= 150 && rw >= 2048 && rh >= 1536)
+  if (!startsHiDPI) {
+    return { resolution: preset.logical, hidpi: false }
+  }
+  const fitsNativeWindow = rw <= (d.work_width || d.width) && rh <= Math.max((d.work_height || d.height) - 32, 480)
+  if (borderless || fixedModeSupported || fitsNativeWindow) {
+    return { resolution: preset.retina2x, hidpi: true }
+  }
+  return { resolution: preset.logical, hidpi: false }
+}
+
+/** Common web, backend, and mobile-bundler port-forwarding quick presets. */
+export const DEV_PORT_FORWARD_PRESETS = [
+  { name: 'Web', proto: 'tcp' as const, port: 3000 },
+  { name: 'Vite', proto: 'tcp' as const, port: 5173 },
+  { name: 'Backend', proto: 'tcp' as const, port: 8000 },
+  { name: 'API', proto: 'tcp' as const, port: 8080 },
+  { name: 'Metro', proto: 'tcp' as const, port: 8081 },
+  { name: 'Expo', proto: 'tcp' as const, port: 19000 },
+  { name: 'VNC', proto: 'tcp' as const, port: 5900 },
+] as const

@@ -27,7 +27,7 @@ const (
 	metaKeyServerInfo            = "io.modelcontextprotocol/serverInfo"
 	// serverInstructions stays well under LCode's 512-char instruction budget so
 	// models receive full operational guidance without truncation.
-	serverInstructions = "Lemon-UNR controls local macOS, Linux, and Android VMs on Windows. Call vm_list first; each VM requires 'Allow AI to access this VM' in VM Settings -> Collaboration. Use guest_exec/guest_put/guest_get (SSH) or guest_deliver_files (Guest Tools) for macOS/Linux, and adb_status/adb_shell/adb_push/adb_pull/adb_install for Android. Use computer/computer_batch/wait_for_screen for GUI (JPEG <=200 KiB), vm_attach_iso/vm_eject_iso for Linux/Android install ISOs, and session_create for CoW runs."
+	serverInstructions = "Lemon-UNR controls local macOS, Linux, and Android VMs on Windows. Call vm_list first; each VM requires 'Allow AI to access this VM' in VM Settings -> Collaboration. Use vm_pause/vm_unpause for instant 0%-CPU RAM pause, guest_exec/guest_put/guest_get (SSH) or guest_deliver_files for macOS/Linux, ios_sim_* for macOS Xcode iOS Simulator, and adb_* for Android. Use computer/computer_batch/wait_for_screen for GUI (<=200 KiB), vm_attach_iso/vm_eject_iso for ISOs, and session_create for CoW."
 )
 
 var supportedLegacyProtocolVersions = []string{
@@ -103,6 +103,8 @@ func isReadOnlyTool(name string) bool {
 		"guest_wait_ready",
 		"guest_logs",
 		"adb_status",
+		"ios_sim_list",
+		"ios_sim_screenshot",
 		"test_wait",
 		"test_status",
 		"test_logs",
@@ -129,6 +131,7 @@ type Server struct {
 	state   *agentState
 	screens *screenCache
 	adbRun  adbCommandRunner
+	simRun  iosSimStreamRunner
 	logFn   func(string)
 }
 
@@ -525,6 +528,10 @@ func (s *Server) invoke(ctx context.Context, name string, raw json.RawMessage) (
 		return s.forwardVMOK(ctx, "host/vm.suspend", raw)
 	case "vm_resume":
 		return s.forwardVMOK(ctx, "host/vm.resume", raw)
+	case "vm_pause":
+		return s.forwardVMCall(ctx, "host/vm.pause", raw)
+	case "vm_unpause":
+		return s.forwardVMCall(ctx, "host/vm.unpause", raw)
 	case "vm_stats":
 		return s.forwardVMCall(ctx, "host/vm.stats", raw)
 	case "vm_logs":
@@ -744,6 +751,16 @@ func (s *Server) invoke(ctx context.Context, name string, raw json.RawMessage) (
 		return s.adbPull(ctx, raw)
 	case "adb_install":
 		return s.adbInstall(ctx, raw)
+	case "ios_sim_list":
+		return s.iosSimList(ctx, raw)
+	case "ios_sim_boot":
+		return s.iosSimBoot(ctx, raw)
+	case "ios_sim_install":
+		return s.iosSimInstall(ctx, raw)
+	case "ios_sim_launch":
+		return s.iosSimLaunch(ctx, raw)
+	case "ios_sim_screenshot":
+		return s.iosSimScreenshot(ctx, raw)
 	case "session_create":
 		var args struct {
 			VM           string `json:"vm"`
@@ -1418,6 +1435,8 @@ var toolCatalog = []map[string]any{
 	{"name": "vm_force_stop", "title": "Force Stop VM", "description": "Force-stop an unresponsive authorized virtual machine.", "annotations": annDestructive, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
 	{"name": "vm_suspend", "title": "Suspend VM", "description": "Suspend an authorized running virtual machine to disk (requires a vm-suspend capable runtime).", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
 	{"name": "vm_resume", "title": "Resume VM", "description": "Resume an authorized suspended virtual machine.", "annotations": annWriteIdempotent, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
+	{"name": "vm_pause", "title": "Pause VM in RAM", "description": "Pause a running VM in RAM via QMP stop (~50ms to 0% host CPU, zero disk I/O; supports macOS, Linux, and Android).", "annotations": annWriteIdempotent, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
+	{"name": "vm_unpause", "title": "Wake Paused VM", "description": "Instantly wake a QMP-paused VM in RAM via QMP cont (~200ms).", "annotations": annWriteIdempotent, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
 	{"name": "vm_stats", "title": "VM Live Stats", "description": "Read live CPU, memory, disk usage, uptime, fullscreen state, and Guest Tools telemetry for an authorized VM.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{"vm": map[string]any{"type": "string"}}, []string{"vm"})},
 	{"name": "vm_logs", "title": "Read VM Logs", "description": "Read the trailing QEMU or macOS serial console log for an authorized VM.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{
 		"vm":         map[string]any{"type": "string"},
@@ -1565,6 +1584,46 @@ var toolCatalog = []map[string]any{
 		"grant_permissions": map[string]any{"type": "boolean", "description": "Pass -g to grant all runtime permissions automatically (default false)."},
 		"timeout_ms":        map[string]any{"type": "integer", "minimum": 1, "maximum": 600000},
 	}, []string{"vm", "apk_path"})},
+	{"name": "ios_sim_list", "title": "List iOS Simulators", "description": "List Xcode iOS/iPadOS/watchOS/visionOS simulators and runtimes inside an authorized running macOS VM over SSH using direct CoreSimulator simctl.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{
+		"vm":             map[string]any{"type": "string"},
+		"only_available": map[string]any{"type": "boolean", "description": "Filter out unavailable simulator devices (default true)."},
+		"booted_only":    map[string]any{"type": "boolean", "description": "Return only currently Booted simulator devices (default false)."},
+		"timeout_ms":     map[string]any{"type": "integer", "minimum": 1, "maximum": 120000},
+	}, []string{"vm"})},
+	{"name": "ios_sim_boot", "title": "Control iOS Simulator Lifecycle", "description": "Boot, shut down, erase, or unwedge (reap stuck xpcproxy_sim processes) an Xcode iOS Simulator inside an authorized macOS VM.", "annotations": annWriteIdempotent, "inputSchema": objectSchema(map[string]any{
+		"vm":                 map[string]any{"type": "string"},
+		"action":             map[string]any{"type": "string", "enum": []string{"boot", "shutdown", "erase", "unwedge"}, "description": "Lifecycle action (default boot). 'unwedge' reaps hung xpcproxy_sim spawn helpers under launchd_sim."},
+		"device":             map[string]any{"type": "string", "description": "Simulator UDID, exact device name (e.g. 'iPhone 16 Pro'), or 'booted' (default: first available iPhone for boot, 'booted' for shutdown)."},
+		"wait_ready":         map[string]any{"type": "boolean", "description": "Wait for simctl bootstatus -b completion when booting (default true)."},
+		"open_simulator_app": map[string]any{"type": "boolean", "description": "Also open Simulator.app GUI window inside macOS (default false)."},
+		"timeout_ms":         map[string]any{"type": "integer", "minimum": 1, "maximum": 300000},
+	}, []string{"vm"})},
+	{"name": "ios_sim_install", "title": "Install .app on iOS Simulator", "description": "Stream a local simulator .app bundle directory from the Windows host over SSH tar and install it onto a booted Xcode iOS Simulator inside a macOS VM.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
+		"vm":         map[string]any{"type": "string"},
+		"app_path":   map[string]any{"type": "string", "description": "Host path to a built simulator .app bundle directory containing Info.plist."},
+		"device":     map[string]any{"type": "string", "description": "Target simulator UDID or 'booted' (default 'booted')."},
+		"timeout_ms": map[string]any{"type": "integer", "minimum": 1, "maximum": 600000},
+	}, []string{"vm", "app_path"})},
+	{"name": "ios_sim_launch", "title": "Launch / Terminate App or Open URL on iOS Simulator", "description": "Launch or terminate an installed iOS app by bundle ID, or open a deep-link/web URL inside a booted Xcode iOS Simulator.", "annotations": annExec, "inputSchema": objectSchema(map[string]any{
+		"vm":         map[string]any{"type": "string"},
+		"action":     map[string]any{"type": "string", "enum": []string{"launch", "terminate", "openurl"}, "description": "Action: launch (default), terminate, or openurl."},
+		"device":     map[string]any{"type": "string", "description": "Target simulator UDID or 'booted' (default 'booted')."},
+		"bundle_id":  map[string]any{"type": "string", "description": "App bundle identifier (required for launch and terminate, e.g. com.example.app)."},
+		"url":        map[string]any{"type": "string", "description": "URL or deep link to open (required for openurl)."},
+		"args":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional command-line arguments passed to the launched app."},
+		"env":        map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Optional environment variables exported as SIMCTL_CHILD_<KEY>."},
+		"timeout_ms": map[string]any{"type": "integer", "minimum": 1, "maximum": 120000},
+	}, []string{"vm"})},
+	{"name": "ios_sim_screenshot", "title": "Capture iOS Simulator Screenshot", "description": "Capture a booted Xcode iOS Simulator screen directly via CoreSimulator simctl io screenshot (fitted <=200 KiB inline vision JPEG by default, or lossless PNG) with 2D blank-frame detection.", "annotations": annReadOnly, "inputSchema": objectSchema(map[string]any{
+		"vm":               map[string]any{"type": "string"},
+		"device":           map[string]any{"type": "string", "description": "Target simulator UDID or 'booted' (default 'booted')."},
+		"format":           map[string]any{"type": "string", "enum": []string{"jpeg", "png"}},
+		"scale":            map[string]any{"type": "number", "minimum": 0.25, "maximum": 1},
+		"max_width":        map[string]any{"type": "integer", "minimum": 320, "maximum": 2560},
+		"max_base64_bytes": map[string]any{"type": "integer", "minimum": 0},
+		"return_image":     map[string]any{"type": "boolean"},
+		"timeout_ms":       map[string]any{"type": "integer", "minimum": 1, "maximum": 120000},
+	}, []string{"vm"})},
 	{"name": "test_run", "title": "Start Test Run", "description": "Start a configured test run and return its run id.", "annotations": annWrite, "inputSchema": objectSchema(map[string]any{
 		"config": map[string]any{
 			"type": "object",

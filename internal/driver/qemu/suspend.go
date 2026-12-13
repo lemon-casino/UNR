@@ -100,6 +100,7 @@ func (d *Driver) Suspend(ctx context.Context, name string, onProgress func(qmp.M
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	_ = reims.ClearPausedState(dir)
 	ClearRuntimeState(dir)
 	_ = os.Remove(sock)
 	if rtState.RebootQMPSocket != "" {
@@ -165,6 +166,7 @@ func (d *Driver) Resume(ctx context.Context, name string, onProgress func(qmp.Mi
 		_ = terminateProcess(proc.Pid)
 		return fmt.Errorf("resume VM %q: %w", name, err)
 	}
+	_ = reims.ClearPausedState(dir)
 	_ = reims.RemoveSuspendState(dir)
 	st := RuntimeState{
 		PID:               proc.Pid,

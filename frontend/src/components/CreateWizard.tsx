@@ -29,7 +29,9 @@ import {
   hidpiLooksLike,
   hostDisplayAdvice,
   hostDisplayDesc,
+  MAC_DEVICE_DISPLAY_PRESETS,
   resolveAutoDisplayPreset,
+  resolveMacDevicePresetResolution,
   windowDisplayPresets,
   recommendedMemoryGB,
   shortGPUName,
@@ -1903,47 +1905,72 @@ export const CreateWizard: React.FC<Props> = ({
                 reason={tr('gpuSvgaReason')}
                 desc={[hostDisplayDesc(host, tr), !opts.borderless ? hostDisplayAdvice(host, tr, windowPresets) : undefined].filter(Boolean).join(' · ') || undefined}
                 block={
-                  <OptionCards
-                    label={tr('resolution')}
-                    value={supportsAutoResolution(opts.graphics) && opts.auto_resolution ? AUTO_RESOLUTION_OPTION : opts.resolution}
-                    onChange={(v) => {
-                      setManualResolutionPicked(v !== AUTO_RESOLUTION_OPTION)
-                      set(selectWizardResolution(v, autoPreset))
-                    }}
-                    options={buildResolutionOptions({
-                      graphics: opts.graphics,
-                      autoPreset,
-                      activePresets,
-                    }).map((item) => {
-                      const p = item.preset!
-                      if (item.kind === 'auto') {
+                  <div className="stack-2">
+                    <OptionCards
+                      label={tr('resolution')}
+                      value={supportsAutoResolution(opts.graphics) && opts.auto_resolution ? AUTO_RESOLUTION_OPTION : opts.resolution}
+                      onChange={(v) => {
+                        setManualResolutionPicked(v !== AUTO_RESOLUTION_OPTION)
+                        set(selectWizardResolution(v, autoPreset))
+                      }}
+                      options={buildResolutionOptions({
+                        graphics: opts.graphics,
+                        autoPreset,
+                        activePresets,
+                      }).map((item) => {
+                        const p = item.preset!
+                        if (item.kind === 'auto') {
+                          return {
+                            value: item.value,
+                            title: tr('resAuto'),
+                            sub: tr('resAutoSub', { res: p.label }),
+                            art: resArt(p.resolution),
+                            badges: [
+                              p.hidpi ? tr('hidpiPresetBadge') : '',
+                              p.scaleBadge ?? '',
+                              tr('recommendedBadge'),
+                            ].filter(Boolean),
+                          }
+                        }
                         return {
                           value: item.value,
-                          title: tr('resAuto'),
-                          sub: tr('resAutoSub', { res: p.label }),
+                          title: p.label,
+                          sub: p.hidpi ? hidpiLooksLike(p.resolution, tr) : undefined,
                           art: resArt(p.resolution),
                           badges: [
                             p.hidpi ? tr('hidpiPresetBadge') : '',
                             p.scaleBadge ?? '',
-                            tr('recommendedBadge'),
+                            p.native ? tr('resNativeBadge') : '',
+                            p.scaleToFit ? tr('resScaleToFitWindow') : '',
+                            p.recommended ? tr('recommendedBadge') : '',
                           ].filter(Boolean),
                         }
-                      }
-                      return {
-                        value: item.value,
-                        title: p.label,
-                        sub: p.hidpi ? hidpiLooksLike(p.resolution, tr) : undefined,
-                        art: resArt(p.resolution),
-                        badges: [
-                          p.hidpi ? tr('hidpiPresetBadge') : '',
-                          p.scaleBadge ?? '',
-                          p.native ? tr('resNativeBadge') : '',
-                          p.scaleToFit ? tr('resScaleToFitWindow') : '',
-                          p.recommended ? tr('recommendedBadge') : '',
-                        ].filter(Boolean),
-                      }
-                    })}
-                  />
+                      })}
+                    />
+                    {opts.graphics === 'reims-vgpu' && (
+                      <div className="presets" role="group" aria-label={tr('macDevicePresetsLabel')}>
+                        {MAC_DEVICE_DISPLAY_PRESETS.map((mp) => {
+                          const resolved = resolveMacDevicePresetResolution(mp, host, fixedModeSupported, !!opts.borderless)
+                          const curNorm = normalizeResolution(opts.resolution)
+                          const active = !opts.auto_resolution && (curNorm === normalizeResolution(mp.logical) || curNorm === normalizeResolution(mp.retina2x))
+                          return (
+                            <button
+                              key={mp.id}
+                              type="button"
+                              className="preset"
+                              aria-pressed={active}
+                              onClick={() => {
+                                setManualResolutionPicked(true)
+                                set({ auto_resolution: false, resolution: resolved.resolution })
+                              }}
+                            >
+                              {mp.label} {mp.logical.replace('x', '×')}{resolved.hidpi ? ' (2×)' : ''}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
                 }
               />
               <SetRow

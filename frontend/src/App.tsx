@@ -52,6 +52,8 @@ const errText = (e: unknown) => parseAppError(e).summary
 
 const failKey: Record<VMAction, I18nKey> = {
   start: 'failStart',
+  pause: 'failPause',
+  unpause: 'failUnpause',
   suspend: 'failSuspend',
   resume: 'failResume',
   discardSuspend: 'failDiscardSuspend',
@@ -813,6 +815,8 @@ export const App: React.FC = () => {
     }
     switch (action) {
       case 'start': return runVMAction(name, action, () => api.StartVM(name))
+      case 'pause': return runVMAction(name, action, () => api.PauseVM(name), tr('toastPaused', { name }))
+      case 'unpause': return runVMAction(name, action, () => api.UnpauseVM(name), tr('toastUnpaused', { name }))
       case 'suspend': return runVMAction(name, action, () => api.SuspendVM(name), tr('toastSuspended', { name }))
       case 'resume': return runVMAction(name, action, () => api.ResumeVM(name), tr('toastResumed', { name }))
       case 'discardSuspend': return setDiscardSuspendTarget(name)
@@ -871,7 +875,7 @@ export const App: React.FC = () => {
 
   const onVMAction = (action: VMAction) => {
     if (!selectedVM) return
-    return onVMActionFor(selectedVM.name, action, selectedVM.state === 'running')
+    return onVMActionFor(selectedVM.name, action, selectedVM.state === 'running' || selectedVM.state === 'paused')
   }
 
   const handleExportDiagnostics = async (targetName?: string) => {
@@ -945,16 +949,17 @@ export const App: React.FC = () => {
       openVMSettings(name, detail?.name === name ? detail : null)
       return
     }
-    onVMActionFor(name, action, st === 'running')
+    onVMActionFor(name, action, st === 'running' || st === 'paused')
   }
 
-  // The state's own main action (Start, Resume while suspended, or Show Window while running), shared by
+  // The state's own main action (Start, Wake while paused, Resume while suspended, or Show Window while running), shared by
   // Ctrl+Enter and a double-click in the sidebar.
   const primaryAction = (name: string) => {
     const vm = vms.find((v) => v.name === name)
     if (!vm || activeVMBusy(name)) return
     const st = state?.transitions[name] ?? vm.state
     if (st === 'stopped') onVMActionFor(name, 'start', false)
+    else if (st === 'paused') onVMActionFor(name, 'unpause', true)
     else if (st === 'suspended') onVMActionFor(name, 'resume', false)
     else if (st === 'running') onVMActionFor(name, 'focus', true)
   }

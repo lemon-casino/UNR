@@ -412,7 +412,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		var imeTargets []host.IMETarget
 		var macShortcutTargets []host.IMETarget
 		for _, vm := range vms {
-			if vm.State == "running" {
+			if isLiveVMState(vm.State) {
 				runningCount++
 				if vm.PID != nil && *vm.PID > 0 {
 					target := host.IMETarget{
@@ -459,7 +459,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		for _, vm := range a.lastVMs {
 			if _, ok := liveVMs[vm.Name]; !ok {
 				removedVMs[vm.Name] = struct{}{}
-			} else if vm.State == "running" && vmStates[vm.Name] != "running" {
+			} else if isLiveVMState(vm.State) && !isLiveVMState(vmStates[vm.Name]) {
 				if tr := a.transitions[vm.Name]; tr != "starting" && tr != "resuming" {
 					stoppedVMs[vm.Name] = struct{}{}
 				}
@@ -503,7 +503,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		runningPIDs := make(map[int]bool, len(vms))
 		for _, vm := range vms {
-			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+			if isLiveVMState(vm.State) && vm.PID != nil && *vm.PID > 0 {
 				runningPIDs[*vm.PID] = true
 			}
 		}
@@ -566,7 +566,8 @@ func (a *App) pollVMs(ctx context.Context) {
 				det.Directory = vmDir
 			}
 			shownDetails[cand.name] = det
-			if line, _ := vmstart.ApplyVMAffinity(loc, cachedHost, vmDir, autoPin, cand.pid, det.CPUs, false); line != "" {
+			vcpuThreads := a.queryLiveVCPUThreads(ctx, cand.name, vmDir, det.DriverData)
+			if _, line, _ := vmstart.ApplyVMAffinityWithThreads(loc, cachedHost, vmDir, autoPin, cand.pid, det.CPUs, vcpuThreads, false); line != "" {
 				a.emitLog(cand.name, line)
 			}
 		}
@@ -667,7 +668,7 @@ const qemuImage = "qemu-system-x86_64.exe"
 func watchExits(ctx context.Context, vms []reims.VMListItem, watched map[int]bool, onExit func()) {
 	running := make(map[int]bool, len(vms))
 	for _, vm := range vms {
-		if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+		if !isLiveVMState(vm.State) || vm.PID == nil || *vm.PID <= 0 {
 			continue
 		}
 		pid := *vm.PID
@@ -692,7 +693,7 @@ func watchExits(ctx context.Context, vms []reims.VMListItem, watched map[int]boo
 func prunePinnedPIDs(pinned map[int]bool, vms []reims.VMListItem) {
 	running := make(map[int]struct{}, len(vms))
 	for _, vm := range vms {
-		if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+		if isLiveVMState(vm.State) && vm.PID != nil && *vm.PID > 0 {
 			running[*vm.PID] = struct{}{}
 		}
 	}
@@ -918,6 +919,7 @@ func (a *App) populateVMDetail(d *reims.VMDetail, epoch uint64) {
 	d.RecoveryMode = isRecoveryModeActive(*d)
 	a.populateGuestToolsDetail(d, epoch)
 	a.populateGuestLangDetail(d)
+	a.populatePauseDetail(d)
 	a.populateSuspendDetail(d)
 	populateNestedVirtDetail(d)
 	a.populateMacOSDisplaySettings(d, 0, time.Now())
@@ -1121,6 +1123,10 @@ func (a *App) trayVMAction(name string, act tray.Action) {
 	switch act {
 	case tray.ActStart:
 		err, failTitle = a.StartVM(name), i18n.M(loc, "tray.notify.start_fail", vars)
+	case tray.ActPause:
+		err, failTitle = a.PauseVM(name), i18n.M(loc, "tray.notify.pause_fail", vars)
+	case tray.ActUnpause:
+		err, failTitle = a.UnpauseVM(name), i18n.M(loc, "tray.notify.unpause_fail", vars)
 	case tray.ActSuspend:
 		err, failTitle = a.SuspendVM(name), i18n.M(loc, "tray.notify.suspend_fail", vars)
 	case tray.ActResume:
@@ -1178,7 +1184,7 @@ func (a *App) SetDataRoot(dir string) error {
 func (a *App) checkDataRootSwitch(loc i18n.Locale) error {
 	a.mu.Lock()
 	for _, v := range a.lastVMs {
-		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
+		if isLiveVMState(v.State) || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
 			a.mu.Unlock()
 			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
 		}
@@ -1772,7 +1778,7 @@ func (a *App) cachedVMPID(name string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, vm := range a.lastVMs {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+		if vm.Name == name && isLiveVMState(vm.State) && vm.PID != nil && *vm.PID > 0 {
 			return *vm.PID
 		}
 	}
@@ -2004,6 +2010,7 @@ func (a *App) StartVM(name string) (retErr error) {
 	tmpDir := a.cfg.TempDir()
 	a.mu.Unlock()
 	if curDetail.State == "stopped" {
+		_ = reims.ClearPausedState(curDetail.Directory)
 		if err := vmstart.CleanStaleSuspendBeforeStart(a.baseCtx(), curDetail.Directory, name, tmpDir, func(msg string) {
 			a.emitLog(name, msg)
 		}, func(msg string) {
@@ -2253,6 +2260,9 @@ func (a *App) stopVM(ctx context.Context, c *reims.Client, name string, flags ..
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
+	if !force {
+		a.unpauseBeforeGracefulStop(ctx, c, name)
+	}
 	a.emitLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
 	err = c.Stop(ctx, name, w, w, flags...)
 	if err != nil {
@@ -2262,6 +2272,9 @@ func (a *App) stopVM(ctx context.Context, c *reims.Client, name string, flags ..
 		a.emitLog(name, "Stop error: "+err.Error())
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		return err
+	}
+	if vmDir := a.vmDirectory(name); vmDir != "" {
+		_ = reims.ClearPausedState(vmDir)
 	}
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
