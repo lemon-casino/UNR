@@ -2,6 +2,23 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
 
+## v0.4.4 — 2026-12-13
+
+### 新功能
+
+- **数据目录一键跨盘安全迁移**：在「偏好设置」支持直接将整个 `<DataRoot>` 数据目录迁移至新磁盘或新路径，全程执行跨目录冲突与空间校验、文件 SHA-256 完整性校验复制、暂存目录原子切换与源目录安全回收，并自动重写 macOS `reims-ctl` 注册表（`vms.toml` / `migrations.toml`）、Linux / Android QEMU 虚拟机配置（`vm.json`）、CoW `.qcow2` backing chain、Guest Tools 与插件状态中的路径引用。
+- **可选 GitHub 国内加速镜像（默认关闭）**：在「偏好设置 → 网络与更新」新增可选 GitHub 下载加速开关，内置多组常用 HTTPS 加速预设并支持自定义前缀或 `{url}` / `{path}` 模板及一键连通性测速；仅作用于无鉴权只读 GitHub Release / Raw / Archive 资源下载，镜像异常或返回 `5xx` 时自动无缝回退直连。
+- **按虚拟机窗口长宽比锁定**：在 macOS 虚拟机「图形与显示器」设置与 CLI `vm set --lock-aspect-ratio` 新增窗口长宽比锁定开关，配合具备 `window-aspect-lock` 能力的新版 `Lemon vGPU` 运行时原生锁定缩放比例，并在旧运行时或运行中切换时自动启用 Win32 `WM_SIZING` 实时比例约束（运行中单独切换免重启即时生效）。
+- **引导资源经客户端网络层预取缓存**：新建、克隆、装机与更新 macOS 虚拟机设置前，自动按当前运行时的 `reims-util` 版本与 SHA-256 摘要经客户端 HTTP 栈（支持系统代理、DoH 与可选 GitHub 镜像）断点续传预取至运行时缓存目录，显著降低 `reims-ctl` 子进程直连 GitHub 超时失败的概率。
+
+### 优化与修复
+
+- **残留 Vulkan DriverStore 清单启动失败自动修复**：当 Windows 更新显卡驱动后旧版 DriverStore `.json` 清单文件仍残留在磁盘导致 `vkCreateInstance failed: Unable to find a Vulkan driver` 时，自动匹配同一驱动包的唯一有效新清单更新 `--gpu` 并重试启动；多同源显卡歧义时保留用户显式配置不误重置。
+- **修复 Intel macOS QCOW2 磁盘恢复点面板隐藏问题**：正确剥离 `reims-ctl show` 在磁盘路径后附加的 `(qcow2, NVMe)` 格式说明后缀，恢复已装机 macOS 虚拟机的 QCOW2 快照恢复点管理面板（安装期与恢复模式下继续安全隐藏）。
+- **QMP 挂起取消与并发关机生命周期加固**：挂起至文件失败或取消时自动清理未完成迁移状态并校验连接健康，同时增加虚拟机并发关机防重入守卫。
+- **Packetbridge 写阻塞韧性与硬件识别增强**：物理网卡桥接遇到客体 RX 队列暂满导致 `0` 字节写超时时仅丢弃单帧而不关闭流通道；Windows Intel 混合架构新增 LP-E 低功耗能效核三层识别与绑核展示。
+- **安全加固、自更新回滚与交互打磨**：加固插件 ZIP 解包、主题 CSS 清洗、Sidecar RPC 关闭封口、公网直连防私网/回环探测及诊断包敏感路径脱敏；应用自更新拉起新版本失败时自动回滚并清理残留 `.old` 备份；磁盘扩容后直接给出客体一键 APFS 分区扩展命令提示，并优化首次启动目录校验防抖与侧栏选中态样式。
+
 ## v0.4.3 — 2026-12-08
 
 ### 新功能
