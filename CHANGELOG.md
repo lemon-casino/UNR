@@ -2,6 +2,21 @@
 
 本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
 
+## v0.4.5 — 2026-12-13
+
+### 新功能
+
+- **QMP 内存级 0% CPU 极速暂停与毫秒级唤醒**：支持在不落盘、不关闭 QEMU 进程与显示窗口的前提下通过 QMP 原生 `stop` / `cont` 在内存中冻结与恢复客体 vCPU（宿主机 CPU 占用即刻降至 0%，零磁盘 I/O，毫秒级唤醒）；全线覆盖 macOS / Linux / Android 三大驱动、虚拟机详情页与舰队页快捷操作、`Ctrl+Enter` 一键唤醒、Windows 系统托盘菜单、命令行 `lemon-unr vm pause` / `vm unpause|wake` 以及 MCP `vm_pause` / `vm_unpause` 工具；采用原子 PID 侧车文件实现 O(1) 零 QMP 轮询争用状态识别，并在暂停态发起正常关机时自动唤醒后投递 ACPI 关机信号。
+- **1:1 物理核 vCPU 线程级绑定与 I/O 线程隔离**：在原有进程级大小核亲和基础上，通过 QMP `query-cpus-fast` 动态获取每个客体 vCPU 宿主线程 ID 并调用 Win32 `SetThreadAffinityMask` 将其 1:1 锁定至独立物理核主线程（优先 P-Core，避开超线程同核争抢），同时将 QEMU I/O 与 Vulkan 辅助工作线程隔离至空闲核或非 LP-E 能效核；「处理器核心」弹窗新增开关（默认开启）并在 CPU 拓扑网格上实时标注 `v0` / `v1` 与 `I/O` 线程落点。
+- **macOS Guest Tools 无损性能模式与一键还原**：在 `REIMSTOOLS` 工具盘内置兼容 SIP 与 `/bin/sh` 的 `Optimize-macOS-VM.command`（支持 `--minimal-ui` 精简动效并自动快照原始 UI 偏好）与 `Restore-macOS-Defaults.command`，一键无损关闭 Spotlight 全盘索引、系统睡眠与 22 项后台分析服务并可随时完整还原；macOS 虚拟机详情页连接面板同步提供「标准加速 / 精简动效 / 还原默认」切换、一键复制与一键自动键入。
+- **Mac 真机视口分辨率预设与开发端口转发快捷模板**：在新建向导、图形设置弹窗及 CLI（`--resolution mbp14` / `mbp14@2x`）新增 `MacBook Air 13" / 15"`、`MacBook Pro 14" / 16"`、`iMac 24"`、`Studio Display` 与 `Pro Display XDR` 7 档真机视口预设（根据宿主机屏幕像素与 Windows 缩放倍率自动匹配 `Lemon vGPU` 2× Retina 帧缓冲或 1× 逻辑视口）；并在端口转发弹窗内置 `Web 3000`、`Vite 5173`、`Backend 8000`、`API 8080`、`Metro 8081`、`Expo 19000` 与 `VNC 5900` 一键模板。
+- **内置 iOS 模拟器 MCP 工具桥（MCP 扩充至 54 项工具）**：面向 macOS 客体内的 Xcode iOS Simulator 新增 5 项专用 MCP 工具：`ios_sim_list`（直调 CoreSimulator `simctl` 列出运行时与模拟器状态）、`ios_sim_boot`（支持启动、关机、重置与 `unwedge` 一键清理卡死 `xpcproxy_sim` 进程）、`ios_sim_install`（含符号链接越界防护与 SSH `tar` 二进制流式推送宿主机 `.app` 包）、`ios_sim_launch`（支持应用启停、深链 URL 打开与 `SIMCTL_CHILD_*` 环境变量注入）以及 `ios_sim_screenshot`（自动压缩适配 `≤ 200 KiB` 视觉预算并附带空白帧诊断）。
+
+### 优化与修复
+
+- **4 GiB 持久化 Vulkan 着色器磁盘缓存与推荐日志级别**：自动在 `<DataRoot>/cache/shader-cache/{nvidia,mesa}` 建立 `0700` ASCII 安全缓存目录并向运行时子进程注入 4 GiB 持久化着色器缓存默认环境变量（不覆盖用户自定义环境变量），消除跨会话 Metal→Vulkan 管线重复编译卡顿；并在虚拟机设置与 CLI（`--log-level optimal`）新增「性能推荐」日志级别，降低高频 `info` 日志同步刷盘开销。
+- **二维均匀网格空白帧检测升级**：将实时缩略图与 MCP 视觉截屏的空白帧采样升级为独立 `stepX × stepY`（`~64×64`）二维均匀网格，修复一维步长在竖屏移动设备画面与超宽带鱼屏分辨率下采样不均的问题。
+
 ## v0.4.4 — 2026-12-13
 
 ### 新功能
