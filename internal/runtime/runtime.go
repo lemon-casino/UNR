@@ -364,6 +364,9 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 	}
 	host.ConfigureVulkanDrivers()
 	defaults := ShaderCacheDefaults(cfg)
+	if srv := virglRenderServerPathIfPresent(rt.Dir, runtime.GOOS); srv != "" {
+		defaults["RENDER_SERVER_EXEC_PATH"] = srv
+	}
 	env := os.Environ()
 	out := make([]string, 0, len(env)+len(overrides)+len(defaults))
 	seenPath := false
@@ -448,6 +451,9 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 	}
 	host.ConfigureVulkanDrivers()
 	defaults := ShaderCacheDefaults(cfg)
+	if srv := virglRenderServerPathIfPresent(rt.Dir, runtime.GOOS); srv != "" {
+		defaults["RENDER_SERVER_EXEC_PATH"] = srv
+	}
 	env := os.Environ()
 	out := make([]string, 0, len(env)+len(overrides)+len(defaults)+1)
 	seenPath := false
@@ -510,6 +516,22 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 		}
 	}
 	return out
+}
+
+// virglRenderServerPathIfPresent returns the bundled virgl_render_server path
+// inside a portable Linux runtime (<rtDir>/qemu/libexec/virgl_render_server)
+// when running on Linux and the executable exists on disk, so libvirglrenderer
+// with Vulkan Venus enabled forks the portable render server instead of looking
+// under /usr/local/libexec/virgl_render_server.
+func virglRenderServerPathIfPresent(rtDir, goos string) string {
+	if goos != "linux" || strings.TrimSpace(rtDir) == "" {
+		return ""
+	}
+	cand := filepath.Join(rtDir, "qemu", "libexec", "virgl_render_server")
+	if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+		return cand
+	}
+	return ""
 }
 
 // InstallFromArchive verifies and atomically extracts a .tar.zst or .zip runtime archive.

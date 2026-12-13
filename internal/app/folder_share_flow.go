@@ -83,12 +83,18 @@ func (a *App) folderPolicy() folderPathPolicy {
 	dataRoot := a.cfg.DataRoot
 	a.mu.Unlock()
 	profile := os.Getenv("USERPROFILE")
+	if profile == "" {
+		profile = os.Getenv("HOME")
+	}
 	systemDrive := os.Getenv("SystemDrive")
 	policy := folderPathPolicy{
 		dataRoot: canonicalPolicyPath(dataRoot),
 		subtrees: []string{os.Getenv("SystemRoot"), os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"),
 			os.Getenv("ProgramData"), os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA")},
 		roots: []string{profile},
+	}
+	if runtime.GOOS == "linux" {
+		policy.subtrees = append(policy.subtrees, "/etc", "/usr", "/var", "/proc", "/sys", "/dev", "/boot", "/root")
 	}
 	if systemDrive != "" {
 		root := systemDrive + string(os.PathSeparator)

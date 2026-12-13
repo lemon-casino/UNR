@@ -100,3 +100,24 @@ func TestShaderCacheDefaultsRespectExplicitOverrides(t *testing.T) {
 		t.Fatalf("extra override MESA_SHADER_CACHE_MAX_SIZE = %q, want 8G", qemuEnv["MESA_SHADER_CACHE_MAX_SIZE"])
 	}
 }
+
+func TestVirglRenderServerPathIfPresent(t *testing.T) {
+	rtDir := t.TempDir()
+	if got := virglRenderServerPathIfPresent(rtDir, "linux"); got != "" {
+		t.Fatalf("missing binary returned %q, want empty", got)
+	}
+	libexecDir := filepath.Join(rtDir, "qemu", "libexec")
+	if err := os.MkdirAll(libexecDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srvPath := filepath.Join(libexecDir, "virgl_render_server")
+	if err := os.WriteFile(srvPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := virglRenderServerPathIfPresent(rtDir, "linux"); got != srvPath {
+		t.Fatalf("virglRenderServerPathIfPresent(linux) = %q, want %q", got, srvPath)
+	}
+	if got := virglRenderServerPathIfPresent(rtDir, "windows"); got != "" {
+		t.Fatalf("virglRenderServerPathIfPresent(windows) = %q, want empty", got)
+	}
+}

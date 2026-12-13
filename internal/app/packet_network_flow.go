@@ -125,11 +125,11 @@ func adapterGUIDKey(guid string) string {
 }
 
 func sameSocketPath(a, b string) bool {
-	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
-	if a == "" || b == "" {
-		return a == b
+	na, nb := normalizeSocketPath(a), normalizeSocketPath(b)
+	if na == "" || nb == "" {
+		return na == nb
 	}
-	return strings.EqualFold(filepath.Clean(filepath.FromSlash(a)), filepath.Clean(filepath.FromSlash(b)))
+	return strings.EqualFold(na, nb)
 }
 
 func normalizeSocketPath(p string) string {
@@ -137,7 +137,7 @@ func normalizeSocketPath(p string) string {
 	if p == "" {
 		return ""
 	}
-	return filepath.Clean(filepath.FromSlash(p))
+	return filepath.Clean(filepath.FromSlash(strings.ReplaceAll(p, `\`, "/")))
 }
 
 func clearManagedNetworkLedger(vmDir string) {

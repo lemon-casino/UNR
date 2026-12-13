@@ -33,6 +33,12 @@ func TestCheckWHPX(t *testing.T) {
 	if err := pEn.CheckWHPX(host.Report{WHPX: host.WHPXUnsupported}); err == nil || !strings.Contains(err.Error(), "1803") {
 		t.Fatalf("WHPXUnsupported (en-US) = %v", err)
 	}
+	if err := pEn.CheckWHPX(host.Report{OS: "linux", WHPX: host.WHPXMissing}); err == nil || !strings.Contains(err.Error(), "modprobe kvm") {
+		t.Fatalf("Linux KVM missing (en-US) = %v", err)
+	}
+	if err := pZh.CheckWHPX(host.Report{OS: "linux", WHPX: host.WHPXHypervisorOff}); err == nil || !strings.Contains(err.Error(), "kvm") {
+		t.Fatalf("Linux KVM permission denied (zh-CN) = %v", err)
+	}
 }
 
 func TestWaitForCommitMemoryImmediateWhenSufficient(t *testing.T) {

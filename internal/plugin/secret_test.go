@@ -52,7 +52,7 @@ func TestSecretSettingDPAPIAndBuiltinChannel(t *testing.T) {
 		t.Fatalf("unexpected channel reply: %s", reply)
 	}
 
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		if err := mgr.SetSettings("builtin.test-chan", "vm1", map[string]any{"login_password": "s3cr3t!"}); err != nil {
 			t.Fatalf("SetSettings failed: %v", err)
 		}

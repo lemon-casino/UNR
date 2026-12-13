@@ -186,7 +186,16 @@ jobs:
 
       - name: Go test & vet (Linux)
         run: |
-          go test -tags desktop,production,webkit2_41 ./...
+          set +e
+          go test -tags desktop,production,webkit2_41 ./... 2>&1 | tee "$RUNNER_TEMP/gotest-linux.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if ((rc != 0)); then
+            summary="$(grep -E '(--- FAIL:|FAIL[[:space:]]+github\.com/)' "$RUNNER_TEMP/gotest-linux.log" | head -n 30 || tail -n 30 "$RUNNER_TEMP/gotest-linux.log")"
+            encoded="$(printf '%s' "$summary" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | paste -sd $'\x1f' - | sed 's/\x1f/%0A/g')"
+            echo "::error title=Linux Go test failed::${encoded}"
+            exit "$rc"
+          fi
           go vet -tags desktop,production,webkit2_41 ./...
 
       - name: Build Linux AppImage, .deb, and .tar.gz
