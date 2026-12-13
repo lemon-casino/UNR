@@ -279,7 +279,7 @@ func TestListRemoteForKindParsesVirtioAndReimsReleases(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	src := Source{APIBase: srv.URL, Repo: "lemon-casino/vgpu", Client: srv.Client()}
+	src := Source{APIBase: srv.URL, Repo: "lemon-casino/vgpu", PlatformOS: "windows", Client: srv.Client()}
 
 	// Default ListRemote keeps backward compatibility (reims-vgpu only).
 	reimsList, err := src.ListRemote(context.Background(), true)

@@ -328,6 +328,31 @@ func (a *App) OpenADBTerminal(name string) error {
 		return fmt.Errorf("ADB port forwarding is not enabled for %s", name)
 	}
 	endpoint := fmt.Sprintf("127.0.0.1:%d", d.ADBPort)
+	if runtime.GOOS != "windows" {
+		var shScript string
+		if bin, binErr := resolveHostADBBinary(); binErr == nil {
+			binDir := filepath.Dir(bin)
+			shScript = fmt.Sprintf(
+				"export PATH=%s:\"$PATH\"; printf 'Connecting ADB: %%s\\n' %s; %s connect %s && %s -s %s shell; printf '\\nPress Enter to close...'; read _",
+				shellQuoteSingle(binDir),
+				shellQuoteSingle(endpoint),
+				shellQuoteSingle(bin),
+				shellQuoteSingle(endpoint),
+				shellQuoteSingle(bin),
+				shellQuoteSingle(endpoint),
+			)
+		} else {
+			shScript = fmt.Sprintf(
+				"printf 'Android Platform Tools (adb) not found on PATH or standard SDK folders.\\n'; printf 'Install via: sudo apt install adb  (or dnf/pacman android-tools)\\n'; printf 'Then run: adb connect %%s\\n\\nPress Enter to close...' %s; read _",
+				shellQuoteSingle(endpoint),
+			)
+		}
+		if err := host.OpenPOSIXTerminalShell(name+" (ADB)", shScript); err != nil {
+			return fmt.Errorf("open ADB terminal: %w", err)
+		}
+		a.emitLog(name, fmt.Sprintf("Opened ADB terminal (adb connect %s)", endpoint))
+		return nil
+	}
 	var script string
 	if bin, binErr := resolveHostADBBinary(); binErr == nil {
 		binDir := filepath.Dir(bin)
@@ -382,6 +407,9 @@ func resolveHostADBBinary() (string, error) {
 		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
 			return cand, nil
 		}
+	}
+	if runtime.GOOS != "windows" {
+		return "", errors.New("adb CLI not found on PATH or standard Android SDK folders (install with: sudo apt install adb or android-tools)")
 	}
 	return "", errors.New("adb CLI not found on PATH or standard Android SDK folders (install with: winget install Google.PlatformTools)")
 }

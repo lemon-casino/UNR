@@ -59,14 +59,24 @@ func New(cfg config.Config, log func(string)) (*Prep, error) {
 // followed by "failed to initialize whpx: No space left on device" (-ENOSPC),
 // which misleads users into checking disk space.
 func (p *Prep) CheckWHPX(rep host.Report) error {
+	isLinux := strings.EqualFold(strings.TrimSpace(rep.OS), "linux")
 	switch rep.WHPX {
 	case host.WHPXReady:
 		return nil
 	case host.WHPXMissing:
+		if isLinux {
+			return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.kvm_missing"))
+		}
 		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_missing"))
 	case host.WHPXHypervisorOff:
+		if isLinux {
+			return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.kvm_permission_denied"))
+		}
 		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_hypervisor_off"))
 	case host.WHPXNoHypervisor:
+		if isLinux {
+			return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.kvm_no_hypervisor"))
+		}
 		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_no_hypervisor"))
 	default:
 		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_unsupported"))
@@ -425,7 +435,7 @@ func (p *Prep) syncRecoveryBootPicker(ctx context.Context, name string, cur *rei
 // unsupported (e.g. hr=0x80370302) and the active runtime lacks
 // qemu-whpx-nested-virt-nonfatal.patch, avoiding a first-start crash and retry.
 func (p *Prep) applyProbedWHPXCompat(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) {
-	if rep.NeedsColdRebootWorkaround || !rep.WHPXCaps.KernelIrqchipAvailable || rep.WHPXCaps.NestedVirtProperty {
+	if strings.EqualFold(strings.TrimSpace(rep.OS), "linux") || rep.NeedsColdRebootWorkaround || !rep.WHPXCaps.KernelIrqchipAvailable || rep.WHPXCaps.NestedVirtProperty {
 		return
 	}
 	if p.RuntimeHasPatch("nested-virt-nonfatal") || reims.HasKernelIrqchipArg(cur.ExtraArgs) {

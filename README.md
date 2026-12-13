@@ -7,14 +7,14 @@
   </a>
 </p>
 <p align="center">
-  <strong>为 Windows 打造的 macOS、Linux 与 Android 图形加速虚拟机工作台。开箱即用、免编译。</strong>
+  <strong>为 Windows 与 Linux 打造的 macOS、Linux 与 Android 图形加速虚拟机工作台。开箱即用、免编译。</strong>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
   <img src="https://img.shields.io/badge/Linux-VirtIO--GPU%203D-2b8a6e?logo=linux&logoColor=white" alt="Linux VirtIO-GPU 3D" />
   <img src="https://img.shields.io/badge/Android-x86--64%20%7C%20ADB-3ddc84?logo=android&logoColor=16182e" alt="Android x86-64" />
-  <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
+  <img src="https://img.shields.io/badge/host-Windows%2010%2F11%20%7C%20Linux%20x64-0078D4" alt="Windows 10/11 | Linux x64" />
   <a href="https://github.com/lemon-casino/UNR/releases"><img src="https://img.shields.io/github/v/release/lemon-casino/UNR?label=release&color=3b8cff" alt="release" /></a>
   <a href="https://github.com/lemon-casino/UNR/stargazers"><img src="https://img.shields.io/github/stars/lemon-casino/UNR?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-ff7a9a" alt="license Apache-2.0" /></a>
@@ -40,7 +40,7 @@
 
 <br />
 
-Lemon-UNR 是面向 Windows 的免编译多系统桌面虚拟机工作台，基于 [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) 双轨便携运行时（**macOS · Lemon vGPU** 与 **Linux / Android · VirtIO-GPU**）。安装内核、逛镜像市场下载系统镜像、创建配置虚拟机与日常宿客互通，全部在一个窗口内完成。
+Lemon-UNR 是面向 **Windows 与 Linux x86-64** 的免编译多系统桌面虚拟机工作台，基于 [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) 双轨便携运行时（**macOS · Lemon vGPU** 与 **Linux / Android · VirtIO-GPU**）。安装内核、逛镜像市场下载系统镜像、创建配置虚拟机与日常宿客互通，全部在一个窗口内完成。
 
 > 仍在持续迭代，多平台演进方案见 [多平台虚拟机与 vGPU 路线文档](./docs/multi-os-vgpu-plan.md)。
 
@@ -102,14 +102,16 @@ Lemon-UNR 是面向 Windows 的免编译多系统桌面虚拟机工作台，基�
 
 ### 环境要求
 
-- Windows 10 / 11（64 位），BIOS 里已开启 Intel VT-x 或 AMD-V
-- 支持 Vulkan 的独立显卡，推荐 NVIDIA RTX 系列
+- **Windows 10 / 11（x86-64）**（开启 WHPX）或 **Linux（x86-64，glibc ≥ 2.35，如 Ubuntu 22.04+ / Debian 12+ / Fedora 39+ / Arch）**（开启 `/dev/kvm`），BIOS 里已开启 Intel VT-x 或 AMD-V
+- 支持 Vulkan 1.3+ 的显卡，推荐 NVIDIA RTX 或 AMD Radeon（Linux Mesa RADV）系列
 - 内存 16 GB 以上
-- 磁盘空间 150 GB 以上，最少 60 GB，建议放在非系统盘（NVMe SSD）
+- 磁盘空间 150 GB 以上，最少 60 GB，建议放在高速 NVMe SSD
 
 ### 安装与上手
 
-从 [Releases](https://github.com/lemon-casino/UNR/releases) 下载 `lemon-unr.exe`，双击运行。
+从 [Releases](https://github.com/lemon-casino/UNR/releases) 下载对应系统的安装包运行：
+- **Windows**：下载 `lemon-unr-*-windows-amd64.exe`，双击即用；
+- **Linux**：下载 `lemon-unr-*-linux-amd64.AppImage`（`chmod +x` 后直接运行，支持应用内自更新）或安装 `.deb` 包（`sudo apt install ./lemon-unr_*_amd64.deb`），并确保当前用户在 `kvm` 组（`sudo usermod -aG kvm $USER`）。
 
 1. **初始化**：按引导选数据目录、体检电脑并在「硬件内核」一键安装 **macOS · Lemon vGPU** 或 **Linux / Android · VirtIO-GPU** 运行时。虚拟化未开时可一键启用并重启 Windows。
 2. **下载系统镜像**：打开侧边栏「镜像市场」，下载 macOS 离线安装包、Linux 发行版 ISO/云镜像或 Android x86-64 镜像，完成后可直接点「新建虚拟机」。

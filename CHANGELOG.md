@@ -1,6 +1,21 @@
 # 更新日志
 
-本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（`runtime-*` 与 `virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
+本文件只记录 Lemon-UNR 桌面应用的变化。便携运行时（Windows `runtime-*` / `virtio-*` 与 Linux `linux-runtime-*` / `linux-virtio-*`）的版本另见 [lemon-casino/vgpu Releases](https://github.com/lemon-casino/vgpu/releases)。
+
+## v0.5.0 — 2026-12-13
+
+### 新功能
+
+- **正式推出 Linux x86-64 桌面与命令行版本（Windows + Linux 双宿主机全覆盖）**：完整支持在 Ubuntu 22.04+、Debian 12+、Fedora 39+、Arch Linux 等现代 x86-64 Linux 发行版上免编译运行具备 **Lemon vGPU（Vulkan + KVM）** 硬件加速的 macOS 虚拟机，以及具备 **VirtIO-GPU（Venus / VirGL + KVM）** 3D 加速的 Linux 与 Android 虚拟机；每次发布同步提供便携单文件 `.AppImage`（支持应用内一键自更新）、Debian / Ubuntu `.deb` 安装包与通用 `.tar.gz` 压缩包，并基于 WebKit2GTK 4.1 与软件合成策略消除 NVIDIA Wayland DMA-BUF 白屏与显存争用。
+- **Linux 双轨便携运行时在线拉取与隔离校验**：客户端在 Linux 宿主机自动对接 `lemon-casino/vgpu` 的 `linux-runtime-*`（macOS `Lemon vGPU` + VA-API / NVDEC 硬解）与 `linux-virtio-*`（QEMU VirtIO-GPU Venus / VirGL + OVMF）独立发布通道，与 Windows 客户端完全隔离互不干扰；启动子进程自动注入 `qemu/lib` `LD_LIBRARY_PATH`，并在离线导入压缩包时自动校验 `manifest.json` 平台兼容性。
+- **Linux KVM / Vulkan / 混合架构 CPU 体检与 `sched_setaffinity` 1:1 线程绑核**：原生探测 `/dev/kvm` 读写权限与内核模块状态、`/sys/module/kvm_*/parameters/nested` 嵌套虚拟化、`/sys/class/drm` 与 Vulkan ICD 清单显卡兼容性、`xrandr` / DRM 多显示器分辨率与缩放、PipeWire / PulseAudio / ALSA 音频后端及 `/proc/mounts` 挂载磁盘；通过 `/sys/devices/cpu_core` 与 `cpu_atom` 识别 Intel P-Core / E-Core / LP-E 混合拓扑，并通过 `sched_setaffinity` 对 `/proc/<pid>/task/*` 实现进程级亲和与 QMP 1:1 物理核 vCPU 线程级绑定及 I/O 辅助线程隔离。
+- **纯 Go D-Bus `StatusNotifierItem` 系统托盘与 `AF_PACKET` 物理网卡二层桥接**：零外部 C 依赖实现 Freedesktop `org.kde.StatusNotifierItem` + `com.canonical.dbusmenu` + `org.freedesktop.Notifications` 动态托盘菜单与桌面通知（在无托盘宿主的纯净 GNOME 会话自动优雅降级为关闭窗口直接退出，杜绝隐藏无入口）；并基于 Linux `AF_PACKET` 原始套接字、`PACKET_MR_PROMISC` 混杂模式与 `AF_UNIX` `SO_PEERCRED` QEMU 进程鉴权实现免 Npcap 的每虚拟机独立物理有线/无线网卡二层桥接。
+- **Linux Wayland / X11 双向剪贴板、桌面集成与密钥保护**：支持 Wayland（`wl-clipboard`）与 X11（`xclip` / `xsel`）下的文本、PNG 图片及 `text/uri-list` 文件复制粘贴（规避后台选区守护进程标准输出管道挂起），支持 `org.freedesktop.FileManager1` 文件高亮定位、14 种主流 Linux 终端模拟器一键唤起 SSH / ADB 会话、`xdotool` / `wmctrl` 虚拟机窗口聚焦与全屏切换，以及基于每用户 `0600` 密钥派生 AES-256-GCM 的插件机密字段加密存储。
+
+### 优化与修复
+
+- **Linux 内存过量提交（Overcommit）与稀疏磁盘精确统计**：在默认启发式 `vm.overcommit_memory=0/1` 的无 Swap 大内存 Linux 工作站上按 `MemAvailable + SwapFree` 计算可分配客体内存（仅在 `overcommit_memory=2` 严格模式下读取 `CommitLimit - Committed_AS`），避免 32 GiB 无 Swap Linux 宿主机启动 16G macOS 虚拟机被误拦截；同时基于 `/proc/stat`、`/proc/<pid>/{stat,statm}`、`POSIX st_blocks * 512` 与 `pidfd_open(2)` 实现低开销实时监控、`.qcow2` 稀疏实际占用统计与进程退出监听。
+- **跨平台界面自适应与双平台 CI 门禁**：前端自动根据宿主机系统展示 Linux KVM 状态诊断与修复指引（`usermod -aG kvm` / `modprobe`），在 Linux 下自动隐藏 Windows 专属的 Hyper-V 引导切换与 Exploit Protection ASLR 开关；GitHub Actions 新增 `Verify Linux x64` 编译测试门禁及 Windows + Linux 统一 `SHA256SUMS.txt` 发布流水线。
 
 ## v0.4.5 — 2026-12-13
 

@@ -445,5 +445,7 @@
   "toastUnpaused": "Resumed {name}",
   "failPause": "Failed to pause VM",
   "failUnpause": "Failed to wake VM",
-  "macDevicePresetsLabel": "Mac device viewport presets"
+  "macDevicePresetsLabel": "Mac device viewport presets",
+  "ovReadyPillKvm": "KVM ready",
+  "ovNeedsKvmPill": "Configure KVM"
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -48,8 +49,33 @@ type KindRegistry struct {
 	kinds map[string]KindSpec
 }
 
-// NewKindRegistry creates a registry pre-populated with built-in runtime kinds.
+// RequiredFilesForOS returns the mandatory relative file paths for a built-in
+// runtime kind on the target host OS.
+func RequiredFilesForOS(kind, goos string) []string {
+	isLinux := strings.EqualFold(strings.TrimSpace(goos), "linux")
+	switch {
+	case strings.EqualFold(kind, KindQemuVirtio):
+		if isLinux {
+			return []string{"qemu/bin/qemu-system-x86_64", "qemu/bin/qemu-img", "qemu/share/edk2-x86_64-code.fd"}
+		}
+		return []string{"qemu/bin/qemu-system-x86_64.exe", "qemu/bin/qemu-img.exe", "qemu/bin/libvirglrenderer-1.dll", "qemu/share/edk2-x86_64-code.fd"}
+	default:
+		if isLinux {
+			return []string{"bin/reims-ctl", "qemu/bin/qemu-system-x86_64"}
+		}
+		return []string{"bin/reims-ctl.exe", "qemu/bin/qemu-system-x86_64.exe"}
+	}
+}
+
+// NewKindRegistry creates a registry pre-populated with built-in runtime kinds
+// for the current host OS.
 func NewKindRegistry() *KindRegistry {
+	return NewKindRegistryForOS(goruntime.GOOS)
+}
+
+// NewKindRegistryForOS creates a registry pre-populated with built-in runtime
+// kinds for goos.
+func NewKindRegistryForOS(goos string) *KindRegistry {
 	kr := &KindRegistry{
 		kinds: make(map[string]KindSpec),
 	}
@@ -58,7 +84,7 @@ func NewKindRegistry() *KindRegistry {
 		Name:              plugin.LocalizedText{ZhCN: "Lemon vGPU 运行时（macOS）", EnUS: "Lemon vGPU Runtime (macOS)"},
 		NameZh:            "Lemon vGPU 运行时（macOS）",
 		NameEn:            "Lemon vGPU Runtime (macOS)",
-		RequiredFiles:     []string{"bin/reims-ctl.exe", "qemu/bin/qemu-system-x86_64.exe"},
+		RequiredFiles:     RequiredFilesForOS(DefaultKind, goos),
 		DefaultAPIVersion: DefaultRuntimeAPI,
 		Builtin:           true,
 		PluginID:          "builtin.runtime.reims-vgpu",
@@ -68,7 +94,7 @@ func NewKindRegistry() *KindRegistry {
 		Name:              plugin.LocalizedText{ZhCN: "QEMU VirtIO-GPU 运行时", EnUS: "QEMU VirtIO-GPU Runtime"},
 		NameZh:            "QEMU VirtIO-GPU 运行时",
 		NameEn:            "QEMU VirtIO-GPU Runtime",
-		RequiredFiles:     []string{"qemu/bin/qemu-system-x86_64.exe", "qemu/bin/qemu-img.exe", "qemu/bin/libvirglrenderer-1.dll", "qemu/share/edk2-x86_64-code.fd"},
+		RequiredFiles:     RequiredFilesForOS(KindQemuVirtio, goos),
 		DefaultAPIVersion: DefaultRuntimeAPI,
 		Builtin:           true,
 		PluginID:          "builtin.runtime.qemu-virtio",

@@ -102,7 +102,7 @@ func TestBuildLaunchSpecLinuxVenusUEFIAndNVIDIAWorkaround(t *testing.T) {
 		},
 	}
 
-	spec, err := BuildLaunchSpec(cfg, LinuxProfile(), inst, vmDir, vmCfg, rep)
+	spec, err := buildLaunchSpecForOS("windows", cfg, LinuxProfile(), inst, vmDir, vmCfg, rep)
 	if err != nil {
 		t.Fatalf("BuildLaunchSpec: %v", err)
 	}
@@ -137,6 +137,29 @@ func TestBuildLaunchSpecLinuxVenusUEFIAndNVIDIAWorkaround(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(vmDir, efiVarsFile)); err != nil {
 		t.Fatalf("expected per-VM efivars.fd created: %v", err)
+	}
+
+	// Verify Linux host launch spec uses KVM, PulseAudio, and linux-native-aio without Windows shims.
+	t.Setenv("PULSE_SERVER", "unix:/run/user/1000/pulse/native")
+	inst.Manifest.Capabilities = append(inst.Manifest.Capabilities, "linux-native-aio", "qemu-vdagent")
+	vmCfg.DiskCache = "none"
+	linuxSpec, err := buildLaunchSpecForOS("linux", cfg, LinuxProfile(), inst, vmDir, vmCfg, rep)
+	if err != nil {
+		t.Fatalf("buildLaunchSpecForOS(linux): %v", err)
+	}
+	if _, hasWinq := linuxSpec.Env["WINQ_DMABUF_SHIM_OFF"]; hasWinq {
+		t.Fatalf("native Linux host must not set WINQ_DMABUF_SHIM_OFF: %v", linuxSpec.Env)
+	}
+	linuxJoined := strings.Join(linuxSpec.Args, " ")
+	for _, want := range []string{
+		"-machine q35,accel=kvm",
+		"-audiodev pa,id=snd0,out.frequency=48000",
+		"cache=none,aio=native",
+		"-chardev qemu-vdagent,id=ch1,name=vdagent,clipboard=on",
+	} {
+		if !strings.Contains(linuxJoined, want) {
+			t.Fatalf("linux args missing %q\nfull args: %s", want, linuxJoined)
+		}
 	}
 }
 

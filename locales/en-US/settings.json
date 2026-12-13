@@ -707,5 +707,11 @@
   "dataRootMigrationDone": "Data folder moved",
   "affinityThreadPin": "1:1 physical core vCPU pinning",
   "affinityThreadPinDesc": "Pin each vCPU thread 1:1 to a distinct physical core primary thread via QMP and isolate QEMU I/O & Vulkan worker threads onto remaining/E-cores",
-  "logLevelOptimal": "Optimal"
+  "logLevelOptimal": "Optimal",
+  "kvmTitle": "Linux KVM",
+  "kvmPermShort": "Permission denied",
+  "kvmPermHint": "Run sudo usermod -aG kvm $USER and sign in again",
+  "kvmModuleShort": "Module not loaded",
+  "kvmModuleHint": "Run sudo modprobe kvm_intel or kvm_amd",
+  "kvmNoVirtHint": "Enable Intel VT-x / AMD-V in BIOS/UEFI"
 }

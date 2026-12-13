@@ -184,7 +184,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
         <div className="tile">
           <div className="tile-head">
             <span className={`tile-icon ${whpx.tone}`} aria-hidden="true"><ShieldCheck size={13} /></span>
-            {tr('whpxTitle')}
+            {host.os === 'linux' ? tr('kvmTitle') : tr('whpxTitle')}
           </div>
           <div className={`tile-value ${whpx.tone}`}>{whpx.short}</div>
           {whpx.canEnable ? (
@@ -287,15 +287,17 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
                 onLatestCommit={setLatestRuntimeCommit}
               />
               {renderInactiveRuntimes(reimsRuntimes, latestRuntimeCommit)}
-              <div className="row">
-                <div className="row-main">
-                  <div className="row-title">{tr('qemuASLR')}</div>
-                  <div className="row-sub">{tr('qemuASLRHint')}</div>
+              {host.os !== 'linux' && (
+                <div className="row">
+                  <div className="row-main">
+                    <div className="row-title">{tr('qemuASLR')}</div>
+                    <div className="row-sub">{tr('qemuASLRHint')}</div>
+                  </div>
+                  <div className="row-right">
+                    <Switch label={tr('qemuASLR')} checked={!!config.qemu_aslr} disabled={savingASLR} onChange={setQEMUASLR} />
+                  </div>
                 </div>
-                <div className="row-right">
-                  <Switch label={tr('qemuASLR')} checked={!!config.qemu_aslr} disabled={savingASLR} onChange={setQEMUASLR} />
-                </div>
-              </div>
+              )}
             </div>
           </div>
 

@@ -64,7 +64,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 }
 
 func (g *fakeGitHub) source() Source {
-	return Source{APIBase: g.srv.URL, Repo: "o/r", Client: g.srv.Client()}
+	return Source{APIBase: g.srv.URL, Repo: "o/r", PlatformOS: "windows", Client: g.srv.Client()}
 }
 
 func TestDefaultSourceUsesRuntimeFork(t *testing.T) {
@@ -114,9 +114,9 @@ func TestListRemoteFromSourcesPicksNewestDeduplicatesAndToleratesFailure(t *test
 	srv = httptest.NewServer(mux)
 	defer srv.Close()
 
-	lemonSrc := Source{APIBase: srv.URL, Repo: "lemon/vgpu", Client: srv.Client()}
-	upSrc := Source{APIBase: srv.URL, Repo: "upstream/vgpu", Client: srv.Client()}
-	brokenSrc := Source{APIBase: srv.URL, Repo: "broken/vgpu", Client: srv.Client()}
+	lemonSrc := Source{APIBase: srv.URL, Repo: "lemon/vgpu", PlatformOS: "windows", Client: srv.Client()}
+	upSrc := Source{APIBase: srv.URL, Repo: "upstream/vgpu", PlatformOS: "windows", Client: srv.Client()}
+	brokenSrc := Source{APIBase: srv.URL, Repo: "broken/vgpu", PlatformOS: "windows", Client: srv.Client()}
 
 	// Stable: upstream's newer 9999new beats lemon's 2df30ff, and duplicate 2df30ff appears once (newer lemon copy kept).
 	stable, err := ListRemoteFromSources(context.Background(), []Source{lemonSrc, upSrc}, false)
@@ -264,7 +264,7 @@ func TestListRemoteFollowsPagination(t *testing.T) {
 	})
 	srv = httptest.NewServer(mux)
 	defer srv.Close()
-	src := Source{APIBase: srv.URL, Repo: "o/r", Client: srv.Client()}
+	src := Source{APIBase: srv.URL, Repo: "o/r", PlatformOS: "windows", Client: srv.Client()}
 	list, err := src.ListRemote(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -376,7 +376,7 @@ func TestListRemoteFallsBackToWebOnRateLimit(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	src := Source{APIBase: srv.URL, WebBase: srv.URL, Repo: "o/r", Client: srv.Client()}
+	src := Source{APIBase: srv.URL, WebBase: srv.URL, Repo: "o/r", PlatformOS: "windows", Client: srv.Client()}
 	stable, err := src.ListRemote(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -439,7 +439,7 @@ func TestListRemoteWebFailsClosedAndSortsTimezones(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	src := Source{APIBase: srv.URL, WebBase: srv.URL, Repo: "o/r", Client: srv.Client()}
+	src := Source{APIBase: srv.URL, WebBase: srv.URL, Repo: "o/r", PlatformOS: "windows", Client: srv.Client()}
 	stable, err := src.ListRemote(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -457,5 +457,31 @@ func TestListRemoteWebFailsClosedAndSortsTimezones(t *testing.T) {
 	}
 	if len(all) != 3 || all[0].Commit != "unverif" || all[0].Channel != ChannelAlpha {
 		t.Fatalf("alpha fallback = %+v", all)
+	}
+}
+
+func TestParseReleaseTagForOSSeparatesWindowsAndLinuxChannels(t *testing.T) {
+	// Linux client ignores Windows tags and parses linux-runtime-* / linux-virtio-*.
+	if _, _, _, _, ok := parseReleaseTagForOS("runtime-abc1234", "linux"); ok {
+		t.Fatal("linux client must ignore windows runtime-* tag")
+	}
+	if _, _, _, _, ok := parseReleaseTagForOS("virtio-8499c4e", "linux"); ok {
+		t.Fatal("linux client must ignore windows virtio-* tag")
+	}
+	kind, commit, archive, srcPrefix, ok := parseReleaseTagForOS("linux-runtime-abc1234-p1", "linux")
+	if !ok || kind != DefaultKind || commit != "abc1234-p1" || archive != "reims-runtime-linux-x64-abc1234-p1.tar.zst" || srcPrefix != "reims-runtime-linux-src-" {
+		t.Fatalf("linux runtime tag parse = (%q, %q, %q, %q, %v)", kind, commit, archive, srcPrefix, ok)
+	}
+	kind, commit, archive, srcPrefix, ok = parseReleaseTagForOS("linux-virtio-8499c4e", "linux")
+	if !ok || kind != KindQemuVirtio || commit != "8499c4e" || archive != "qemu-virtio-linux-x64-8499c4e.tar.zst" || srcPrefix != "qemu-virtio-linux-src-" {
+		t.Fatalf("linux virtio tag parse = (%q, %q, %q, %q, %v)", kind, commit, archive, srcPrefix, ok)
+	}
+
+	// Windows client ignores Linux tags so older/newer Windows installs stay isolated.
+	if _, _, _, _, ok := parseReleaseTagForOS("linux-runtime-abc1234", "windows"); ok {
+		t.Fatal("windows client must ignore linux-runtime-* tag")
+	}
+	if _, _, _, _, ok := parseReleaseTagForOS("linux-virtio-8499c4e", "windows"); ok {
+		t.Fatal("windows client must ignore linux-virtio-* tag")
 	}
 }

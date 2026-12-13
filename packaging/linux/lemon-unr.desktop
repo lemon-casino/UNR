@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Lemon-UNR
+GenericName=Virtual Machine Workstation
+GenericName[zh_CN]=多系统虚拟机工作台
+Comment=Zero-compile macOS, Linux, and Android virtual machine desktop launcher and workstation
+Comment[zh_CN]=免编译 macOS、Linux 与 Android 硬件加速虚拟机桌面启动器与工作台
+Exec=lemon-unr %U
+TryExec=lemon-unr
+Icon=lemon-unr
+Terminal=false
+Categories=System;Emulator;Virtualization;
+StartupWMClass=lemon-unr
+Keywords=macOS;QEMU;KVM;vGPU;Vulkan;Virtualization;Android;

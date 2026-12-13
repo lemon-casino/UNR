@@ -367,6 +367,14 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 	env := os.Environ()
 	out := make([]string, 0, len(env)+len(overrides)+len(defaults))
 	seenPath := false
+	seenLDPath := false
+	qemuLibDir := filepath.Join(rt.Dir, "qemu", "lib")
+	hasQemuLibDir := false
+	if runtime.GOOS == "linux" {
+		if st, err := os.Stat(qemuLibDir); err == nil && st.IsDir() {
+			hasQemuLibDir = true
+		}
+	}
 	seenKeys := make(map[string]bool, len(env))
 	for _, kv := range env {
 		idx := strings.IndexByte(kv, '=')
@@ -379,6 +387,15 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 		if strings.EqualFold(k, "PATH") {
 			out = append(out, k+"="+binDir+string(os.PathListSeparator)+v)
 			seenPath = true
+			continue
+		}
+		if hasQemuLibDir && k == "LD_LIBRARY_PATH" {
+			if v != "" {
+				out = append(out, k+"="+qemuLibDir+string(os.PathListSeparator)+v)
+			} else {
+				out = append(out, k+"="+qemuLibDir)
+			}
+			seenLDPath = true
 			continue
 		}
 		skip := false
@@ -394,6 +411,10 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 	}
 	if !seenPath {
 		out = append(out, "PATH="+binDir)
+	}
+	if hasQemuLibDir && !seenLDPath {
+		out = append(out, "LD_LIBRARY_PATH="+qemuLibDir)
+		seenKeys["LD_LIBRARY_PATH"] = true
 	}
 	for k, v := range overrides {
 		out = append(out, k+"="+v)
@@ -430,6 +451,14 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 	env := os.Environ()
 	out := make([]string, 0, len(env)+len(overrides)+len(defaults)+1)
 	seenPath := false
+	seenLDPath := false
+	qemuLibDir := filepath.Join(rt.Dir, "qemu", "lib")
+	hasQemuLibDir := false
+	if runtime.GOOS == "linux" {
+		if st, err := os.Stat(qemuLibDir); err == nil && st.IsDir() {
+			hasQemuLibDir = true
+		}
+	}
 	seenKeys := make(map[string]bool, len(env))
 	for _, kv := range env {
 		idx := strings.IndexByte(kv, '=')
@@ -442,6 +471,15 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 		if strings.EqualFold(k, "PATH") {
 			out = append(out, k+"="+qemuBinDir+string(os.PathListSeparator)+v)
 			seenPath = true
+			continue
+		}
+		if hasQemuLibDir && k == "LD_LIBRARY_PATH" {
+			if v != "" {
+				out = append(out, k+"="+qemuLibDir+string(os.PathListSeparator)+v)
+			} else {
+				out = append(out, k+"="+qemuLibDir)
+			}
+			seenLDPath = true
 			continue
 		}
 		skip := false
@@ -457,6 +495,10 @@ func BuildQemuChildEnv(cfg *config.Config, rt Installed, extra map[string]string
 	}
 	if !seenPath {
 		out = append(out, "PATH="+qemuBinDir)
+	}
+	if hasQemuLibDir && !seenLDPath {
+		out = append(out, "LD_LIBRARY_PATH="+qemuLibDir)
+		seenKeys["LD_LIBRARY_PATH"] = true
 	}
 	for k, v := range overrides {
 		out = append(out, k+"="+v)
@@ -509,6 +551,9 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 	}
 	if m.Commit == "" {
 		return nil, errors.New("manifest.json missing commit")
+	}
+	if err := validateRuntimePlatform(m.Platform, runtime.GOOS); err != nil {
+		return nil, err
 	}
 	for rel, expected := range m.SHA256 {
 		fp := filepath.Join(bundleDir, filepath.FromSlash(rel))
@@ -659,6 +704,25 @@ func replaceRuntimeDirectory(bundleDir, finalDir, wantCommit, wantKind string) e
 	}
 	if brokenAside != "" {
 		_ = os.RemoveAll(brokenAside)
+	}
+	return nil
+}
+
+func validateRuntimePlatform(manifestPlatform, hostGOOS string) error {
+	plat := strings.ToLower(strings.TrimSpace(manifestPlatform))
+	if plat == "" {
+		return nil
+	}
+	goos := strings.ToLower(strings.TrimSpace(hostGOOS))
+	switch goos {
+	case "linux":
+		if strings.HasPrefix(plat, "windows") || strings.HasPrefix(plat, "win-") || plat == "win64" {
+			return fmt.Errorf("runtime archive platform %q is incompatible with current host OS %q", manifestPlatform, hostGOOS)
+		}
+	case "windows":
+		if strings.HasPrefix(plat, "linux") {
+			return fmt.Errorf("runtime archive platform %q is incompatible with current host OS %q", manifestPlatform, hostGOOS)
+		}
 	}
 	return nil
 }

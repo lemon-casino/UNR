@@ -1238,8 +1238,9 @@ export const AppSettingsPage: React.FC<Props> = ({
         </div>
       </section>
 
-      <section className="section">
-        <div className="section-title">{tr('settingsVirtualization')}</div>
+      {host.os !== 'linux' && (
+        <section className="section">
+          <div className="section-title">{tr('settingsVirtualization')}</div>
         <div className="list">
           <div className="row">
             <div className="row-main">
@@ -1299,6 +1300,7 @@ export const AppSettingsPage: React.FC<Props> = ({
           )}
         </div>
       </section>
+      )}
 
       <section className="section">
         <div className="section-title">{tr('settingsAppearance')}</div>

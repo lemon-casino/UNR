@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/lemon-casino/UNR/internal/app"
@@ -16,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 )
 
@@ -83,6 +85,12 @@ func main() {
 		}
 	}
 
+	if runtime.GOOS == "linux" && os.Getenv("WEBKIT_DISABLE_DMABUF_RENDERER") == "" {
+		// Prevent NVIDIA Wayland DMA-BUF white-screen / EGL failures in WebKit2GTK
+		// and avoid GPU contention with reims-vgpu / Venus VMs.
+		_ = os.Setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+	}
+
 	app.RegisterLicenseTexts(licenseText, noticeText)
 	desktopApp, hooks := app.New(trayIconPNG, launch)
 	onStartup := func(ctx context.Context) {
@@ -138,6 +146,12 @@ func main() {
 				LightModeBorder:            windows.RGB(209, 217, 230),
 				LightModeBorderInactive:    windows.RGB(224, 230, 238),
 			},
+		},
+		Linux: &linux.Options{
+			Icon:                trayIconPNG,
+			WindowIsTranslucent: false,
+			WebviewGpuPolicy:    linux.WebviewGpuPolicyNever,
+			ProgramName:         "lemon-unr",
 		},
 		OnStartup:     onStartup,
 		OnBeforeClose: hooks.OnBeforeClose,

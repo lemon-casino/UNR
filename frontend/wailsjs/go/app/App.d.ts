@@ -8,12 +8,12 @@ import {plugin} from '../models';
 import {version} from '../models';
 import {driver} from '../models';
 import {imagemarket} from '../models';
+import {netproxy} from '../models';
 import {guesttools} from '../models';
 import {config} from '../models';
 import {runtime} from '../models';
 import {installer} from '../models';
 import {http} from '../models';
-import {netproxy} from '../models';
 
 export function AddVMPortForward(arg1:string,arg2:vmstart.PortForwardRule):Promise<app.VMNetworkStatus>;
 

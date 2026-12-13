@@ -24,14 +24,20 @@ import (
 // releaseName matches the file name release assets carry, such as
 // "lemon-unr-v0.2.6-windows-amd64.exe", "lemon-unr-v0.2.9-alpha.1-windows-amd64.exe",
 // or "lemon-unr-v0.2.9-dev-66da194-windows-amd64.exe".
-var releaseName = regexp.MustCompile(`(?i)^lemon-unr-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?-windows-amd64\.exe$`)
+var (
+	releaseNameWin   = regexp.MustCompile(`(?i)^lemon-unr-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?-windows-amd64\.exe$`)
+	releaseNameLinux = regexp.MustCompile(`(?i)^lemon-unr-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?-linux-amd64\.appimage$`)
+	releaseName      = regexp.MustCompile(`(?i)^lemon-unr-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?-(?:windows-amd64\.exe|linux-amd64\.appimage)$`)
+)
 
 // Target is where the update goes. A running file that still has a release
-// name ("lemon-unr-v0.2.5-windows-amd64.exe") takes the new release's name, so
-// the name keeps telling the version; any other name (say "lemon-unr.exe") is
-// kept, so shortcuts to it keep working.
+// name ("lemon-unr-v0.2.5-windows-amd64.exe" or "lemon-unr-v0.5.0-linux-amd64.AppImage")
+// takes the new release's name, so the name keeps telling the version; any other name
+// (say "lemon-unr.exe" or "lemon-unr.AppImage") is kept, so shortcuts keep working.
 func Target(exe, assetName string) string {
-	if releaseName.MatchString(filepath.Base(exe)) && releaseName.MatchString(assetName) {
+	base := filepath.Base(exe)
+	if (releaseNameWin.MatchString(base) && releaseNameWin.MatchString(assetName)) ||
+		(releaseNameLinux.MatchString(base) && releaseNameLinux.MatchString(assetName)) {
 		return filepath.Join(filepath.Dir(exe), assetName)
 	}
 	return exe
@@ -41,19 +47,38 @@ func Target(exe, assetName string) string {
 // executable is the developer's build output, not an installed copy.
 var ErrDevBuild = errors.New("in-app update is disabled in development builds")
 
-// Supported reports whether this build can update itself.
+// Supported reports whether this build can update itself in-place.
 func Supported() error {
 	if devBuild {
 		return ErrDevBuild
 	}
-	if runtime.GOOS != "windows" {
-		return fmt.Errorf("in-app update is only supported on Windows")
+	switch runtime.GOOS {
+	case "windows":
+		return nil
+	case "linux":
+		if strings.TrimSpace(os.Getenv("APPIMAGE")) != "" {
+			return nil
+		}
+		return errors.New("in-app self-update on Linux requires the AppImage edition (for .deb or .tar.gz installs, download the new package from Releases)")
+	default:
+		return fmt.Errorf("in-app update is not supported on %s", runtime.GOOS)
 	}
-	return nil
 }
 
-// Executable returns the running executable's real path.
+// Executable returns the running executable's real path (or $APPIMAGE when
+// running inside a Linux AppImage FUSE mount).
 func Executable() (string, error) {
+	if runtime.GOOS == "linux" {
+		if appImage := strings.TrimSpace(os.Getenv("APPIMAGE")); appImage != "" {
+			if abs, err := filepath.Abs(appImage); err == nil {
+				appImage = abs
+			}
+			if real, err := filepath.EvalSymlinks(appImage); err == nil {
+				appImage = real
+			}
+			return appImage, nil
+		}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err

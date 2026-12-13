@@ -115,9 +115,23 @@ export function buildHypervisorSettingsView(
 
 export function describeHostWHPX(
   locale: Locale,
-  host: Pick<HostReport, 'whpx' | 'pending_hypervisor_boot'>,
+  host: Pick<HostReport, 'whpx' | 'pending_hypervisor_boot'> & { os?: string },
 ): HostWHPXSummary {
   const tr = (k: I18nKey) => t(locale, k)
+  if (host.os === 'linux') {
+    switch (host.whpx) {
+      case 'ready':
+        return { short: tr('whpxReady'), hint: '', tone: 'ok', canEnable: false }
+      case 'hypervisor_off':
+        return { short: tr('kvmPermShort'), hint: tr('kvmPermHint'), tone: 'warn', canEnable: false }
+      case 'missing':
+        return { short: tr('kvmModuleShort'), hint: tr('kvmModuleHint'), tone: 'warn', canEnable: false }
+      case 'no_hypervisor':
+        return { short: tr('whpxNoHvShort'), hint: tr('kvmNoVirtHint'), tone: 'warn', canEnable: false }
+      default:
+        return { short: tr('whpxUnsupportedShort'), hint: tr('kvmNoVirtHint'), tone: 'warn', canEnable: false }
+    }
+  }
   if (host.pending_hypervisor_boot === 'auto') {
     return {
       short: tr('whpxPendingOnShort'),

@@ -7,15 +7,19 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build & publish (e.g. v0.2.9 or v0.2.9-alpha.1)"
+        description: "Release tag to build & publish (e.g. v0.5.0 or v0.5.0-alpha.1)"
         required: true
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  build-windows:
+    name: Build Windows x64
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      channel: ${{ steps.meta.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +41,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Resolve version tag and channel
+        id: meta
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -51,6 +56,8 @@ jobs:
           }
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
           "RELEASE_CHANNEL=$channel" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Resolved tag=$tag channel=$channel"
 
       - name: Generate release notes
@@ -76,7 +83,8 @@ jobs:
           } catch {
             Write-Warning "Could not query latest stable runtime release: $_"
           }
-          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes-$tag.md"
+          New-Item -ItemType Directory -Force -Path dist-notes | Out-Null
+          $notesFile = Join-Path 'dist-notes' 'release-notes.md'
           & ./scripts/build-release-notes.ps1 `
             -Tag $tag `
             -Channel $channel `
@@ -86,7 +94,6 @@ jobs:
             -StableRuntimeTag $runtimeTag `
             -StableRuntimeTitle $runtimeTitle `
             -OutFile $notesFile
-          "RELEASE_NOTES_FILE=$notesFile" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "Generated $channel release notes ($((Get-Item -LiteralPath $notesFile).Length) bytes) for $tag"
 
       - name: Build frontend
@@ -110,98 +117,172 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
-          $dist = 'dist-release'
+          $dist = 'dist-windows'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           $verPkg = 'github.com/lemon-casino/UNR/internal/version'
-          # One executable: the window without arguments, command-line mode with a command.
           $guiOut = Join-Path $dist "lemon-unr-$tag-windows-amd64.exe"
           wails build -s -trimpath -ldflags "-s -w -X $verPkg.Version=$tag" -o "lemon-unr-$tag-windows-amd64.exe"
           if ($LASTEXITCODE) { throw "wails build failed ($LASTEXITCODE)" }
           Copy-Item (Join-Path 'build\bin' "lemon-unr-$tag-windows-amd64.exe") $guiOut
           $zipOut = [IO.Path]::ChangeExtension($guiOut, '.zip')
           Compress-Archive -LiteralPath @($guiOut, 'LICENSE', 'NOTICE.md') -DestinationPath $zipOut -CompressionLevel Optimal -Force
-          $lines = @(Get-Item -LiteralPath $guiOut, $zipOut | ForEach-Object {
-            $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
-            "$h  $($_.Name)"
-          })
-          [IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS.txt'), ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
-          Get-Content (Join-Path $dist 'SHA256SUMS.txt')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist-windows/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: dist-notes/release-notes.md
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux x64 (glibc 2.35+ AppImage / deb / tar.gz)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || '' }}
+          fetch-depth: 0
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          TAG="$(echo -n "$TAG" | xargs)"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Install Linux packaging & WebKit2GTK 4.1 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev squashfs-tools dpkg-dev curl ca-certificates
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Build frontend
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend build
+
+      - name: Go test & vet (Linux)
+        run: |
+          go test ./...
+          go vet -tags desktop,production,webkit2_41 ./...
+
+      - name: Build Linux AppImage, .deb, and .tar.gz
+        run: |
+          bash packaging/linux/build-linux-packages.sh "${RELEASE_TAG}" dist-linux
+          ls -lh dist-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist-linux/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish Dual-OS GitHub Release
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist-release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-linux
+          path: dist-release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: dist-notes
+
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd dist-release
+          rm -f SHA256SUMS.txt
+          sha256sum $(ls -1 | sort) > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
+          RELEASE_TAG: ${{ needs.build-windows.outputs.tag }}
+          RELEASE_CHANNEL: ${{ needs.build-windows.outputs.channel }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = $env:RELEASE_TAG
-          $channel = $env:RELEASE_CHANNEL
-          $notesFile = $env:RELEASE_NOTES_FILE
-          if (-not (Test-Path -LiteralPath $notesFile) -or (Get-Item -LiteralPath $notesFile).Length -eq 0) {
-            throw "Release notes file is missing or empty: $notesFile"
-          }
-          $title = if ($channel -eq 'alpha') { "Lemon-UNR $tag (Alpha)" } else { "Lemon-UNR $tag" }
-          $files = @(Get-ChildItem -LiteralPath 'dist-release' -File | Select-Object -ExpandProperty FullName)
-          $exists = $true
-          $existingBody = ''
-          try {
-            $relJson = gh release view $tag --json body 2>$null
-            if ($LASTEXITCODE -ne 0) {
-              $exists = $false
-            } else {
-              $existingBody = (($relJson | ConvertFrom-Json).body | Out-String).Trim()
-            }
-          } catch {
-            $exists = $false
-          }
-          if ($exists) {
-            gh release upload $tag @files --clobber
-            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }
-            $editArgs = @('release', 'edit', $tag, '--title', $title)
-            if ($channel -eq 'alpha') {
-              $editArgs += '--prerelease'
-            } else {
-              $editArgs += @('--prerelease=false', '--latest')
-            }
-            # Backfill notes if the existing release body is empty or only GitHub's auto-generated compare link.
-            $isAutoOnly = [string]::IsNullOrWhiteSpace($existingBody) -or ($existingBody -match '^\*\*Full Changelog\*\*:\s*https://\S+$')
-            if ($isAutoOnly) {
-              $editArgs += @('--notes-file', $notesFile)
-            }
-            & gh @editArgs
-            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed ($LASTEXITCODE)" }
-          } else {
-            $createArgs = @('release', 'create', $tag) + $files + @('--title', $title, '--notes-file', $notesFile)
-            if ($channel -eq 'alpha') {
-              $createArgs += '--prerelease'
-            } else {
-              $createArgs += '--latest'
-            }
-            & gh @createArgs
-            if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
-          }
+          set -euo pipefail
+          notes_file="dist-notes/release-notes.md"
+          if [[ ! -s "${notes_file}" ]]; then
+            echo "ERROR: release notes file missing or empty" >&2
+            exit 1
+          fi
+          if [[ "${RELEASE_CHANNEL}" == "alpha" ]]; then
+            title="Lemon-UNR ${RELEASE_TAG} (Alpha)"
+          else
+            title="Lemon-UNR ${RELEASE_TAG}"
+          fi
+          shopt -s nullglob
+          files=(dist-release/*)
+          if gh release view "${RELEASE_TAG}" -R "${GITHUB_REPOSITORY}" --json body >/tmp/rel.json 2>/dev/null; then
+            gh release upload "${RELEASE_TAG}" "${files[@]}" --clobber -R "${GITHUB_REPOSITORY}"
+            edit_args=(release edit "${RELEASE_TAG}" -R "${GITHUB_REPOSITORY}" --title "${title}")
+            if [[ "${RELEASE_CHANNEL}" == "alpha" ]]; then
+              edit_args+=(--prerelease)
+            else
+              edit_args+=(--prerelease=false --latest)
+            fi
+            existing_body="$(jq -r '.body // ""' /tmp/rel.json)"
+            if [[ -z "${existing_body// }" ]] || [[ "${existing_body}" =~ ^\*\*Full\ Changelog\*\*:\ https://[^[:space:]]+$ ]]; then
+              edit_args+=(--notes-file "${notes_file}")
+            fi
+            gh "${edit_args[@]}"
+          else
+            create_args=(release create "${RELEASE_TAG}" "${files[@]}" -R "${GITHUB_REPOSITORY}" --title "${title}" --notes-file "${notes_file}")
+            if [[ "${RELEASE_CHANNEL}" == "alpha" ]]; then
+              create_args+=(--prerelease)
+            else
+              create_args+=(--latest)
+            fi
+            gh "${create_args[@]}"
+          fi
 
       - name: Delete all published alpha test releases after stable release
-        if: env.RELEASE_CHANNEL == 'stable'
+        if: needs.build-windows.outputs.channel == 'stable'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          # Only delete app alpha prereleases (vX.Y.Z-alpha*); never touch runtime-* or the rolling dev release.
-          $rels = gh release list -R $env:GITHUB_REPOSITORY --limit 1000 --json tagName,isPrerelease,isDraft | ConvertFrom-Json
-          $alphas = @($rels | Where-Object {
-            $_.isPrerelease -and
-            -not $_.isDraft -and
-            $_.tagName -match '^v[0-9]+\.[0-9]+\.[0-9]+-alpha(?:[.-][0-9A-Za-z.-]+)?$'
-          })
-          if ($alphas.Count -eq 0) {
-            Write-Host "No published alpha test releases to clean up."
+          set -euo pipefail
+          alphas="$(gh release list -R "${GITHUB_REPOSITORY}" --limit 1000 --json tagName,isPrerelease,isDraft | \
+            jq -r '.[] | select(.isPrerelease and (.isDraft | not) and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-alpha([.-][0-9A-Za-z.-]+)?$"))) | .tagName')"
+          if [[ -z "${alphas}" ]]; then
+            echo "No published alpha test releases to clean up."
             exit 0
-          }
-          foreach ($rel in $alphas) {
-            Write-Host "Deleting alpha test release $($rel.tagName)"
-            gh release delete $rel.tagName -R $env:GITHUB_REPOSITORY --yes --cleanup-tag
-            if ($LASTEXITCODE -ne 0) {
-              throw "Failed to delete alpha test release $($rel.tagName) (exit $LASTEXITCODE)"
-            }
-          }
+          fi
+          while IFS= read -r tag; do
+            [[ -z "${tag}" ]] && continue
+            echo "Deleting alpha test release ${tag}"
+            gh release delete "${tag}" -R "${GITHUB_REPOSITORY}" --yes --cleanup-tag
+          done <<< "${alphas}"

@@ -21,8 +21,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dev-release:
+  build-windows:
+    name: Build Windows x64 (Dev)
     runs-on: windows-latest
+    outputs:
+      dev_version: ${{ steps.meta.outputs.dev_version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +46,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Resolve rolling dev version
+        id: meta
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -103,6 +107,7 @@ jobs:
           "DEV_VERSION=$devVersion" | Out-File -FilePath $env:GITHUB_ENV -Append
           "DEV_COMMIT=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Append
           "BASE_STABLE_TAG=$baseStableTag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "dev_version=$devVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Resolved DEV_VERSION=$devVersion (commit=$shortSha, baseStable=$baseStableTag)"
 
       - name: Generate dev release notes
@@ -115,7 +120,7 @@ jobs:
           $runtimeTag = ''
           $runtimeTitle = ''
           try {
-            $rels = gh release list -R $env:GITHUB_REPOSITORY --limit 100 --json tagName,name,isPrerelease,isDraft,createdAt | ConvertFrom-Json
+            $rels = gh release list -R lemon-casino/vgpu --limit 100 --json tagName,name,isPrerelease,isDraft,createdAt | ConvertFrom-Json
             $stable = $rels |
               Where-Object { $_.tagName -like 'runtime-*' -and -not $_.isPrerelease -and -not $_.isDraft } |
               Sort-Object createdAt -Descending |
@@ -127,7 +132,8 @@ jobs:
           } catch {
             Write-Warning "Could not query latest stable runtime release: $_"
           }
-          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes-dev.md"
+          New-Item -ItemType Directory -Force -Path dist-notes | Out-Null
+          $notesFile = Join-Path 'dist-notes' 'release-notes-dev.md'
           & ./scripts/build-release-notes.ps1 `
             -Tag $devVersion `
             -Channel dev `
@@ -137,7 +143,6 @@ jobs:
             -StableRuntimeTag $runtimeTag `
             -StableRuntimeTitle $runtimeTitle `
             -OutFile $notesFile
-          "RELEASE_NOTES_FILE=$notesFile" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "Generated dev release notes ($((Get-Item -LiteralPath $notesFile).Length) bytes) for $devVersion"
 
       - name: Build frontend
@@ -161,7 +166,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $ver = $env:DEV_VERSION
-          $dist = 'dist-release'
+          $dist = 'dist-windows'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           $verPkg = 'github.com/lemon-casino/UNR/internal/version'
           $guiOut = Join-Path $dist "lemon-unr-$ver-windows-amd64.exe"
@@ -170,70 +175,135 @@ jobs:
           Copy-Item (Join-Path 'build\bin' "lemon-unr-$ver-windows-amd64.exe") $guiOut
           $zipOut = [IO.Path]::ChangeExtension($guiOut, '.zip')
           Compress-Archive -LiteralPath @($guiOut, 'LICENSE', 'NOTICE.md') -DestinationPath $zipOut -CompressionLevel Optimal -Force
-          $lines = @(Get-Item -LiteralPath $guiOut, $zipOut | ForEach-Object {
-            $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
-            "$h  $($_.Name)"
-          })
-          [IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS.txt'), ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
-          Get-Content (Join-Path $dist 'SHA256SUMS.txt')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-windows
+          path: dist-windows/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-notes
+          path: dist-notes/release-notes-dev.md
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux x64 (Dev)
+    needs: [build-windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Linux packaging & WebKit2GTK 4.1 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev squashfs-tools dpkg-dev curl ca-certificates
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Build frontend
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend build
+
+      - name: Build Linux AppImage, .deb, and .tar.gz
+        env:
+          DEV_VERSION: ${{ needs.build-windows.outputs.dev_version }}
+        run: |
+          bash packaging/linux/build-linux-packages.sh "${DEV_VERSION}" dist-linux
+          ls -lh dist-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-linux
+          path: dist-linux/*
+          if-no-files-found: error
+
+  publish-dev:
+    name: Update Rolling Dev Release
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dev-windows
+          path: dist-release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dev-linux
+          path: dist-release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dev-notes
+          path: dist-notes
+
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd dist-release
+          rm -f SHA256SUMS.txt
+          sha256sum $(ls -1 | sort) > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Update rolling dev GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
+          DEV_VERSION: ${{ needs.build-windows.outputs.dev_version }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $releaseTag = 'dev'
-          $ver = $env:DEV_VERSION
-          $notesFile = $env:RELEASE_NOTES_FILE
-          if (-not (Test-Path -LiteralPath $notesFile) -or (Get-Item -LiteralPath $notesFile).Length -eq 0) {
-            throw "Release notes file is missing or empty: $notesFile"
-          }
-          $title = "Lemon-UNR Dev ($ver)"
-          $files = @(Get-ChildItem -LiteralPath 'dist-release' -File | Select-Object -ExpandProperty FullName)
-          $keepNames = @($files | ForEach-Object { [IO.Path]::GetFileName($_) })
+          set -euo pipefail
+          release_tag="dev"
+          notes_file="dist-notes/release-notes-dev.md"
+          if [[ ! -s "${notes_file}" ]]; then
+            echo "ERROR: dev release notes file missing or empty" >&2
+            exit 1
+          fi
+          title="Lemon-UNR Dev (${DEV_VERSION})"
+          git tag -f "${release_tag}" "${GITHUB_SHA}"
+          git push --force origin "refs/tags/${release_tag}"
 
-          # Point the fixed 'dev' tag to the commit being built.
-          git tag -f $releaseTag $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { throw "git tag -f $releaseTag failed ($LASTEXITCODE)" }
-          git push --force origin "refs/tags/$releaseTag"
-          if ($LASTEXITCODE -ne 0) { throw "git push --force refs/tags/$releaseTag failed ($LASTEXITCODE)" }
+          shopt -s nullglob
+          files=(dist-release/*)
+          keep_names="$(printf '%s\n' "${files[@]##*/}")"
 
-          $exists = $true
-          $existingAssets = @()
-          try {
-            $relJson = gh release view $releaseTag --json assets 2>$null
-            if ($LASTEXITCODE -ne 0) {
-              $exists = $false
-            } else {
-              $existingAssets = @(($relJson | ConvertFrom-Json).assets)
-            }
-          } catch {
-            $exists = $false
-          }
-
-          if ($exists) {
-            # Upload new assets first so the release is never left empty if upload fails.
-            gh release upload $releaseTag @files --clobber
-            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }
-            foreach ($asset in $existingAssets) {
-              if ($keepNames -notcontains $asset.name) {
-                Write-Host "Removing stale dev asset $($asset.name)"
-                gh release delete-asset $releaseTag $asset.name --yes
-                if ($LASTEXITCODE -ne 0) { throw "gh release delete-asset $($asset.name) failed ($LASTEXITCODE)" }
-              }
-            }
-            gh release edit $releaseTag `
-              --target $env:GITHUB_SHA `
-              --prerelease `
-              --title $title `
-              --notes-file $notesFile
-            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed ($LASTEXITCODE)" }
-          } else {
-            gh release create $releaseTag @files `
-              --target $env:GITHUB_SHA `
-              --prerelease `
-              --title $title `
-              --notes-file $notesFile
-            if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
-          }
+          if gh release view "${release_tag}" -R "${GITHUB_REPOSITORY}" --json assets >/tmp/dev-rel.json 2>/dev/null; then
+            gh release upload "${release_tag}" "${files[@]}" --clobber -R "${GITHUB_REPOSITORY}"
+            while IFS= read -r old_name; do
+              [[ -z "${old_name}" ]] && continue
+              if ! grep -Fxq "${old_name}" <<< "${keep_names}"; then
+                echo "Removing stale dev asset ${old_name}"
+                gh release delete-asset "${release_tag}" "${old_name}" -R "${GITHUB_REPOSITORY}" --yes
+              fi
+            done < <(jq -r '.assets[].name' /tmp/dev-rel.json)
+            gh release edit "${release_tag}" -R "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --prerelease \
+              --title "${title}" \
+              --notes-file "${notes_file}"
+          else
+            gh release create "${release_tag}" "${files[@]}" -R "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --prerelease \
+              --title "${title}" \
+              --notes-file "${notes_file}"
+          fi

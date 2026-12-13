@@ -124,6 +124,11 @@ func explorerSelectCommandLine(absPath string) string {
 	return `explorer.exe /select,"` + absPath + `"`
 }
 
+// OpenPOSIXTerminalShell is unused on Windows (callers use wt.exe / powershell.exe).
+func OpenPOSIXTerminalShell(_, _ string) error {
+	return fmt.Errorf("OpenPOSIXTerminalShell is not supported on Windows")
+}
+
 func absoluteFilePath(path string) (string, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {

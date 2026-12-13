@@ -134,6 +134,16 @@ func TestInstallFromArchiveTarZstPureGo(t *testing.T) {
 	if string(gotQemu) != qemuBody {
 		t.Fatalf("extracted qemu = %q, want %q", string(gotQemu), qemuBody)
 	}
+
+	if err := validateRuntimePlatform("windows-x86_64", "linux"); err == nil {
+		t.Fatal("expected windows archive platform to be rejected on linux")
+	}
+	if err := validateRuntimePlatform("linux-x86_64", "windows"); err == nil {
+		t.Fatal("expected linux archive platform to be rejected on windows")
+	}
+	if err := validateRuntimePlatform("linux-x86_64", "linux"); err != nil {
+		t.Fatalf("expected linux-x86_64 valid on linux: %v", err)
+	}
 }
 
 func TestExtractTarZstRejectsTraversalAndEscapes(t *testing.T) {

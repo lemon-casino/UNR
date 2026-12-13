@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -104,6 +105,18 @@ func (a *App) OpenSSHTerminal(name, user string) error {
 		target = user + "@127.0.0.1"
 	}
 	portStr := fmt.Sprintf("%d", d.SSHPort)
+	if runtime.GOOS != "windows" {
+		shScript := fmt.Sprintf(
+			"ssh -p %s %s; code=$?; if [ $code -ne 0 ]; then printf '\\n[SSH exited with status %%d] Press Enter to close...' \"$code\"; read _; fi",
+			shellQuoteSingle(portStr),
+			shellQuoteSingle(target),
+		)
+		if err := host.OpenPOSIXTerminalShell(name, shScript); err != nil {
+			return fmt.Errorf("open SSH terminal: %w", err)
+		}
+		a.emitLog(name, fmt.Sprintf("Opened SSH terminal (%s -p %s)", target, portStr))
+		return nil
+	}
 	var cmd *exec.Cmd
 	if wt, err := exec.LookPath("wt.exe"); err == nil {
 		cmd = exec.Command(wt, "new-tab", "--title", name, "ssh", "-p", portStr, target)

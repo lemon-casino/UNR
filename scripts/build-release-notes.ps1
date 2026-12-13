@@ -285,12 +285,21 @@ if (-not [string]::IsNullOrWhiteSpace($Summary)) {
     $blocks.Add(($leadLines -join "`n").Trim())
 }
 
+$rawVer = $Tag.TrimStart('v')
+$debVer = $rawVer -replace '-', '~'
 $downloadLines = @(
-    '### 下载'
+    '### 下载（Windows & Linux x86-64）'
     ''
-    "- ``lemon-unr-$Tag-windows-amd64.exe``：单文件，免安装。双击打开界面，带子命令即在终端运行（如 ``lemon-unr vm list``）；"
-    "- ``lemon-unr-$Tag-windows-amd64.zip``：较小的下载，解压后得到相同的 EXE。"
-    '- `SHA256SUMS.txt` 包含 EXE 和 ZIP 的 SHA256。'
+    "**Windows x86-64**"
+    "- ``lemon-unr-$Tag-windows-amd64.exe``：单文件免安装，双击打开图形界面，带子命令即在终端运行（如 ``lemon-unr vm list``）；"
+    "- ``lemon-unr-$Tag-windows-amd64.zip``：便携压缩包，解压后得到相同的 EXE。"
+    ''
+    "**Linux x86-64（Ubuntu 22.04+ / Debian 12+ / Fedora 39+ / Arch）**"
+    "- ``lemon-unr-$Tag-linux-amd64.AppImage``：单文件便携版（支持应用内一键自更新），``chmod +x`` 后直接运行；"
+    "- ``lemon-unr_${debVer}_amd64.deb``：Debian / Ubuntu 原生安装包（``sudo apt install ./lemon-unr_${debVer}_amd64.deb``）；"
+    "- ``lemon-unr-$Tag-linux-amd64.tar.gz``：通用免安装压缩包。"
+    ''
+    '- `SHA256SUMS.txt` 包含 Windows 与 Linux 全部发布产物的 SHA256 校验值。'
 )
 if (-not [string]::IsNullOrWhiteSpace($StableRuntimeTag)) {
     $rtLabel = if (-not [string]::IsNullOrWhiteSpace($StableRuntimeTitle)) { $StableRuntimeTitle } else { $StableRuntimeTag }

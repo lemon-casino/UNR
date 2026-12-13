@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"strconv"
 	"strings"
 
 	"github.com/lemon-casino/UNR/internal/config"
@@ -38,8 +40,33 @@ func HasNVIDIAGPU(rep host.Report) bool {
 }
 
 // BuildLaunchSpec constructs the QEMU command line and environment overrides
-// for vmCfg under profile using rtInstalled.
+// for vmCfg under profile using rtInstalled on the current host OS.
 func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Installed, vmDir string, vmCfg VMConfig, hostRep host.Report) (LaunchSpec, error) {
+	return buildLaunchSpecForOS(goruntime.GOOS, cfg, profile, rtInstalled, vmDir, vmCfg, hostRep)
+}
+
+func resolveLinuxAudiodev() string {
+	if strings.TrimSpace(os.Getenv("PULSE_SERVER")) != "" {
+		return "pa,id=snd0,out.frequency=48000"
+	}
+	if xdgRuntime := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); xdgRuntime != "" {
+		if _, err := os.Stat(filepath.Join(xdgRuntime, "pulse", "native")); err == nil {
+			return "pa,id=snd0,out.frequency=48000"
+		}
+	}
+	if uid := os.Getuid(); uid >= 0 {
+		if _, err := os.Stat(filepath.Join("/run/user", strconv.Itoa(uid), "pulse", "native")); err == nil {
+			return "pa,id=snd0,out.frequency=48000"
+		}
+	}
+	if _, err := os.Stat("/dev/snd"); err == nil {
+		return "alsa,id=snd0,out.frequency=48000"
+	}
+	return "none,id=snd0"
+}
+
+func buildLaunchSpecForOS(goos string, cfg *config.Config, profile OSProfile, rtInstalled rt.Installed, vmDir string, vmCfg VMConfig, hostRep host.Report) (LaunchSpec, error) {
+	isLinuxHost := strings.EqualFold(strings.TrimSpace(goos), "linux")
 	spec := LaunchSpec{
 		Env: map[string]string{},
 	}
@@ -70,9 +97,11 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		hostmem = profile.DefaultHostMem
 	}
 
-	// Machine + WHPX acceleration.
+	// Machine + hardware hypervisor acceleration (KVM on Linux, WHPX on Windows).
 	machine := "q35,accel=whpx"
-	if !hostRep.NeedsColdRebootWorkaround &&
+	if isLinuxHost {
+		machine = "q35,accel=kvm"
+	} else if !hostRep.NeedsColdRebootWorkaround &&
 		hostRep.WHPXCaps.KernelIrqchipAvailable &&
 		!hostRep.WHPXCaps.NestedVirtProperty &&
 		!rtInstalled.Manifest.HasCapability("nested-virt-nonfatal") {
@@ -153,7 +182,7 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	// Run SDL2/sdl2-compat in Per-Monitor V2 DPI mode on Windows so 125%/150%/200%
 	// host scaling does not virtualize fullscreen windows to odd/blurry logical
 	// resolutions (e.g. 2560x1440 @ 150% -> 1707x960) or clip right/bottom edges.
-	if strings.TrimSpace(os.Getenv("SDL_WINDOWS_DPI_AWARENESS")) == "" {
+	if !isLinuxHost && strings.TrimSpace(os.Getenv("SDL_WINDOWS_DPI_AWARENESS")) == "" {
 		spec.Env["SDL_WINDOWS_DPI_AWARENESS"] = "permonitorv2"
 	}
 	// Keep virtio-vga-gl / virtio-vga across both UEFI and Legacy BIOS:
@@ -170,7 +199,7 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		// Phase 0 real-host verified NVIDIA Wayland fix: disable winq-emu's
 		// synthetic dma-buf shim on NVIDIA hosts so GNOME/Mutter Wayland does
 		// not deadlock while still using zero-copy GL_EXT_memory_object_win32.
-		if (profile.OSKind == "linux" || profile.OSKind == "android") && HasNVIDIAGPU(hostRep) && !strings.EqualFold(os.Getenv("LEMON_UNR_WINQ_DMABUF_SHIM"), "on") {
+		if !isLinuxHost && (profile.OSKind == "linux" || profile.OSKind == "android") && HasNVIDIAGPU(hostRep) && !strings.EqualFold(os.Getenv("LEMON_UNR_WINQ_DMABUF_SHIM"), "on") {
 			spec.Env["WINQ_DMABUF_SHIM_OFF"] = "1"
 		}
 	case "virgl":
@@ -198,7 +227,7 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	}
 
 	// Clipboard via qemu-vdagent.
-	if vmCfg.Clipboard && rtInstalled.Manifest.HasCapability("win32-clipboard") {
+	if vmCfg.Clipboard && (rtInstalled.Manifest.HasCapability("win32-clipboard") || rtInstalled.Manifest.HasCapability("qemu-vdagent")) {
 		args = append(args,
 			"-device", "virtio-serial-pci",
 			"-chardev", "qemu-vdagent,id=ch1,name=vdagent,clipboard=on",
@@ -206,14 +235,15 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 		)
 	}
 
-	// Audio via virtio-sound-pci backed by DirectSound at 48 kHz (native rate
-	// for Android AudioFlinger, Linux PipeWire/ALSA, and Windows guests).
-	// Avoid -audiodev sdl on Windows: sdl2-compat/SDL3 WASAPI open/close/lock
-	// calls run synchronously on the QEMU main loop thread and stall display/
-	// input for ~200 ms whenever a guest restarts an audio stream.
+	// Audio via virtio-sound-pci at 48 kHz (DirectSound on Windows; PipeWire/PulseAudio
+	// or ALSA on Linux, falling back to none on headless servers).
 	if vmCfg.Audio {
+		audiodev := "dsound,id=snd0,out.frequency=48000"
+		if isLinuxHost {
+			audiodev = resolveLinuxAudiodev()
+		}
 		args = append(args,
-			"-audiodev", "dsound,id=snd0,out.frequency=48000",
+			"-audiodev", audiodev,
 			"-device", "virtio-sound-pci,audiodev=snd0",
 		)
 	}
@@ -285,7 +315,7 @@ func BuildLaunchSpec(cfg *config.Config, profile OSProfile, rtInstalled rt.Insta
 	case "writeback":
 		diskDrive += ",cache=writeback"
 	case "none":
-		if rtInstalled.Manifest.HasCapability("win32-native-aio") {
+		if rtInstalled.Manifest.HasCapability("win32-native-aio") || rtInstalled.Manifest.HasCapability("linux-native-aio") {
 			diskDrive += ",cache=none,aio=native"
 		} else {
 			diskDrive += ",cache=none"

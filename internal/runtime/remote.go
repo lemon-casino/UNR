@@ -24,6 +24,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -35,15 +36,39 @@ import (
 )
 
 const (
-	DefaultReleasesRepo = "lemon-casino/vgpu"
-	DefaultAPIBase      = "https://api.github.com"
-	DefaultWebBase      = "https://github.com"
-	runtimeTagPrefix    = "runtime-"
-	virtioTagPrefix     = "virtio-"
-	sumsAsset           = fetch.SumsAsset
+	DefaultReleasesRepo   = "lemon-casino/vgpu"
+	DefaultAPIBase        = "https://api.github.com"
+	DefaultWebBase        = "https://github.com"
+	runtimeTagPrefix      = "runtime-"
+	virtioTagPrefix       = "virtio-"
+	linuxRuntimeTagPrefix = "linux-runtime-"
+	linuxVirtioTagPrefix  = "linux-virtio-"
+	sumsAsset             = fetch.SumsAsset
 )
 
 func parseReleaseTag(tag string) (kind, commit, archiveName, srcPrefix string, ok bool) {
+	return parseReleaseTagForOS(tag, goruntime.GOOS)
+}
+
+func parseReleaseTagForOS(tag, goos string) (kind, commit, archiveName, srcPrefix string, ok bool) {
+	if strings.EqualFold(strings.TrimSpace(goos), "linux") {
+		switch {
+		case strings.HasPrefix(tag, linuxRuntimeTagPrefix):
+			commit = strings.TrimPrefix(tag, linuxRuntimeTagPrefix)
+			if commit == "" {
+				return "", "", "", "", false
+			}
+			return DefaultKind, commit, "reims-runtime-linux-x64-" + commit + ".tar.zst", "reims-runtime-linux-src-", true
+		case strings.HasPrefix(tag, linuxVirtioTagPrefix):
+			commit = strings.TrimPrefix(tag, linuxVirtioTagPrefix)
+			if commit == "" {
+				return "", "", "", "", false
+			}
+			return KindQemuVirtio, commit, "qemu-virtio-linux-x64-" + commit + ".tar.zst", "qemu-virtio-linux-src-", true
+		default:
+			return "", "", "", "", false
+		}
+	}
 	switch {
 	case strings.HasPrefix(tag, runtimeTagPrefix):
 		commit = strings.TrimPrefix(tag, runtimeTagPrefix)
@@ -93,10 +118,18 @@ const maxReleasePages = 10
 // Source is where runtime releases are listed. LEMON_UNR_RELEASES_REPO overrides
 // the repository (for forks and testing).
 type Source struct {
-	APIBase string
-	WebBase string
-	Repo    string
-	Client  *http.Client
+	APIBase    string
+	WebBase    string
+	Repo       string
+	PlatformOS string
+	Client     *http.Client
+}
+
+func (s Source) targetOS() string {
+	if v := strings.TrimSpace(s.PlatformOS); v != "" {
+		return v
+	}
+	return goruntime.GOOS
 }
 
 // DefaultSource returns the default GitHub runtime source (lemon-casino/vgpu).
@@ -106,10 +139,11 @@ func DefaultSource() Source {
 		repo = DefaultReleasesRepo
 	}
 	return Source{
-		APIBase: DefaultAPIBase,
-		WebBase: DefaultWebBase,
-		Repo:    repo,
-		Client:  netproxy.NewClient(),
+		APIBase:    DefaultAPIBase,
+		WebBase:    DefaultWebBase,
+		Repo:       repo,
+		PlatformOS: goruntime.GOOS,
+		Client:     netproxy.NewClient(),
 	}
 }
 
@@ -301,7 +335,7 @@ func (s Source) listRemote(ctx context.Context, wantKind string, includeAlpha bo
 		if r.Draft {
 			continue
 		}
-		kind, commit, archiveName, srcPrefix, ok := parseReleaseTag(r.TagName)
+		kind, commit, archiveName, srcPrefix, ok := parseReleaseTagForOS(r.TagName, s.targetOS())
 		if !ok {
 			continue
 		}
@@ -436,7 +470,7 @@ func (s Source) listRemoteWeb(ctx context.Context, wantKind string, includeAlpha
 			continue
 		}
 		tag := pageURL[idx+len("/releases/tag/"):]
-		kind, commit, archiveName, srcPrefix, ok := parseReleaseTag(tag)
+		kind, commit, archiveName, srcPrefix, ok := parseReleaseTagForOS(tag, s.targetOS())
 		if !ok {
 			continue
 		}

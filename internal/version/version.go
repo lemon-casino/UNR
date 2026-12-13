@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -16,8 +17,8 @@ import (
 // Version is the current Lemon-UNR release version. Release builds may override
 // it at link time with:
 //
-//	-ldflags "-X github.com/lemon-casino/UNR/internal/version.Version=v0.4.5"
-var Version = "v0.4.5"
+//	-ldflags "-X github.com/lemon-casino/UNR/internal/version.Version=v0.5.0"
+var Version = "v0.5.0"
 
 const (
 	DefaultReleasesRepo = "lemon-casino/UNR"
@@ -51,16 +52,24 @@ func KeepsPreviousInstall(channel string) bool {
 }
 
 var (
-	reDevAssetVer = regexp.MustCompile(`(?i)^lemon-unr-(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)-windows-amd64\.exe$`)
+	reDevAssetVer = regexp.MustCompile(`(?i)^lemon-unr-(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)-(?:windows-amd64\.exe|linux-amd64\.(?:AppImage|tar\.gz))$`)
 	reDevTitleVer = regexp.MustCompile(`(?i)\b(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)\b`)
 )
 
 // Source configures where app releases are checked.
 type Source struct {
-	APIBase string
-	WebBase string
-	Repo    string
-	Client  *http.Client
+	APIBase    string
+	WebBase    string
+	Repo       string
+	PlatformOS string
+	Client     *http.Client
+}
+
+func (s Source) targetOS() string {
+	if v := strings.TrimSpace(s.PlatformOS); v != "" {
+		return v
+	}
+	return runtime.GOOS
 }
 
 func DefaultSource() Source {
@@ -69,10 +78,11 @@ func DefaultSource() Source {
 		repo = DefaultReleasesRepo
 	}
 	return Source{
-		APIBase: DefaultAPIBase,
-		WebBase: DefaultWebBase,
-		Repo:    repo,
-		Client:  netproxy.NewClient(),
+		APIBase:    DefaultAPIBase,
+		WebBase:    DefaultWebBase,
+		Repo:       repo,
+		PlatformOS: runtime.GOOS,
+		Client:     netproxy.NewClient(),
 	}
 }
 
@@ -426,17 +436,34 @@ func (s Source) CheckUpdateChannel(ctx context.Context, current, channel string)
 	if info.PublishedAt == "" {
 		info.PublishedAt = best.rel.CreatedAt
 	}
-	for _, a := range best.rel.Assets {
+	isLinux := strings.EqualFold(s.targetOS(), "linux")
+	var linuxTarFallback *ghAsset
+	for i := range best.rel.Assets {
+		a := best.rel.Assets[i]
 		lower := strings.ToLower(a.Name)
 		switch {
 		case a.Name == "SHA256SUMS.txt":
 			info.SumsURL = a.URL
-		case info.DownloadURL == "" && strings.HasSuffix(lower, ".exe") && !strings.Contains(lower, "-cli-"):
+		case isLinux && info.DownloadURL == "" && strings.HasSuffix(lower, "-linux-amd64.appimage"):
+			info.AssetName = a.Name
+			info.AssetSize = a.Size
+			info.DownloadURL = a.URL
+			info.AssetSHA256 = parseSHA256Digest(a.Digest)
+		case isLinux && linuxTarFallback == nil && strings.HasSuffix(lower, "-linux-amd64.tar.gz"):
+			cp := a
+			linuxTarFallback = &cp
+		case !isLinux && info.DownloadURL == "" && strings.HasSuffix(lower, ".exe") && !strings.Contains(lower, "-cli-"):
 			info.AssetName = a.Name
 			info.AssetSize = a.Size
 			info.DownloadURL = a.URL
 			info.AssetSHA256 = parseSHA256Digest(a.Digest)
 		}
+	}
+	if isLinux && info.DownloadURL == "" && linuxTarFallback != nil {
+		info.AssetName = linuxTarFallback.Name
+		info.AssetSize = linuxTarFallback.Size
+		info.DownloadURL = linuxTarFallback.URL
+		info.AssetSHA256 = parseSHA256Digest(linuxTarFallback.Digest)
 	}
 	if best.rolling && isSameBaseDevBuild(current, best.ver) {
 		// Rolling dev builds carry non-monotonic short commit SHAs; any different SHA on the

@@ -1369,5 +1369,9 @@
   "err.dataroot.not_empty": "The destination already contains files. Choose an empty folder",
   "err.dataroot.sparse_unsupported": "The destination cannot store sparse files. Choose a folder on a drive that supports them, such as NTFS",
   "err.dataroot.move": "The move did not finish. The original data folder is still in use",
-  "err.dataroot.cleanup": "Switched to the new data folder. Some old files could not be removed"
+  "err.dataroot.cleanup": "Switched to the new data folder. Some old files could not be removed",
+  "err.kvm_missing": "Linux KVM kernel module is not loaded. Run `sudo modprobe kvm_intel` (Intel) or `sudo modprobe kvm_amd` (AMD) before starting the VM",
+  "err.kvm_permission_denied": "Current user does not have read/write permission on /dev/kvm. Run `sudo usermod -aG kvm $USER` and sign in again before starting the VM",
+  "err.kvm_no_hypervisor": "Hardware virtualization (VT-x / AMD-V) is not enabled. Enable Intel VT-x or AMD SVM in BIOS / UEFI",
+  "network.err.packet_linux_cap": "Linux physical NIC bridging requires raw packet capability: run `sudo setcap cap_net_raw,cap_net_admin+eip` on the lemon-unr binary and try again"
 }

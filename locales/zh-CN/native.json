@@ -1369,5 +1369,9 @@
   "err.dataroot.not_empty": "目标目录已有文件，选择空文件夹后再迁移",
   "err.dataroot.sparse_unsupported": "目标磁盘不支持稀疏文件，请选择 NTFS 等支持稀疏文件的磁盘后重试",
   "err.dataroot.move": "数据迁移未完成，当前仍使用原目录",
-  "err.dataroot.cleanup": "已切换到新目录，部分旧文件未能清理"
+  "err.dataroot.cleanup": "已切换到新目录，部分旧文件未能清理",
+  "err.kvm_missing": "Linux KVM 内核模块尚未加载。请运行 sudo modprobe kvm_intel（Intel）或 sudo modprobe kvm_amd（AMD）后再启动虚拟机",
+  "err.kvm_permission_denied": "当前用户无权读写 /dev/kvm。请运行 sudo usermod -aG kvm $USER 并注销重新登录后再启动虚拟机",
+  "err.kvm_no_hypervisor": "未检测到硬件虚拟化（VT-x / AMD-V）。请在主板 BIOS / UEFI 中开启 Intel VT-x 或 AMD SVM 虚拟化支持",
+  "network.err.packet_linux_cap": "Linux 物理网卡桥接需要原始套接字权限：请运行 sudo setcap cap_net_raw,cap_net_admin+eip 对 lemon-unr 可执行文件授权后重试"
 }

@@ -445,5 +445,7 @@
   "toastUnpaused": "已恢复运行 {name}",
   "failPause": "暂停虚拟机失败",
   "failUnpause": "唤醒虚拟机失败",
-  "macDevicePresetsLabel": "Mac 真机视口预设"
+  "macDevicePresetsLabel": "Mac 真机视口预设",
+  "ovReadyPillKvm": "KVM 就绪",
+  "ovNeedsKvmPill": "需配置 KVM"
 }

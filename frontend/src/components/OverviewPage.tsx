@@ -188,7 +188,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             onClick={() => onNavigate(HOST_ID)}
           >
             <ShieldCheck size={12} aria-hidden="true" />
-            <span>{tr(whpxReady ? 'ovReadyPill' : 'ovNeedsWhpxPill')}</span>
+            <span>{tr(host.os === 'linux' ? (whpxReady ? 'ovReadyPillKvm' : 'ovNeedsKvmPill') : (whpxReady ? 'ovReadyPill' : 'ovNeedsWhpxPill'))}</span>
           </button>
           {recGPU?.vulkan_version && (
             <span className="ov-ready-pill pill-cyan mono tnum">

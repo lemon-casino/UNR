@@ -253,10 +253,18 @@ func validateKindRequiredFiles(bundleDir string, spec KindSpec, registered bool)
 		}
 		fp, err := resolveContainedRuntimePath(realBundle, rel)
 		if err == nil {
-			if _, statErr := os.Stat(fp); statErr != nil && goruntime.GOOS != "windows" && strings.HasSuffix(strings.ToLower(rel), ".exe") {
-				if alt, altErr := resolveContainedRuntimePath(realBundle, rel[:len(rel)-4]); altErr == nil {
-					if _, altStatErr := os.Stat(alt); altStatErr == nil {
-						fp = alt
+			if _, statErr := os.Stat(fp); statErr != nil && goruntime.GOOS != "windows" {
+				if strings.HasSuffix(strings.ToLower(rel), ".exe") {
+					if alt, altErr := resolveContainedRuntimePath(realBundle, rel[:len(rel)-4]); altErr == nil {
+						if _, altStatErr := os.Stat(alt); altStatErr == nil {
+							fp = alt
+						}
+					}
+				} else if filepath.Ext(rel) == "" {
+					if alt, altErr := resolveContainedRuntimePath(realBundle, rel+".exe"); altErr == nil {
+						if _, altStatErr := os.Stat(alt); altStatErr == nil {
+							fp = alt
+						}
 					}
 				}
 			}

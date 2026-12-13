@@ -60,7 +60,7 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	src := Source{APIBase: srv.URL, Repo: "lemon-casino/UNR", Client: srv.Client()}
+	src := Source{APIBase: srv.URL, Repo: "lemon-casino/UNR", PlatformOS: "windows", Client: srv.Client()}
 	info, err := src.CheckUpdate(context.Background(), "v0.2.1")
 	if err != nil {
 		t.Fatalf("CheckUpdate: %v", err)
@@ -152,7 +152,7 @@ func TestCheckUpdateChannels(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	src := Source{APIBase: srv.URL, Repo: "lemon-casino/UNR", Client: srv.Client()}
+	src := Source{APIBase: srv.URL, Repo: "lemon-casino/UNR", PlatformOS: "windows", Client: srv.Client()}
 
 	// Stable channel ignores alpha and dev.
 	st, err := src.CheckUpdateChannel(context.Background(), "v0.2.8", ChannelStable)
@@ -192,5 +192,36 @@ func TestCheckUpdateChannels(t *testing.T) {
 
 	if KeepsPreviousInstall(ChannelStable) || !KeepsPreviousInstall(ChannelAlpha) || !KeepsPreviousInstall(ChannelDev) {
 		t.Fatal("KeepsPreviousInstall must be false for stable and true for alpha/dev")
+	}
+}
+
+func TestCheckUpdateSelectsLinuxAppImage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{
+				"tag_name":"v0.5.0",
+				"draft":false,
+				"prerelease":false,
+				"published_at":"2026-12-13T12:00:00Z",
+				"html_url":"https://github.com/lemon-casino/UNR/releases/tag/v0.5.0",
+				"assets":[
+					{"name":"lemon-unr-v0.5.0-windows-amd64.exe","size":14000000,"browser_download_url":"https://example.test/win.exe"},
+					{"name":"lemon-unr-v0.5.0-linux-amd64.tar.gz","size":6500000,"browser_download_url":"https://example.test/linux.tar.gz"},
+					{"name":"lemon-unr-v0.5.0-linux-amd64.AppImage","size":15200000,"browser_download_url":"https://example.test/linux.AppImage"},
+					{"name":"SHA256SUMS.txt","size":300,"browser_download_url":"https://example.test/SHA256SUMS.txt"}
+				]
+			}
+		]`))
+	}))
+	defer srv.Close()
+
+	src := Source{APIBase: srv.URL, Repo: "lemon-casino/UNR", PlatformOS: "linux", Client: srv.Client()}
+	info, err := src.CheckUpdate(context.Background(), "v0.4.5")
+	if err != nil {
+		t.Fatalf("CheckUpdate(linux): %v", err)
+	}
+	if !info.HasUpdate || info.Latest != "v0.5.0" || info.AssetName != "lemon-unr-v0.5.0-linux-amd64.AppImage" || info.DownloadURL != "https://example.test/linux.AppImage" {
+		t.Fatalf("unexpected linux update info: %+v", info)
 	}
 }

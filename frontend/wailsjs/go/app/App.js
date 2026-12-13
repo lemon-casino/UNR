@@ -198,12 +198,12 @@ export function GetFullscreenHotkey() {
   return window['go']['app']['App']['GetFullscreenHotkey']();
 }
 
-export function GetGuestToolsHostDNS(arg1) {
-  return window['go']['app']['App']['GetGuestToolsHostDNS'](arg1);
-}
-
 export function GetGitHubMirrorConfig() {
   return window['go']['app']['App']['GetGitHubMirrorConfig']();
+}
+
+export function GetGuestToolsHostDNS(arg1) {
+  return window['go']['app']['App']['GetGuestToolsHostDNS'](arg1);
 }
 
 export function GetHostDNSConfig() {

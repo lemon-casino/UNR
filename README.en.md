@@ -8,14 +8,14 @@
 </p>
 
 <p align="center">
-  <strong>GPU-accelerated macOS, Linux &amp; Android virtual machine workbench for Windows. Ready out of the box.</strong>
+  <strong>GPU-accelerated macOS, Linux &amp; Android virtual machine workbench for Windows &amp; Linux. Ready out of the box.</strong>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
   <img src="https://img.shields.io/badge/Linux-VirtIO--GPU%203D-2b8a6e?logo=linux&logoColor=white" alt="Linux VirtIO-GPU 3D" />
   <img src="https://img.shields.io/badge/Android-x86--64%20%7C%20ADB-3ddc84?logo=android&logoColor=16182e" alt="Android x86-64" />
-  <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
+  <img src="https://img.shields.io/badge/host-Windows%2010%2F11%20%7C%20Linux%20x64-0078D4" alt="Windows 10/11 | Linux x64" />
   <a href="https://github.com/lemon-casino/UNR/releases"><img src="https://img.shields.io/github/v/release/lemon-casino/UNR?label=release&color=3b8cff" alt="release" /></a>
   <a href="https://github.com/lemon-casino/UNR/stargazers"><img src="https://img.shields.io/github/stars/lemon-casino/UNR?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-ff7a9a" alt="license Apache-2.0" /></a>
@@ -41,7 +41,7 @@
 
 <br />
 
-Lemon-UNR is a zero-compile Windows multi-OS desktop VM workbench powered by dual-track portable runtimes from [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) (**macOS · Lemon vGPU** and **Linux / Android · VirtIO-GPU**). Installing runtimes, downloading OS images from the built-in Image Market, provisioning guests, and daily host–guest workflows all happen in one window.
+Lemon-UNR is a zero-compile **Windows & Linux x86-64** multi-OS desktop VM workbench powered by dual-track portable runtimes from [lemon-casino/vgpu](https://github.com/lemon-casino/vgpu) (**macOS · Lemon vGPU** and **Linux / Android · VirtIO-GPU**). Installing runtimes, downloading OS images from the built-in Image Market, provisioning guests, and daily host–guest workflows all happen in one window.
 
 > Active development — see the [Multi-OS & vGPU Plan](./docs/multi-os-vgpu-plan.md) for the Linux / Android / Windows roadmap.
 
@@ -103,14 +103,16 @@ For everything else, see the [changelog](./CHANGELOG.md).
 
 ### Requirements
 
-- Windows 10 / 11 (64-bit) with Intel VT-x or AMD-V enabled in BIOS
-- A discrete Vulkan GPU, NVIDIA RTX series recommended
+- **Windows 10 / 11 (x86-64)** (WHPX) or **Linux (x86-64, glibc ≥ 2.35, e.g. Ubuntu 22.04+, Debian 12+, Fedora 39+, Arch)** (`/dev/kvm`), with Intel VT-x or AMD-V enabled in BIOS
+- A Vulkan 1.3+ GPU, NVIDIA RTX or AMD Radeon (Linux Mesa RADV) series recommended
 - 16 GB of RAM or more
-- 150 GB of free disk space, 60 GB at minimum, ideally on a non-system NVMe SSD
+- 150 GB of free disk space, 60 GB at minimum, ideally on an NVMe SSD
 
 ### Install and set up
 
-Download `lemon-unr.exe` from [Releases](https://github.com/lemon-casino/UNR/releases) and double-click it.
+Download the build for your OS from [Releases](https://github.com/lemon-casino/UNR/releases):
+- **Windows**: download `lemon-unr-*-windows-amd64.exe` and double-click it;
+- **Linux**: download `lemon-unr-*-linux-amd64.AppImage` (`chmod +x` and run; supports in-app self-update) or install the `.deb` package (`sudo apt install ./lemon-unr_*_amd64.deb`), and ensure your user is in the `kvm` group (`sudo usermod -aG kvm $USER`).
 
 1. **First launch**: pick a data folder, check your PC, and install the **macOS · Lemon vGPU** or **Linux / Android · VirtIO-GPU** runtime from the Engine page. If virtualization is off, turn it on in one click and restart Windows.
 2. **Download an OS image**: open **Image Market** in the sidebar to download a macOS offline installer, Linux ISO/cloud image, or Android x86-64 image, then click **New VM** directly.

@@ -707,5 +707,11 @@
   "dataRootMigrationDone": "数据目录已迁移",
   "affinityThreadPin": "1:1 物理核线程级绑定",
   "affinityThreadPinDesc": "通过 QMP 将每个 vCPU 线程 1:1 锁定至独立物理核主线程，并将 QEMU I/O 与 Vulkan 辅助线程隔离至空闲核/能效核",
-  "logLevelOptimal": "性能推荐"
+  "logLevelOptimal": "性能推荐",
+  "kvmTitle": "Linux KVM",
+  "kvmPermShort": "权限不足",
+  "kvmPermHint": "运行 sudo usermod -aG kvm $USER 后重新登录",
+  "kvmModuleShort": "模块未加载",
+  "kvmModuleHint": "运行 sudo modprobe kvm_intel 或 kvm_amd",
+  "kvmNoVirtHint": "在 BIOS/UEFI 中开启 Intel VT-x / AMD-V"
 }
