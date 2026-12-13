@@ -19,6 +19,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/filelock"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
 )
 
 const cowImagePrefix = "cow-"
@@ -376,8 +377,27 @@ func (c *Client) deleteWithCoW(ctx context.Context, name string, keepFiles bool,
 		}
 	}
 
-	if hadConfig && c.dirUsedByOtherVM(vms, name, vm.Dir) {
+	sharedDir := c.dirUsedByOtherVM(vms, name, vm.Dir)
+	if hadConfig && sharedDir {
 		return fmt.Errorf("VM directory %s is used by another registered VM", vm.Dir)
+	}
+	if hadConfig && !sharedDir && hasProvisionArtifactsInDir(vm.Dir) {
+		isRunning := false
+		if liveList, lerr := c.List(ctx); lerr == nil {
+			for _, item := range liveList {
+				if item.Name == name && (item.State == "running" || item.PID != nil) {
+					isRunning = true
+					break
+				}
+			}
+		}
+		if !isRunning {
+			if wipeErr := installer.SecureRemoveProvisionImage(vm.Dir); wipeErr != nil && installer.HasProvisionImage(vm.Dir) {
+				// Refuse to let upstream remove_dir_all unlink an unwiped regular
+				// credential image before secure overwrite succeeds.
+				return wipeErr
+			}
+		}
 	}
 	removeErr := removeVM()
 	// Upstream `reims-ctl delete` writes vms.toml before calling remove_dir_all
@@ -431,6 +451,18 @@ func (c *Client) deleteWithCoW(ctx context.Context, name string, keepFiles bool,
 		}
 	}
 	return nil
+}
+
+func hasProvisionArtifactsInDir(vmDir string) bool {
+	if strings.TrimSpace(vmDir) == "" {
+		return false
+	}
+	if _, err := os.Lstat(installer.ProvisionImagePath(vmDir)); err == nil {
+		return true
+	}
+	return installer.HasProvisionStagedMarker(vmDir) ||
+		installer.HasProvisionReadyMarker(vmDir) ||
+		installer.HasProvisionWipePending(vmDir)
 }
 
 func (c *Client) dirUsedByOtherVM(vms []VMRegistryEntry, excludeName, dir string) bool {

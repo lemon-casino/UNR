@@ -12,6 +12,7 @@ import (
 
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/installer"
+	rt "github.com/lemon-casino/UNR/internal/runtime"
 	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -70,6 +71,23 @@ func (a *App) isVMRunning(ctx context.Context, c *reims.Client, name string, d r
 	return false
 }
 
+func (a *App) prefetchOpenCoreAssetsForVM(ctx context.Context, name string) {
+	cfgCopy := a.runtimeConfig()
+	active, err := rt.ResolveActive(&cfgCopy)
+	if err != nil || active == nil {
+		return
+	}
+	if !installer.ShouldPrefetchBootAssets(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
+		return
+	}
+	if err := installer.EnsureCachedAssets(ctx, cfgCopy.XDGCacheDir(), installer.PinnedOpenCoreAssets, nil, nil); err != nil {
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			return
+		}
+		a.emitLog(name, "Boot asset pre-fetch skipped (reims-ctl will retry): "+err.Error())
+	}
+}
+
 // EnterRecovery enables OpenCore's boot picker (--boot-selection=true) so the
 // VM can boot macOS's built-in Recovery volume without needing an external
 // installer image (upstream reims-util 7867384 sets HideAuxiliary=false).
@@ -102,6 +120,7 @@ func (a *App) EnterRecovery(name string) error {
 		a.emitLog(name, "Recovery mode scheduled for "+name+": OpenCore boot picker will open on next start")
 	} else {
 		a.emitLog(name, "Enabling OpenCore boot picker for recovery mode...")
+		a.prefetchOpenCoreAssetsForVM(ctx, name)
 		if err := c.UpdateOpenCore(ctx, name, true, w, w); err != nil {
 			return err
 		}
@@ -304,6 +323,7 @@ func (a *App) FinishInstall(name string) error {
 	} else {
 		if marker == "on" || marker == "restore" {
 			a.emitLog(name, "Restoring OpenCore direct boot after exiting recovery mode...")
+			a.prefetchOpenCoreAssetsForVM(ctx, name)
 			if err := c.UpdateOpenCore(ctx, name, false, w, w); err != nil {
 				a.emitLog(name, "Warning: could not disable OpenCore boot picker: "+err.Error())
 			} else {

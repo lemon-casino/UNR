@@ -24,6 +24,14 @@
       "cpus"
     ]
   },
+  "doctor.lpecores": "LP-E 低功耗核",
+  "doctor.lpecores.detail": {
+    "message": "{count} 核（CPU {cpus}）",
+    "$params": [
+      "count",
+      "cpus"
+    ]
+  },
   "doctor.ram": "宿主机内存",
   "doctor.ram.detail": {
     "message": "共 {total, number, .1} GB / 可用 {avail, number, .1} GB",
@@ -1333,5 +1341,16 @@
   "network.err.args_mac_missing": "未识别到主网卡身份",
   "network.err.packet_port": "独立出口通道端口无效",
   "validate.invalid_network_mode": "选择关闭、NAT 或桥接网络",
-  "validate.bridge_uplink_required": "选择桥接使用的出口网卡"
+  "validate.bridge_uplink_required": "选择桥接使用的出口网卡",
+  "err.dataroot.in_use": "等待当前操作结束后再迁移数据目录",
+  "err.dataroot.move_start": "无法开始迁移",
+  "err.dataroot.migrating": "数据目录正在迁移，完成后重试",
+  "err.dataroot.vm_not_stopped": "确认虚拟机「{name}」已关机后再迁移数据目录",
+  "err.dataroot.inventory": "无法确认所有虚拟机均已关机，请检查虚拟机驱动后重试",
+  "err.dataroot.override": "环境变量 {name} 指定了存储位置。移除该设置并重新打开应用后再迁移",
+  "err.dataroot.overlap": "选择当前数据目录之外的空文件夹，两个目录不能相互包含",
+  "err.dataroot.not_empty": "目标目录已有文件，选择空文件夹后再迁移",
+  "err.dataroot.sparse_unsupported": "目标磁盘不支持稀疏文件，请选择 NTFS 等支持稀疏文件的磁盘后重试",
+  "err.dataroot.move": "数据迁移未完成，当前仍使用原目录",
+  "err.dataroot.cleanup": "已切换到新目录，部分旧文件未能清理"
 }

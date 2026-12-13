@@ -609,8 +609,8 @@ export const Sidebar: React.FC<Props> = ({
                   label: tr('navRuntimes'),
                   icon: <Cpu size={14} />,
                   badgeClass: 'nav-icon-host',
-                  stateLabel: tr(hostReady ? 'hostReady' : 'hostNeedsAction'),
-                  kind: hostReady ? 'running' : 'warn',
+                  stateLabel: hostReady ? '' : tr('hostNeedsAction'),
+                  kind: hostReady ? null : 'warn',
                 },
                 [PLUGINS_ID]: {
                   label: tr('navPlugins'),

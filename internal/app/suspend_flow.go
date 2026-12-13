@@ -166,6 +166,7 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail, epoch uint64) e
 		vmstart.UsesFixedGuestMode(d.Directory, rep.Displays, d.Borderless, d.Resolution) {
 		prep.Client.Env = append(prep.Client.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
 	}
+	nativeAspectLock := vmstart.PrepareWindowAspectLock(prep.Client, d)
 	if prep.Runtime.Manifest.HasCapability("client-window-close") {
 		prep.Client.Env = append(prep.Client.Env, vmCloseRequestEnv(name)...)
 	}
@@ -184,12 +185,21 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail, epoch uint64) e
 		defer releaseNet()
 	}
 	a.syncVMProxyRelayOnStart(name, d)
+	if d.State == "stopped" {
+		_ = vmstart.ClearNativeAspectLockRuntime(d.Directory)
+	}
+	a.beginAspectLockLaunch(name)
 	out := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	if err := prep.ResumeSnapshot(a.baseCtx(), d, rep, out, out); err != nil {
+		a.finishAspectLockLaunch(name, false, err)
 		a.stopPacketBridge(name)
 		a.emitLog(name, "Resume error: "+err.Error())
 		return err
 	}
+	if nativeAspectLock {
+		vmstart.RecordNativeAspectLock(d.Directory, out)
+	}
+	a.finishAspectLockLaunch(name, nativeAspectLock, nil)
 	if d.Network && d.Directory != "" {
 		go vmstart.ApplySavedPortForwards(a.baseCtx(), d.Directory, d.SSHPort, func(line string) {
 			a.emitLog(name, line)

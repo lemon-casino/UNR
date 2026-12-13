@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,10 +20,78 @@ import (
 )
 
 const vmDisplayConfigFile = ".lemon-unr-display.json"
+const nativeAspectLockRuntimeFile = ".lemon-unr-aspect-lock-runtime.json"
+
+const WindowAspectLockEnv = "REIMS_VGPU_WINDOW_LOCK_ASPECT"
 
 type VMDisplayConfig struct {
-	TargetDisplay  string `json:"target_display,omitempty"`
-	AutoResolution bool   `json:"auto_resolution,omitempty"`
+	TargetDisplay   string `json:"target_display,omitempty"`
+	AutoResolution  bool   `json:"auto_resolution,omitempty"`
+	LockAspectRatio bool   `json:"lock_aspect_ratio,omitempty"`
+}
+
+type NativeAspectLockRuntime struct {
+	PID       int   `json:"pid"`
+	CreatedAt int64 `json:"created_at"`
+}
+
+func ReadNativeAspectLockRuntime(vmDir string) (NativeAspectLockRuntime, error) {
+	var record NativeAspectLockRuntime
+	data, err := os.ReadFile(filepath.Join(vmDir, nativeAspectLockRuntimeFile))
+	if err != nil {
+		return record, err
+	}
+	err = json.Unmarshal(data, &record)
+	return record, err
+}
+
+func SaveNativeAspectLockRuntime(vmDir string, record NativeAspectLockRuntime) error {
+	if strings.TrimSpace(vmDir) == "" {
+		return errors.New("VM directory is empty")
+	}
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(vmDir, nativeAspectLockRuntimeFile+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil && runtime.GOOS != "windows" {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(vmDir, nativeAspectLockRuntimeFile))
+}
+
+func ClearNativeAspectLockRuntime(vmDir string) error {
+	if strings.TrimSpace(vmDir) == "" {
+		return nil
+	}
+	err := os.Remove(filepath.Join(vmDir, nativeAspectLockRuntimeFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func ReadQEMUPID(vmDir string) (int, error) {
+	data, err := os.ReadFile(filepath.Join(vmDir, "qemu.pid"))
+	if err != nil {
+		return 0, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		return 0, err
+	}
+	if pid <= 0 || uint64(pid) > 1<<32-1 {
+		return 0, fmt.Errorf("invalid QEMU PID %d", pid)
+	}
+	return pid, nil
 }
 
 type primaryDisplayOnlyKey struct{}
@@ -37,6 +106,14 @@ func PrimaryDisplayOnly(ctx context.Context) bool {
 }
 
 func SupportsAutoResolution(graphics string) bool {
+	return supportsReimsDisplaySettings(graphics)
+}
+
+func SupportsAspectLock(graphics string) bool {
+	return supportsReimsDisplaySettings(graphics)
+}
+
+func supportsReimsDisplaySettings(graphics string) bool {
 	return !strings.EqualFold(strings.TrimSpace(graphics), "vmware-svga")
 }
 
@@ -67,7 +144,7 @@ func SaveVMDisplay(vmDir string, cfg VMDisplayConfig) (VMDisplayConfig, error) {
 	}
 	cfg.TargetDisplay = NormalizeTargetDisplay(cfg.TargetDisplay)
 	dst := filepath.Join(vmDir, vmDisplayConfigFile)
-	if cfg.TargetDisplay == "" && !cfg.AutoResolution {
+	if cfg.TargetDisplay == "" && !cfg.AutoResolution && !cfg.LockAspectRatio {
 		if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return VMDisplayConfig{}, err
 		}
@@ -96,6 +173,12 @@ func SaveVMDisplay(vmDir string, cfg VMDisplayConfig) (VMDisplayConfig, error) {
 func SaveVMAutoResolution(vmDir string, enabled bool) (VMDisplayConfig, error) {
 	cfg := ReadVMDisplay(vmDir)
 	cfg.AutoResolution = enabled
+	return SaveVMDisplay(vmDir, cfg)
+}
+
+func SaveVMLockAspectRatio(vmDir string, enabled bool) (VMDisplayConfig, error) {
+	cfg := ReadVMDisplay(vmDir)
+	cfg.LockAspectRatio = enabled
 	return SaveVMDisplay(vmDir, cfg)
 }
 
@@ -177,9 +260,19 @@ func AutoResolutionAfterSet(cur reims.VMDetail, opts reims.SetOpts) bool {
 	return cur.AutoResolution && SupportsAutoResolution(cur.Graphics) && strings.TrimSpace(opts.Resolution) == ""
 }
 
+func LockAspectRatioAfterSet(cur reims.VMDetail, opts reims.SetOpts) bool {
+	if !SupportsAspectLock(cmp.Or(opts.Graphics, cur.Graphics)) {
+		return false
+	}
+	if opts.LockAspectRatio != nil {
+		return *opts.LockAspectRatio
+	}
+	return cur.LockAspectRatio && SupportsAspectLock(cur.Graphics)
+}
+
 // PrepareColdStartDisplay applies the monitor's recommendation before deciding
-// whether the guest needs a fixed display mode.
-func PrepareColdStartDisplay(ctx context.Context, c *reims.Client, cur *reims.VMDetail, displays []host.DisplayInfo, log io.Writer) error {
+// whether the guest needs a fixed display mode and window aspect ratio lock.
+func PrepareColdStartDisplay(ctx context.Context, c *reims.Client, cur *reims.VMDetail, displays []host.DisplayInfo, log io.Writer) (bool, error) {
 	if PrimaryDisplayOnly(ctx) {
 		const key = "REIMS_VGPU_WINDOW_SCREENS"
 		screens, found := reims.ReadConfiguredEnv(cur.Directory, key)
@@ -193,7 +286,7 @@ func PrepareColdStartDisplay(ctx context.Context, c *reims.Client, cur *reims.VM
 		if enabled && resolution != "" {
 			if NeedsAutoResolutionSync(*cur, ConfiguredResolution(*cur), resolution) {
 				if err := c.Set(ctx, reims.SetOpts{Name: cur.Name, Resolution: resolution}, log, log); err != nil {
-					return fmt.Errorf("apply automatic display resolution: %w", err)
+					return false, fmt.Errorf("apply automatic display resolution: %w", err)
 				}
 				if log != nil {
 					_, _ = fmt.Fprintf(log, "Auto-adjusted display resolution to %s.\n", resolution)
@@ -205,13 +298,62 @@ func PrepareColdStartDisplay(ctx context.Context, c *reims.Client, cur *reims.VM
 	if c.DisplayFixedMode && UsesFixedGuestMode(cur.Directory, displays, cur.Borderless, cur.Resolution) {
 		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
 	}
-	return nil
+	return PrepareWindowAspectLock(c, *cur), nil
+}
+
+func PrepareWindowAspectLock(c *reims.Client, vm reims.VMDetail) bool {
+	if c == nil || !c.WindowAspectLock || !SupportsAspectLock(vm.Graphics) {
+		return false
+	}
+	const key = WindowAspectLockEnv
+	if ReadVMDisplay(vm.Directory).LockAspectRatio {
+		c.Env = append(c.Env, key+"=1")
+	}
+	// reims-ctl applies the VM's extra_env over the inherited process environment.
+	value, configured := reims.ReadConfiguredEnv(vm.Directory, key)
+	if !configured {
+		for i := len(c.Env) - 1; i >= 0; i-- {
+			name, v, _ := strings.Cut(c.Env[i], "=")
+			if strings.EqualFold(name, key) {
+				value = v
+				break
+			}
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+func RecordNativeAspectLock(vmDir string, log io.Writer) {
+	pid, err := ReadQEMUPID(vmDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return // The desktop can bind the PID from the next VM list.
+	}
+	if err != nil {
+		if log != nil {
+			_, _ = fmt.Fprintf(log, "Warning: read QEMU PID for native aspect lock: %v\n", err)
+		}
+		return
+	}
+	createdAt, ok := host.ProcessCreateTime(uint32(pid))
+	if runtime.GOOS == "windows" && (!ok || createdAt == 0) {
+		if log != nil {
+			_, _ = fmt.Fprintf(log, "Warning: read creation time of QEMU process %d for native aspect lock\n", pid)
+		}
+		return
+	}
+	if err := SaveNativeAspectLockRuntime(vmDir, NativeAspectLockRuntime{PID: pid, CreatedAt: createdAt}); err != nil && log != nil {
+		_, _ = fmt.Fprintf(log, "Warning: save native aspect lock record: %v\n", err)
+	}
 }
 
 type SettingsState struct {
-	CPUs, Displays, SSHPort                                                    int
+	CPUs, Displays, SSHPort                                                     int
 	Memory, Resolution, GPU, DiskController, DiskCache, AudioBackend, GuestLang string
-	AutoResolution, Borderless, NestedVirt, Audio, Network                     bool
+	AutoResolution, LockAspectRatio, Borderless, NestedVirt, Audio, Network     bool
 }
 
 type SettingsOutcome struct {
@@ -235,8 +377,10 @@ func ApplyVMOptions(
 	live := cur.State == "running" || cur.State == "paused"
 	prevDisplay := ReadVMDisplay(cur.Directory)
 	cur.AutoResolution = prevDisplay.AutoResolution
+	cur.LockAspectRatio = prevDisplay.LockAspectRatio
 	nextDisplay := prevDisplay
 	nextDisplay.AutoResolution = AutoResolutionAfterSet(cur, opts)
+	nextDisplay.LockAspectRatio = LockAspectRatioAfterSet(cur, opts)
 	cur.Resolution = ConfiguredResolution(cur)
 	syncAutoResolution := nextDisplay.AutoResolution && opts.AutoResolution != nil
 	if syncAutoResolution {
@@ -305,32 +449,34 @@ func ApplyVMOptions(
 	}
 	if guestLangAfterSet && applyGuestLang != nil {
 		if err = applyGuestLang(cur); err != nil {
-			return buildSettingsOutcome(cur, opts, nextDisplay.AutoResolution, live), err
+			return buildSettingsOutcome(cur, opts, nextDisplay, live), err
 		}
 	}
-	return buildSettingsOutcome(cur, opts, nextDisplay.AutoResolution, live), nil
+	return buildSettingsOutcome(cur, opts, nextDisplay, live), nil
 }
 
-func buildSettingsOutcome(cur reims.VMDetail, applied reims.SetOpts, autoResolution, live bool) SettingsOutcome {
+func buildSettingsOutcome(cur reims.VMDetail, applied reims.SetOpts, nextDisplay VMDisplayConfig, live bool) SettingsOutcome {
 	before := SettingsState{
-		CPUs:           cur.CPUs,
-		Displays:       cur.Displays,
-		SSHPort:        cur.SSHPort,
-		Memory:         cur.Memory,
-		Resolution:     cur.Resolution,
-		GPU:            cur.GPU,
-		DiskController: cur.DiskController,
-		DiskCache:      cmp.Or(cur.DiskCache, "default"),
-		AudioBackend:   cmp.Or(cur.AudioBackend, "auto"),
-		GuestLang:      cmp.Or(cur.GuestLang, "en-US:0"),
-		AutoResolution: SupportsAutoResolution(cur.Graphics) && cur.AutoResolution,
-		Borderless:     cur.Borderless,
-		NestedVirt:     cur.NestedVirt,
-		Audio:          cur.Audio,
-		Network:        cur.Network,
+		CPUs:            cur.CPUs,
+		Displays:        cur.Displays,
+		SSHPort:         cur.SSHPort,
+		Memory:          cur.Memory,
+		Resolution:      cur.Resolution,
+		GPU:             cur.GPU,
+		DiskController:  cur.DiskController,
+		DiskCache:       cmp.Or(cur.DiskCache, "default"),
+		AudioBackend:    cmp.Or(cur.AudioBackend, "auto"),
+		GuestLang:       cmp.Or(cur.GuestLang, "en-US:0"),
+		AutoResolution:  SupportsAutoResolution(cur.Graphics) && cur.AutoResolution,
+		LockAspectRatio: SupportsAspectLock(cur.Graphics) && cur.LockAspectRatio,
+		Borderless:      cur.Borderless,
+		NestedVirt:      cur.NestedVirt,
+		Audio:           cur.Audio,
+		Network:         cur.Network,
 	}
 	after := before
-	after.AutoResolution = autoResolution
+	after.AutoResolution = nextDisplay.AutoResolution
+	after.LockAspectRatio = nextDisplay.LockAspectRatio
 	after.Memory = cmp.Or(applied.Memory, before.Memory)
 	after.GPU = cmp.Or(applied.GPU, before.GPU)
 	if dc := strings.ToLower(strings.TrimSpace(applied.DiskController)); dc != "" {

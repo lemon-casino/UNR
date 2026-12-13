@@ -212,7 +212,11 @@ func ValidateThemeCSSSafetyInDir(css, rootDir string) error {
 				}
 			}
 		case isCSSIdentStart(c) || c == '\\':
+			start := i
 			ident := strings.ToLower(readIdent())
+			if i == start {
+				return errors.New("invalid CSS escape in theme stylesheet")
+			}
 			if i < n && css[i] == '(' {
 				switch ident {
 				case "expression":
@@ -284,7 +288,11 @@ func validateImageSetArgs(
 				}
 			}
 		case isCSSIdentStart(c) || c == '\\':
+			start := *idx
 			fn := strings.ToLower(readIdent())
+			if *idx == start {
+				return errors.New("invalid CSS escape in theme stylesheet")
+			}
 			if *idx < n && css[*idx] == '(' {
 				switch fn {
 				case "url", "src":

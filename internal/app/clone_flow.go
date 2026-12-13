@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
+	"github.com/lemon-casino/UNR/internal/installer"
 	rt "github.com/lemon-casino/UNR/internal/runtime"
 	"github.com/lemon-casino/UNR/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -169,6 +172,17 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) (retErr error) {
 		Logs:           &logs,
 		Start:          false,
 	}
+	if installer.ShouldPrefetchBootAssets(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
+		if err := installer.EnsureCachedAssets(ctx, cfgCopy.XDGCacheDir(), installer.PinnedBootAssets, nil, nil); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			if errors.Is(err, context.Canceled) {
+				return err
+			}
+			a.emitLog(cloneName, "Boot asset pre-fetch skipped (reims-ctl will retry): "+err.Error())
+		}
+	}
 	if err := c.RegisterCoWClone(ctx, createOpts, w, w); err != nil {
 		return err
 	}
@@ -177,11 +191,15 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) (retErr error) {
 			a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone settings: %v", serr))
 		}
 	}
-	if src.GuestLang != "" || vmstart.HasSavedVMAffinity(src.Directory) || vmstart.ReadVMDisplay(src.Directory).AutoResolution {
+	srcDisplay := vmstart.ReadVMDisplay(src.Directory)
+	if src.GuestLang != "" || vmstart.HasSavedVMAffinity(src.Directory) || srcDisplay.AutoResolution || srcDisplay.LockAspectRatio {
 		if cloned, serr := c.Show(ctx, cloneName); serr == nil && cloned.Directory != "" {
-			if vmstart.ReadVMDisplay(src.Directory).AutoResolution {
-				if _, aerr := vmstart.SaveVMAutoResolution(cloned.Directory, true); aerr != nil {
-					a.emitLog(cloneName, fmt.Sprintf("Warning: could not copy auto resolution setting: %v", aerr))
+			if srcDisplay.AutoResolution || srcDisplay.LockAspectRatio {
+				if _, aerr := vmstart.SaveVMDisplay(cloned.Directory, vmstart.VMDisplayConfig{
+					AutoResolution:  srcDisplay.AutoResolution,
+					LockAspectRatio: srcDisplay.LockAspectRatio,
+				}); aerr != nil {
+					a.emitLog(cloneName, fmt.Sprintf("Warning: could not copy display settings: %v", aerr))
 				}
 			}
 			if src.GuestLang != "" {

@@ -433,5 +433,7 @@
   "imgMarketCreateVM": "New VM",
   "imgMarketPickCached": "Pick from downloaded Image Market ISOs",
   "imgMarketPickCachedMac": "Pick from downloaded macOS installers",
-  "imgMarketPickCachedEmpty": "No cached ISOs in Image Market yet"
+  "imgMarketPickCachedEmpty": "No cached ISOs in Image Market yet",
+  "lockAspectRatio": "Lock window aspect ratio",
+  "taskDataRootMigration": "Moving the data folder"
 }

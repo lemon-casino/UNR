@@ -16,7 +16,6 @@ import (
 	"github.com/lemon-casino/UNR/internal/driver/qemu"
 	"github.com/lemon-casino/UNR/internal/driver/reims"
 	"github.com/lemon-casino/UNR/internal/guesttools"
-	"github.com/lemon-casino/UNR/internal/i18n"
 	"github.com/lemon-casino/UNR/internal/networkmsg"
 	"github.com/lemon-casino/UNR/internal/packetbridge"
 	"github.com/lemon-casino/UNR/internal/plugin"
@@ -54,22 +53,6 @@ type networkControlClient interface {
 type vmNetworkLock struct {
 	mu   sync.Mutex
 	refs int
-}
-
-func (a *App) requireWritableDataRoot() error {
-	a.mu.Lock()
-	needsSetup := a.needsSetup
-	root := ""
-	loc := i18n.Auto
-	if a.cfg != nil {
-		root = strings.TrimSpace(a.cfg.DataRoot)
-		loc = a.cfg.Locale
-	}
-	a.mu.Unlock()
-	if needsSetup || root == "" {
-		return errors.New(i18n.T(i18n.EffectiveLocale(loc), "setup.err.empty"))
-	}
-	return nil
 }
 
 func (a *App) lockVMNetwork(name string) func() {

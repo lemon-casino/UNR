@@ -41,10 +41,17 @@ func resumeLocked(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, d
 	if err := prep.CheckNetworkPorts(d); err != nil {
 		return err
 	}
+	nativeAspectLock := vmstart.PrepareWindowAspectLock(prep.Client, d)
+	if d.State == "stopped" {
+		_ = vmstart.ClearNativeAspectLockRuntime(d.Directory)
+	}
 	fmt.Fprintf(os.Stderr, "Resuming %s from %s...\n", d.Name, reims.SuspendStateFileName)
 	startAt := time.Now()
 	if err := prep.ResumeSnapshot(ctx, d, rep, os.Stdout, os.Stderr); err != nil {
 		return err
+	}
+	if nativeAspectLock {
+		vmstart.RecordNativeAspectLock(d.Directory, os.Stderr)
 	}
 	if d.Network && d.Directory != "" {
 		vmstart.ApplySavedPortForwards(ctx, d.Directory, d.SSHPort, func(line string) {

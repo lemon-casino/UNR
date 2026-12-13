@@ -77,6 +77,7 @@ test('Static Guard (CRITICAL-1): lazy i18n domain keys are always backed by doma
     'optimizations.ts',
     // 仅由延迟加载的 AppSettingsPage、HostView、Setup 共用，自带 settings.gen 域注册。
     'hypervisor.ts',
+    'githubMirror.ts',
     'NpcapDependency.tsx',
     'VMNetworkSettings.tsx',
   ])

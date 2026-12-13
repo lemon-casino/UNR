@@ -19,6 +19,7 @@ import (
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
 	"github.com/lemon-casino/UNR/internal/installer"
+	"github.com/lemon-casino/UNR/internal/netproxy"
 	"github.com/lemon-casino/UNR/internal/opencore"
 	"github.com/lemon-casino/UNR/internal/plugin"
 	"github.com/lemon-casino/UNR/internal/qmp"
@@ -71,6 +72,10 @@ func run(args []string) (i18n.Locale, error) {
 	if *dataRootFlag != "" {
 		cfg.DataRoot = *dataRootFlag
 	}
+	netproxy.SetGitHubMirrorConfig(netproxy.GitHubMirrorConfig{
+		Enabled: cfg.GitHubMirrorEnabled,
+		URL:     cfg.GitHubMirrorURL,
+	})
 	// Same data-folder upgrade the GUI runs on startup.
 	if _, err := datamigrate.Run(cfg.DataRoot, version.Version); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
@@ -179,8 +184,7 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fmt.Printf("%-36s: %s/%s\n", i18n.T(loc, "doctor.os"), rep.OS, rep.Arch)
 	fmt.Printf("%-36s: %dC / %dT\n", i18n.T(loc, "doctor.cpu"), rep.PhysicalCores, rep.LogicalCPUs)
 	if rep.HasHybridCores {
-		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.pcores"), i18n.T(loc, "doctor.pcores.detail", rep.PCoreCount, rep.PCoreMaskHex, rep.PCoreLogicalCPUs))
-		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.ecores"), i18n.T(loc, "doctor.ecores.detail", rep.ECoreCount, rep.ECoreLogicalCPUs))
+		writeDoctorHybridCores(os.Stdout, loc, rep)
 	}
 	if rep.TotalRAMGB > 0 {
 		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.ram"), i18n.T(loc, "doctor.ram.detail", rep.TotalRAMGB, rep.AvailRAMGB))
@@ -261,6 +265,29 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 	}
 	return nil
+}
+
+func writeDoctorHybridCores(w io.Writer, loc i18n.Locale, rep host.Report) {
+	fmt.Fprintf(w, "%-36s: %s\n", i18n.T(loc, "doctor.pcores"), i18n.T(loc, "doctor.pcores.detail", rep.PCoreCount, rep.PCoreMaskHex, rep.PCoreLogicalCPUs))
+	if rep.ECoreCount > 0 || rep.LPECoreCount == 0 {
+		fmt.Fprintf(w, "%-36s: %s\n", i18n.T(loc, "doctor.ecores"), i18n.T(loc, "doctor.ecores.detail", rep.ECoreCount, rep.ECoreLogicalCPUs))
+	}
+	if rep.LPECoreCount > 0 {
+		fmt.Fprintf(w, "%-36s: %s\n", i18n.T(loc, "doctor.lpecores"), i18n.T(loc, "doctor.lpecores.detail", rep.LPECoreCount, lpeLogicalCPUs(rep)))
+	}
+}
+
+func lpeLogicalCPUs(rep host.Report) []int {
+	var cpus []int
+	for _, cpu := range rep.CPUTopology {
+		if cpu.Tier == "lpe" {
+			cpus = append(cpus, cpu.Index)
+		}
+	}
+	if len(cpus) == 0 && rep.NonLPEMask > 0 && rep.LogicalCPUs > 0 {
+		cpus = host.MaskToCPUs(host.AllCPUsMask(rep.LogicalCPUs)&^rep.NonLPEMask, rep.LogicalCPUs)
+	}
+	return cpus
 }
 
 func sameGPU(a, b *host.GPUInfo) bool {
@@ -1155,9 +1182,15 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		} else if removed != "" {
 			fmt.Fprintf(os.Stderr, "Removed unfinished directory from earlier interrupted create: %s\n", removed)
 		}
-		if installer.ShouldPrefetchOcBinaryData(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
-			if err := installer.EnsureCachedAsset(ctx, cfg.XDGCacheDir(), installer.OcBinaryDataAsset, nil, nil); err != nil {
-				fmt.Fprintf(os.Stderr, "OpenCore resource pre-fetch skipped (reims-ctl will retry): %v\n", err)
+		if installer.ShouldPrefetchBootAssets(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
+			if err := installer.EnsureCachedAssets(ctx, cfg.XDGCacheDir(), installer.PinnedBootAssets, nil, nil); err != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return ctxErr
+				}
+				if errors.Is(err, context.Canceled) {
+					return err
+				}
+				fmt.Fprintf(os.Stderr, "Boot asset pre-fetch skipped (reims-ctl will retry): %v\n", err)
 			}
 		}
 		if err := client.Create(ctx, opts, os.Stdout, os.Stderr); err != nil {
@@ -1317,6 +1350,16 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		}
 		if issues := reims.ValidateSetLocalized(setOpts, d, host.Inspect(cfg.DataRoot), loc); len(issues) > 0 {
 			return fmt.Errorf("%s", issues[0].Message)
+		}
+		if d.State != "running" && d.State != "paused" && setOpts.Graphics != "" && setOpts.Graphics != d.Graphics {
+			if installer.ShouldPrefetchBootAssets(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
+				if err := installer.EnsureCachedAssets(ctx, cfg.XDGCacheDir(), installer.PinnedOpenCoreAssets, nil, nil); err != nil {
+					if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+						return err
+					}
+					_, _ = fmt.Fprintf(os.Stderr, "Boot asset pre-fetch skipped (reims-ctl will retry): %v\n", err)
+				}
+			}
 		}
 		_, err = vmstart.ApplyVMOptions(ctx, client, d, setOpts, os.Stdout, os.Stderr, host.ConnectedDisplays, func(locked reims.VMDetail) error {
 			live := locked.State == "running" || locked.State == "paused"

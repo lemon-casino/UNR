@@ -162,11 +162,7 @@ func List(cfg *config.Config) ([]Installed, error) {
 		}
 		dir := filepath.Join(cfg.RuntimesDir(), e.Name())
 		if m, err := readManifest(filepath.Join(dir, "manifest.json")); err == nil {
-			commit := m.Commit
-			if commit == "" {
-				commit = e.Name()
-			}
-			kind := m.EffectiveKind()
+			commit, kind := manifestIdentity(m, e.Name(), "")
 			out = append(out, Installed{
 				Kind:     kind,
 				Commit:   commit,
@@ -190,13 +186,8 @@ func List(cfg *config.Config) ([]Installed, error) {
 			if err != nil {
 				continue
 			}
-			commit := m.Commit
-			if commit == "" {
-				commit = sub.Name()
-			}
-			kind := m.EffectiveKind()
+			commit, kind := manifestIdentity(m, sub.Name(), e.Name())
 			if m.Kind == "" {
-				kind = e.Name()
 				m.Kind = kind
 			}
 			out = append(out, Installed{
@@ -254,6 +245,9 @@ func Remove(cfg *config.Config, commit string) (*Installed, error) {
 		return nil, err
 	}
 	defer release()
+	if err := RecoverReplacementsLocked(cfg.RuntimesDir()); err != nil && !errors.Is(err, ErrAmbiguousReplacement) {
+		return nil, err
+	}
 	// Activation takes the same directory lock. Include any selection published
 	// while this process waited, and leave both runtimes intact upon read errors.
 	current := *cfg
@@ -299,13 +293,42 @@ func Remove(cfg *config.Config, commit string) (*Installed, error) {
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, fmt.Errorf("refusing to remove directory outside runtimes root: %s", match.Dir)
 	}
-	staging := fmt.Sprintf("%s.%d.tmp", dirAbs, time.Now().UnixNano())
+	backupDir := dirAbs + replaceBackupSuffix
+	var backupStaging string
+	dirCommit := filepath.Base(dirAbs)
+	subdirKind := ""
+	if parentRel := filepath.Dir(rel); parentRel != "." {
+		subdirKind = filepath.Base(parentRel)
+	}
+	if bm, ok := readRegularRuntimeManifest(backupDir); ok {
+		bCommit, bKind := manifestIdentity(bm, dirCommit, subdirKind)
+		if bCommit == match.Commit && strings.EqualFold(bKind, match.Kind) {
+			backupStaging = fmt.Sprintf("%s.backup-%d.tmp", dirAbs, time.Now().UnixNano())
+			if err := os.Rename(backupDir, backupStaging); err != nil {
+				return nil, fmt.Errorf("%w: %v", ErrRuntimeInUse, err)
+			}
+		}
+	}
+	staging := fmt.Sprintf("%s.remove-%d.tmp", dirAbs, time.Now().UnixNano())
 	if err := os.Rename(dirAbs, staging); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRuntimeInUse, err)
+		var rbErr error
+		if backupStaging != "" {
+			rbErr = os.Rename(backupStaging, backupDir)
+		}
+		return nil, errors.Join(fmt.Errorf("%w: %v", ErrRuntimeInUse, err), rbErr)
 	}
 	if err := os.RemoveAll(staging); err != nil {
-		_ = os.Rename(staging, dirAbs)
-		return nil, fmt.Errorf("%w: %v", ErrRuntimeInUse, err)
+		rb1 := os.Rename(staging, dirAbs)
+		var rb2 error
+		if backupStaging != "" {
+			rb2 = os.Rename(backupStaging, backupDir)
+		}
+		return nil, errors.Join(fmt.Errorf("%w: %v", ErrRuntimeInUse, err), rb1, rb2)
+	}
+	if backupStaging != "" {
+		if err := os.RemoveAll(backupStaging); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrRuntimeInUse, err)
+		}
 	}
 	return match, nil
 }
@@ -492,6 +515,13 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 			return nil, err
 		}
 	}
+	spec, registered := DefaultKindRegistry().Get(kind)
+	if !registered {
+		spec = KindSpec{Kind: kind, Builtin: IsBuiltinKind(kind)}
+	}
+	if err := validateKindRequiredFiles(bundleDir, spec, registered); err != nil {
+		return nil, err
+	}
 	finalDir := filepath.Join(cfg.RuntimesDir(), m.Commit)
 	if kind != DefaultKind {
 		kindDir := filepath.Join(cfg.RuntimesDir(), kind)
@@ -505,7 +535,10 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 		return nil, err
 	}
 	defer release()
-	if err := replaceRuntimeDirectory(bundleDir, finalDir); err != nil {
+	if err := RecoverReplacementsLocked(cfg.RuntimesDir()); err != nil && !errors.Is(err, ErrAmbiguousReplacement) {
+		return nil, err
+	}
+	if err := replaceRuntimeDirectory(bundleDir, finalDir, m.Commit, kind); err != nil {
 		return nil, err
 	}
 	return &Installed{
@@ -532,17 +565,49 @@ func lockRuntimeDirectoriesContext(ctx context.Context, runtimesDir string) (fun
 
 // replaceRuntimeDirectory publishes an already verified bundle. The caller
 // holds the runtime directory lock. List ignores the backup's .tmp suffix.
-func replaceRuntimeDirectory(bundleDir, finalDir string) error {
-	backupDir := finalDir + ".replace.tmp"
+func replaceRuntimeDirectory(bundleDir, finalDir, wantCommit, wantKind string) error {
+	backupDir := finalDir + replaceBackupSuffix
+	dirCommit := filepath.Base(finalDir)
+	subdirKind := ""
+	if wantKind != "" && !strings.EqualFold(wantKind, DefaultKind) {
+		subdirKind = filepath.Base(filepath.Dir(finalDir))
+	}
 	_, finalErr := os.Lstat(finalDir)
 	hadRuntime := finalErr == nil
 	if !hadRuntime && !errors.Is(finalErr, os.ErrNotExist) {
 		return fmt.Errorf("inspect installed runtime: %w", finalErr)
 	}
+	if hadRuntime {
+		if tm, ok := readRegularRuntimeManifest(finalDir); ok {
+			tCommit, tKind := manifestIdentity(tm, dirCommit, subdirKind)
+			if (wantCommit != "" && tCommit != wantCommit) || (wantKind != "" && !strings.EqualFold(tKind, wantKind)) {
+				return fmt.Errorf("refusing to replace runtime target %s belonging to %s/%s while installing %s/%s", finalDir, tKind, tCommit, wantKind, wantCommit)
+			}
+		}
+	}
 
+	preservedBackup := false
+	brokenAside := ""
 	if _, err := os.Lstat(backupDir); err == nil {
+		bm, validBackup := readRegularRuntimeManifest(backupDir)
+		if !validBackup {
+			return fmt.Errorf("refusing to overwrite unidentified runtime backup path %s", backupDir)
+		}
+		bCommit, bKind := manifestIdentity(bm, dirCommit, subdirKind)
+		if (wantCommit != "" && bCommit != wantCommit) || (wantKind != "" && !strings.EqualFold(bKind, wantKind)) {
+			return fmt.Errorf("refusing to overwrite runtime backup %s belonging to %s/%s while installing %s/%s", backupDir, bKind, bCommit, wantKind, wantCommit)
+		}
 		if hadRuntime {
-			if err := os.RemoveAll(backupDir); err != nil {
+			finalMan, validFinal := isValidActivatedRuntimeDir(finalDir, dirCommit, subdirKind)
+			fCommit, fKind := manifestIdentity(finalMan, dirCommit, subdirKind)
+			if !validFinal || (wantCommit != "" && fCommit != wantCommit) || (wantKind != "" && !strings.EqualFold(fKind, wantKind)) {
+				brokenAside = fmt.Sprintf("%s.broken-%d.tmp", finalDir, time.Now().UnixNano())
+				if err := os.Rename(finalDir, brokenAside); err != nil {
+					return fmt.Errorf("move damaged runtime target aside: %w", err)
+				}
+				preservedBackup = true
+				hadRuntime = false
+			} else if err := os.RemoveAll(backupDir); err != nil {
 				return fmt.Errorf("clean previous runtime backup: %w", err)
 			}
 		} else {
@@ -566,29 +631,18 @@ func replaceRuntimeDirectory(bundleDir, finalDir string) error {
 			if restoreErr := os.Rename(backupDir, finalDir); restoreErr != nil {
 				return errors.Join(activateErr, fmt.Errorf("restore previous runtime from %s: %w", backupDir, restoreErr))
 			}
+		} else if brokenAside != "" {
+			_ = os.Rename(brokenAside, finalDir)
 		}
 		return activateErr
 	}
-	if hadRuntime {
+	if hadRuntime || preservedBackup {
 		_ = os.RemoveAll(backupDir)
 	}
+	if brokenAside != "" {
+		_ = os.RemoveAll(brokenAside)
+	}
 	return nil
-}
-
-// isSafeRuntimeSegment guards filepath.Join + os.RemoveAll against manifest
-// path traversal in kind or commit (M6).
-func isSafeRuntimeSegment(s string) bool {
-	if len(s) == 0 || len(s) > 64 || strings.Contains(s, "..") {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
-		if !ok {
-			return false
-		}
-	}
-	return true
 }
 
 func readManifest(path string) (Manifest, error) {

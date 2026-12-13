@@ -449,6 +449,16 @@ func TestHelperProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	case "start":
+		if badGPU := os.Getenv("REIMS_TEST_CTL_START_FAIL_GPU"); badGPU != "" {
+			gpu, err := os.ReadFile(gpuFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gpu) == badGPU {
+				fmt.Fprintln(os.Stderr, os.Getenv("REIMS_TEST_CTL_START_FAIL_LINE"))
+				os.Exit(1)
+			}
+		}
 	default:
 		t.Fatalf("unexpected ctl command %q", args)
 	}
@@ -667,4 +677,78 @@ func TestDiskImportAndCoWArgs(t *testing.T) {
 	if cmp != "convert -p -f qcow2 -O qcow2 -o "+wantOpts+" disk.qcow2 disk.compact.tmp" {
 		t.Fatalf("BuildCompactDiskArgs = %q", cmp)
 	}
+}
+
+func TestStartWithCompatStaleDriverStoreManifestStillOnDisk(t *testing.T) {
+	const name = "macOS test"
+	const oldPath = "C:/Windows/System32/DriverStore/FileRepository/iigd_dch.inf_amd64_010a7b33a54cb65d/igvk64.json"
+	const newPath = "C:/Windows/System32/DriverStore/FileRepository/iigd_dch.inf_amd64_413e993a06fd9302/igvk64.json"
+	const fatalLine = "reims-vgpu: fatal: rt-refused-vulkan: vkCreateInstance failed: Unable to find a Vulkan driver"
+	intel := host.GPUInfo{Kind: host.GPUIntegrated, VulkanICD: newPath, VulkanVersion: "1.4.0", Compat: host.GPUCompatSupported}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("rebinds lingering DriverStore manifest after vkCreateInstance driver-not-found", func(t *testing.T) {
+		dir := t.TempDir()
+		gpuFile := filepath.Join(dir, "gpu")
+		if err := os.WriteFile(gpuFile, []byte(oldPath), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var notes []string
+		client := Client{
+			Binary: binary,
+			Env: append(os.Environ(),
+				"REIMS_TEST_CTL_DIR="+dir,
+				"REIMS_TEST_CTL_GRAPHICS=reims-vgpu",
+				"REIMS_TEST_CTL_STATE=stopped",
+				"REIMS_TEST_CTL_START_FAIL_GPU="+oldPath,
+				"REIMS_TEST_CTL_START_FAIL_LINE="+fatalLine,
+			),
+			Locale:   i18n.EnUS,
+			statFile: func(string) (os.FileInfo, error) { return nil, nil },
+			probeGPUs: func() []host.GPUInfo {
+				return []host.GPUInfo{intel}
+			},
+		}
+		if err := client.StartWithCompat(t.Context(), name, nil, nil, func(msg string) { notes = append(notes, msg) }); err != nil {
+			t.Fatalf("StartWithCompat() error = %v, want nil after rebind retry", err)
+		}
+		gotGPU, err := os.ReadFile(gpuFile)
+		if err != nil || string(gotGPU) != newPath {
+			t.Fatalf("saved GPU = %q, err = %v, want %q", gotGPU, err, newPath)
+		}
+		if len(notes) != 1 || !strings.Contains(notes[0], newPath) {
+			t.Fatalf("notes = %q, want rebind note mentioning %q", notes, newPath)
+		}
+	})
+
+	t.Run("keeps explicit GPU selection when icdDriverNotFound has no unique successor", func(t *testing.T) {
+		dir := t.TempDir()
+		gpuFile := filepath.Join(dir, "gpu")
+		if err := os.WriteFile(gpuFile, []byte(oldPath), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		client := Client{
+			Binary: binary,
+			Env: append(os.Environ(),
+				"REIMS_TEST_CTL_DIR="+dir,
+				"REIMS_TEST_CTL_GRAPHICS=reims-vgpu",
+				"REIMS_TEST_CTL_STATE=stopped",
+				"REIMS_TEST_CTL_START_FAIL_GPU="+oldPath,
+				"REIMS_TEST_CTL_START_FAIL_LINE="+fatalLine,
+			),
+			Locale:    i18n.EnUS,
+			statFile:  func(string) (os.FileInfo, error) { return nil, nil },
+			probeGPUs: func() []host.GPUInfo { return []host.GPUInfo{intel, intel} },
+		}
+		if err := client.StartWithCompat(t.Context(), name, nil, nil, nil); err == nil {
+			t.Fatal("StartWithCompat() succeeded unexpectedly without a unique DriverStore successor")
+		}
+		gotGPU, err := os.ReadFile(gpuFile)
+		if err != nil || string(gotGPU) != oldPath {
+			t.Fatalf("saved GPU = %q, err = %v, want unchanged %q", gotGPU, err, oldPath)
+		}
+	})
 }

@@ -26,6 +26,7 @@ type Client struct {
 	Env              []string
 	Locale           i18n.Locale
 	DisplayFixedMode bool
+	WindowAspectLock bool
 
 	imagesDir   string
 	registryDir string
@@ -39,6 +40,7 @@ func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 		Binary:           installed.ReimsCtlPath(),
 		Env:              rt.BuildChildEnv(cfg, installed),
 		DisplayFixedMode: installed.Manifest.HasCapability("display-fixed-mode"),
+		WindowAspectLock: installed.Manifest.HasCapability(rt.WindowAspectLockCapability),
 	}
 	if cfg != nil {
 		c.Locale = cfg.Locale
@@ -114,6 +116,8 @@ type VMDetail struct {
 	Displays               int    `json:"displays"`
 	Resolution             string `json:"resolution"`
 	AutoResolution         bool   `json:"auto_resolution"`
+	LockAspectRatio        bool   `json:"lock_aspect_ratio"`
+	NativeWindowAspectLock bool   `json:"native_window_aspect_lock,omitempty"`
 	GPU                    string `json:"gpu"`
 	HasOpenCore            bool   `json:"has_opencore"`
 	HasInstaller           bool   `json:"has_installer"`
@@ -207,9 +211,10 @@ type SetOpts struct {
 	Displays       int      `json:"displays,omitempty"`
 	DiskController string   `json:"disk_controller,omitempty"`
 	DiskCache      string   `json:"disk_cache,omitempty"`
-	Resolution     string   `json:"resolution,omitempty"`
-	AutoResolution *bool    `json:"auto_resolution,omitempty"`
-	Borderless     *bool    `json:"borderless,omitempty"`
+	Resolution      string   `json:"resolution,omitempty"`
+	AutoResolution  *bool    `json:"auto_resolution,omitempty"`
+	LockAspectRatio *bool    `json:"lock_aspect_ratio,omitempty"`
+	Borderless      *bool    `json:"borderless,omitempty"`
 	Capture        *bool    `json:"capture,omitempty"`
 	GPU            string   `json:"gpu,omitempty"`
 	Logs           *bool    `json:"logs,omitempty"`

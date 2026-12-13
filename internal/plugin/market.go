@@ -247,7 +247,7 @@ func NewMarketClient(opts MarketClientOptions) *MarketClient {
 	hc := opts.HTTPClient
 	if hc == nil {
 		hc = &http.Client{
-			Transport:     netproxy.NewTransport(),
+			Transport:     netproxy.WrapRoundTripper(netproxy.NewTransport()),
 			Timeout:       20 * time.Second,
 			CheckRedirect: checkRedirect,
 		}
@@ -255,7 +255,7 @@ func NewMarketClient(opts MarketClientOptions) *MarketClient {
 	dc := opts.DownloadClient
 	if dc == nil {
 		dc = &http.Client{
-			Transport:     netproxy.NewTransport(),
+			Transport:     netproxy.WrapRoundTripper(netproxy.NewTransport()),
 			CheckRedirect: checkRedirect,
 		}
 	}

@@ -23,7 +23,6 @@ import (
 	"github.com/lemon-casino/UNR/internal/host"
 	"github.com/lemon-casino/UNR/internal/i18n"
 	"github.com/lemon-casino/UNR/internal/imagemarket"
-	"github.com/lemon-casino/UNR/internal/installer"
 	"github.com/lemon-casino/UNR/internal/installguide"
 	"github.com/lemon-casino/UNR/internal/mcp"
 	"github.com/lemon-casino/UNR/internal/netproxy"
@@ -97,6 +96,7 @@ type App struct {
 	selectionMu           sync.Mutex // keeps a GUI selection in its data root across UAC
 	cfg                   *config.Config
 	transitions           map[string]string
+	stoppingVMs           map[string]int
 	pendingChanges        map[string][]PendingChange
 	rebootWatchers        map[string]rebootWatcherEntry
 	nextWatcherID         uint64
@@ -117,6 +117,7 @@ type App struct {
 	trayMgr               *tray.Manager
 	allowQuit             bool
 	quitMode              string
+	migratingData         bool
 	vmStarts              sync.WaitGroup
 	lastVMs               []reims.VMListItem
 	lastVMsAt             time.Time     // when pollVMs last refreshed lastVMs; zero = stale
@@ -154,11 +155,17 @@ type App struct {
 	vmClosePrompts        sync.Map
 	displayHost            vmDisplayHost
 	displayPlacements      sync.Map
-	fullscreenHotkey       host.FullscreenHotkeyService
-	fullscreenSyncMu       sync.Mutex
-	fullscreenTargets      fullscreenHotkeyTargetCache
-	fullscreenShuttingDown bool
-	windowIconWatchers     sync.Map
+	fullscreenHotkey            host.FullscreenHotkeyService
+	fullscreenSyncMu            sync.Mutex
+	fullscreenTargets           fullscreenHotkeyTargetCache
+	fullscreenShuttingDown      bool
+	aspectLock                  host.AspectLockService
+	aspectLockSyncMu            sync.Mutex
+	aspectLockStarting          map[string]*bool
+	nativeAspectLocks           map[string]nativeAspectLock
+	aspectLockResolutions       map[string]cachedAspectLockResolution
+	aspectLockProcessCreateTime func(uint32) (int64, bool)
+	windowIconWatchers          sync.Map
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -196,6 +203,7 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 		uiHealth:       uiHealthState{windowHidden: launch.Background},
 		displayHost:    vmDisplayHost{displays: host.ConnectedDisplays, move: host.MoveProcessWindowToDisplay},
 	}
+	a.syncGitHubMirrorLocked()
 	return a, Lifecycle{
 		OnStartup:              a.startup,
 		OnBeforeClose:          a.beforeClose,
@@ -226,7 +234,13 @@ func (a *App) startup(ctx context.Context) {
 	a.stopPoll = cancel
 	a.mu.Lock()
 	startupRoot := a.cfg.DataRoot
+	runtimesDir := a.cfg.RuntimesDir()
 	a.mu.Unlock()
+	if startupRoot != "" {
+		if recErr := rt.RecoverReplacements(runtimesDir); recErr != nil {
+			a.emitLog("app", "Recover runtime replacements: "+recErr.Error())
+		}
+	}
 	if strings.TrimSpace(os.Getenv("REIMS_CTL_CONFIG_DIR")) == "" {
 		a.relocateRegisteredVMs(startupRoot, "")
 	}
@@ -236,6 +250,7 @@ func (a *App) startup(ctx context.Context) {
 	a.initShortcutBridge()
 	a.initDragDropBridge()
 	a.syncFullscreenHotkeyTargets()
+	a.syncAspectLockTargets()
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
 	// With one, their plugins own them, and a plugin switched off stays off.
 	a.mu.Lock()
@@ -311,6 +326,7 @@ func (a *App) shutdown(ctx context.Context) {
 	a.fullscreenShuttingDown = true
 	a.mu.Unlock()
 	a.fullscreenHotkey.Close()
+	a.aspectLock.Close()
 	if ib != nil {
 		ib.Close()
 	}
@@ -473,9 +489,11 @@ func (a *App) pollVMs(ctx context.Context) {
 			return !ok
 		})
 		gt := a.guestTools
+		sampledAt := time.Now()
 		a.lastVMs = append([]reims.VMListItem(nil), vms...)
-		a.lastVMsAt = time.Now()
+		a.lastVMsAt = sampledAt
 		a.mu.Unlock()
+		a.observeNativeAspectLocks(vms, sampledAt)
 		prunePinnedPIDs(pinnedPIDs, vms)
 		prunePinnedPIDs(guideCheckedPIDs, vms)
 		guideMgr := a.getInstallGuideManager()
@@ -521,6 +539,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		a.syncShortcutTargets(macShortcutTargets)
 		a.syncDragDropTargets(imeTargets)
 		a.syncFullscreenHotkeyTargets()
+		a.syncAspectLockTargets()
 		a.applyRunningVMWindowIcons(ctx, vms)
 		if tm != nil {
 			effLoc := i18n.EffectiveLocale(loc)
@@ -901,7 +920,7 @@ func (a *App) populateVMDetail(d *reims.VMDetail, epoch uint64) {
 	a.populateGuestLangDetail(d)
 	a.populateSuspendDetail(d)
 	populateNestedVirtDetail(d)
-	d.AutoResolution = vmstart.SupportsAutoResolution(d.Graphics) && vmstart.ReadVMDisplay(d.Directory).AutoResolution
+	a.populateMacOSDisplaySettings(d, 0, time.Now())
 }
 
 func populateNestedVirtDetail(d *reims.VMDetail) {
@@ -1188,6 +1207,9 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 	setup := a.needsSetup
 	a.mu.Unlock()
 	loc := i18n.EffectiveLocale(prev.Locale)
+	if err := a.requireWritableDataRoot(); err != nil && !setup {
+		return err
+	}
 	if err := a.checkDataRootSwitch(loc); err != nil {
 		return err
 	}
@@ -1275,6 +1297,8 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 		nextCfg.FullscreenHotkeyEnabled = cur.FullscreenHotkeyEnabled
 		nextCfg.FullscreenHotkey = cur.FullscreenHotkey
 		nextCfg.EnableHypervisorSwitch = cur.EnableHypervisorSwitch
+		nextCfg.GitHubMirrorEnabled = cur.GitHubMirrorEnabled
+		nextCfg.GitHubMirrorURL = cur.GitHubMirrorURL
 	} else {
 		// Preserve independent preference saves in the destination during UAC.
 		nextCfg, err = config.LoadExisting(cfgPath)
@@ -1292,6 +1316,7 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 
 	a.mu.Lock()
 	a.cfg = nextCfg
+	a.syncGitHubMirrorLocked()
 	if a.guestTools != nil {
 		a.guestTools.SetHostDNSConfig(a.hostDNSConfigLocked())
 	}
@@ -1303,9 +1328,14 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 
 	if changed {
 		a.relocateRegisteredVMs(dir, prev.DataRoot)
+		a.mu.Lock()
+		a.nativeAspectLocks = nil
+		a.aspectLockResolutions = nil
+		a.mu.Unlock()
 		a.resetDataRootCaches()
 	}
 	a.syncFullscreenHotkeyTargets()
+	a.syncAspectLockTargets()
 	if changed {
 		a.reloadPlugins()
 		a.wakePoll()
@@ -1598,6 +1628,9 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 		}
 	}
 	w := vmstart.LineWriter(func(line string) { a.emitLog(opts.Name, line) })
+	if cur.State != "running" && cur.State != "paused" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
+		a.prefetchOpenCoreAssetsForVM(context.Background(), opts.Name)
+	}
 	outcome, applyErr := vmstart.ApplyVMOptions(context.Background(), c, cur, opts, w, w, a.displayProvider().displays, func(locked reims.VMDetail) error {
 		live := locked.State == "running" || locked.State == "paused"
 		if lang := strings.TrimSpace(opts.GuestLang); lang != "" && lang != locked.GuestLang {
@@ -1615,7 +1648,35 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 		}
 		return nil
 	})
-	if diffs := pendingVMSettingsChanges(outcome, opts); len(diffs) > 0 {
+	if applyErr != nil {
+		a.emitLog(opts.Name, "Set error: "+applyErr.Error())
+		if diffs := pendingVMSettingsChanges(outcome, opts, false, false, false); len(diffs) > 0 {
+			a.mu.Lock()
+			a.pendingChanges[opts.Name] = mergePendingChanges(a.pendingChanges[opts.Name], diffs)
+			if len(a.pendingChanges[opts.Name]) == 0 {
+				delete(a.pendingChanges, opts.Name)
+			}
+			a.mu.Unlock()
+		}
+		if outcome.Valid {
+			a.emitStateChanged()
+		}
+		return applyErr
+	}
+	a.mu.Lock()
+	_, aspectLockStarting := a.aspectLockStarting[opts.Name]
+	nativeAspectLock := false
+	if outcome.Valid && outcome.Running && outcome.Before.LockAspectRatio != outcome.After.LockAspectRatio {
+		if aspectLockStarting {
+			a.aspectLockStarting[opts.Name] = &outcome.After.LockAspectRatio
+		} else {
+			nativeAspectLock = a.nativeAspectLockedLocked(opts.Name, cur.Directory, "running", 0, time.Now())
+		}
+	}
+	a.mu.Unlock()
+	activeAspectLocks := a.syncAspectLockTargets()
+	clientSnapActive := activeAspectLocks[opts.Name]
+	if diffs := pendingVMSettingsChanges(outcome, opts, nativeAspectLock, aspectLockStarting, clientSnapActive); len(diffs) > 0 {
 		a.mu.Lock()
 		a.pendingChanges[opts.Name] = mergePendingChanges(a.pendingChanges[opts.Name], diffs)
 		if len(a.pendingChanges[opts.Name]) == 0 {
@@ -1623,13 +1684,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 		}
 		a.mu.Unlock()
 	}
-	if applyErr != nil {
-		a.emitLog(opts.Name, "Set error: "+applyErr.Error())
-		if outcome.Valid {
-			a.emitStateChanged()
-		}
-		return applyErr
-	}
+	a.wakePoll()
 	if opts.SSHPort != nil && *opts.SSHPort > 0 && *opts.SSHPort != cur.SSHPort {
 		a.SyncManagedSSHConfigPort(opts.Name, *opts.SSHPort)
 	}
@@ -1642,7 +1697,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 	return nil
 }
 
-func pendingVMSettingsChanges(outcome vmstart.SettingsOutcome, opts reims.SetOpts) []PendingChange {
+func pendingVMSettingsChanges(outcome vmstart.SettingsOutcome, opts reims.SetOpts, nativeAspectLock, aspectLockStarting, clientSnapActive bool) []PendingChange {
 	if !outcome.Valid || !outcome.Running {
 		return nil
 	}
@@ -1667,10 +1722,20 @@ func pendingVMSettingsChanges(outcome vmstart.SettingsOutcome, opts reims.SetOpt
 		{opts.SSHPort != nil, PendingChange{Field: "ssh_port", From: strconv.Itoa(before.SSHPort), To: strconv.Itoa(after.SSHPort)}},
 		{strings.TrimSpace(opts.GuestLang) != "", PendingChange{Field: "guest_lang", From: before.GuestLang, To: after.GuestLang}},
 	}
-	out := make([]PendingChange, 0, len(candidates))
+	out := make([]PendingChange, 0, len(candidates)+1)
 	for _, item := range candidates {
 		if item.touched || !noPendingChange(item.change) {
 			out = append(out, item.change)
+		}
+	}
+	if !aspectLockStarting && (opts.LockAspectRatio != nil || before.LockAspectRatio != after.LockAspectRatio) {
+		switch {
+		case nativeAspectLock:
+			out = append(out, newPendingAspectLock(after.LockAspectRatio))
+		case clientSnapActive:
+			out = append(out, PendingChange{Field: "lock_aspect_ratio", From: "false", To: "false"})
+		default:
+			out = append(out, PendingChange{Field: "lock_aspect_ratio", From: "false", To: strconv.FormatBool(after.LockAspectRatio)})
 		}
 	}
 	return out
@@ -1759,11 +1824,14 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 	a.mu.Unlock()
 
 	go func() {
+		restarted := false
 		defer func() {
 			cancel()
 			a.mu.Lock()
-			if cur, ok := a.rebootWatchers[name]; ok && cur.id == myID {
-				delete(a.rebootWatchers, name)
+			if !restarted {
+				if cur, ok := a.rebootWatchers[name]; ok && cur.id == myID {
+					delete(a.rebootWatchers, name)
+				}
 			}
 			a.mu.Unlock()
 		}()
@@ -1783,8 +1851,9 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		}
 		a.mu.Lock()
 		tr := a.transitions[name]
+		stopping := a.stoppingVMs[name] > 0
 		a.mu.Unlock()
-		if tr == "stopping" || tr == "suspending" {
+		if stopping || tr == "stopping" || tr == "suspending" {
 			return
 		}
 
@@ -1863,10 +1932,28 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		if watchCtx.Err() != nil {
 			return
 		}
-		if err := a.StartVM(name); err != nil {
+		started, err := a.startColdRebootVM(watchCtx, myID, name)
+		if err != nil && watchCtx.Err() == nil {
 			a.emitLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
 		}
+		restarted = started
 	}()
+}
+
+func (a *App) startColdRebootVM(watchCtx context.Context, watcherID uint64, name string) (bool, error) {
+	a.mu.Lock()
+	watcher, watching := a.rebootWatchers[name]
+	tr := a.transitions[name]
+	valid := watchCtx.Err() == nil && watching && watcher.id == watcherID && a.stoppingVMs[name] == 0 &&
+		tr != "stopping" && tr != "suspending"
+	a.mu.Unlock()
+	if !valid {
+		return false, nil
+	}
+	if err := a.StartVM(name); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // stripLegacyManagedExtraArgs removes lemon-unr internally managed QEMU arg
@@ -2049,14 +2136,19 @@ func (a *App) StartVM(name string) (retErr error) {
 	}
 
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
-	if err := vmstart.PrepareColdStartDisplay(context.Background(), c, &curDetail, rep.Displays, w); err != nil {
+	nativeAspectLock, err := vmstart.PrepareColdStartDisplay(context.Background(), c, &curDetail, rep.Displays, w)
+	if err != nil {
 		a.emitLog(name, "Start error: "+err.Error())
 		return err
 	}
 	if prep.Runtime.Manifest.HasCapability("client-window-close") {
 		c.Env = append(c.Env, vmCloseRequestEnv(name)...)
 	}
+	if curDetail.State == "stopped" {
+		_ = vmstart.ClearNativeAspectLockRuntime(curDetail.Directory)
+	}
 
+	a.beginAspectLockLaunch(name)
 	a.mu.Lock()
 	a.transitions[name] = "starting"
 	delete(a.pendingChanges, name)
@@ -2069,6 +2161,7 @@ func (a *App) StartVM(name string) (retErr error) {
 	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
 		a.emitLog(name, msg)
 	}); err != nil {
+		a.finishAspectLockLaunch(name, false, err)
 		a.stopPacketBridge(name)
 		a.mu.Lock()
 		delete(a.transitions, name)
@@ -2077,6 +2170,10 @@ func (a *App) StartVM(name string) (retErr error) {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		return err
 	}
+	if nativeAspectLock {
+		vmstart.RecordNativeAspectLock(curDetail.Directory, w)
+	}
+	a.finishAspectLockLaunch(name, nativeAspectLock, nil)
 	if qmpAddr != "" && mgr == nil {
 		a.watchWin10ColdReboot(name, qmpAddr)
 	}
@@ -2131,13 +2228,22 @@ func (a *App) stopVM(ctx context.Context, c *reims.Client, name string, flags ..
 		return err
 	}
 	defer release()
-	a.cancelRebootWatcher(name)
-	a.stopPacketBridge(name)
-	stopVMMonitor(name)
 	a.mu.Lock()
 	mgr := a.pluginMgr
+	if a.stoppingVMs == nil {
+		a.stoppingVMs = make(map[string]int)
+	}
+	a.stoppingVMs[name]++
 	a.transitions[name] = "stopping"
 	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.stoppingVMs[name]--
+		if a.stoppingVMs[name] <= 0 {
+			delete(a.stoppingVMs, name)
+		}
+		a.mu.Unlock()
+	}()
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMBeforeStop, plugin.VMEventPayload{
 			VMName:   name,
@@ -2154,8 +2260,11 @@ func (a *App) stopVM(ctx context.Context, c *reims.Client, name string, flags ..
 		delete(a.transitions, name)
 		a.mu.Unlock()
 		a.emitLog(name, "Stop error: "+err.Error())
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		return err
 	}
+	a.cancelRebootWatcher(name)
+	stopVMMonitor(name)
 	a.stopPacketBridge(name)
 	a.mu.Lock()
 	gt := a.guestTools
@@ -2250,9 +2359,6 @@ func (a *App) DeleteVM(name string, keepFiles bool) (retErr error) {
 	c, err := a.client()
 	if err != nil {
 		return err
-	}
-	if det, serr := c.Show(a.baseCtx(), name); serr == nil && det.Directory != "" {
-		_ = installer.SecureRemoveProvisionImage(det.Directory)
 	}
 	return a.deleteVM(name, keepFiles, c.Delete, c.List)
 }

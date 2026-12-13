@@ -151,20 +151,22 @@ func downloadAppUpdate(ctx context.Context, info version.UpdateInfo, dir string,
 // starts it, and quits this window. The new window waits for this process to
 // exit before it opens. Running VMs are not touched.
 func (a *App) InstallAppUpdate() error {
+	return a.installAppUpdate(selfupdate.Install)
+}
+
+func (a *App) installAppUpdate(install func(exe, target, newExe string, keepOld bool, args []string) (bool, error)) error {
 	if err := a.updateSupported(); err != nil {
 		return err
 	}
 	appUpdateReady.Lock()
+	defer appUpdateReady.Unlock()
 	ver, path, want := appUpdateReady.version, appUpdateReady.path, appUpdateReady.sha256
-	appUpdateReady.Unlock()
 	if path == "" {
 		return a.updateErr("err.update_not_ready")
 	}
 	// The file sat in the data folder since the download: check it again.
 	if got, err := fetch.FileSHA256(path); err != nil || !strings.EqualFold(got, want) {
-		appUpdateReady.Lock()
 		appUpdateReady.path = ""
-		appUpdateReady.Unlock()
 		return a.updateErr("err.update_changed")
 	}
 
@@ -177,29 +179,44 @@ func (a *App) InstallAppUpdate() error {
 	}
 	// A file still named after a release takes the new release's name.
 	a.mu.Lock()
+	if a.allowQuit || a.quitMode != "" {
+		loc := i18n.EnUS
+		if a.cfg != nil && a.cfg.Locale != "" {
+			loc = a.cfg.Locale
+		}
+		a.mu.Unlock()
+		return errors.New(i18n.T(loc, "quitInProgress"))
+	}
+	a.quitMode = "update"
 	channel := version.ChannelStable
 	if a.cfg != nil {
 		channel = version.NormalizeChannel(a.cfg.AppUpdateChannel)
 	}
 	a.mu.Unlock()
 	target := selfupdate.Target(exe, filepath.Base(path))
-	if err := selfupdate.SwapWithOptions(exe, target, path, version.KeepsPreviousInstall(channel)); err != nil {
-		return err
-	}
-	a.emitLog("app", fmt.Sprintf("Installed update %s at %s; restarting", ver, target))
 
 	a.uiHealth.mu.Lock()
 	hidden := a.uiHealth.windowHidden
 	a.uiHealth.mu.Unlock()
 	args := cli.WindowArgs{Background: hidden, WaitPID: uint32(os.Getpid())}.Args()
-	if err := selfupdate.Launch(target, args); err != nil {
-		a.emitLog("app", "Could not start the updated Lemon-UNR: "+err.Error())
-		return a.updateErr("err.update_relaunch")
+	started, err := install(exe, target, path, version.KeepsPreviousInstall(channel), args)
+	if err != nil {
+		a.emitLog("app", "Update: "+err.Error())
 	}
+	if !started {
+		a.mu.Lock()
+		if a.quitMode == "update" {
+			a.quitMode = ""
+		}
+		a.mu.Unlock()
+		return err
+	}
+	appUpdateReady.version, appUpdateReady.path, appUpdateReady.sha256 = "", "", ""
+	a.emitLog("app", fmt.Sprintf("Started update %s at %s", ver, target))
 	// Return to the frontend first, then quit for real (not to the tray).
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		a.QuitApp()
+		a.finishUpdateQuit()
 	}()
 	return nil
 }

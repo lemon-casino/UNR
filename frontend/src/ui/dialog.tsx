@@ -9,12 +9,13 @@ interface ConfirmDialogProps {
   description: string
   cancelLabel: string
   confirmLabel: string
+  tone?: 'danger' | 'neutral'
   onCancel: () => void
   onConfirm: () => void
   children?: React.ReactNode
 }
 
-export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ title, description, cancelLabel, confirmLabel, onCancel, onConfirm, children }) => {
+export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ title, description, cancelLabel, confirmLabel, tone = 'danger', onCancel, onConfirm, children }) => {
   const prevFocusRef = React.useRef<HTMLElement | null>(
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -39,7 +40,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ title, description
           </div>
           <div className="dialog-foot">
             <Alert.Cancel asChild><Button>{cancelLabel}</Button></Alert.Cancel>
-            <Alert.Action asChild><Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button></Alert.Action>
+            <Alert.Action asChild><Button variant={tone === 'neutral' ? 'primary' : 'danger'} onClick={onConfirm}>{confirmLabel}</Button></Alert.Action>
           </div>
         </Alert.Content>
       </Alert.Portal>

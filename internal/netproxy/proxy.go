@@ -1,6 +1,7 @@
 package netproxy
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/url"
@@ -39,9 +40,42 @@ func NewTransport() *http.Transport {
 	return tr
 }
 
-// NewClient returns an http.Client using NewTransport.
+// NewClient returns an http.Client using NewTransport wrapped with optional
+// GitHub mirror rewriting.
 func NewClient() *http.Client {
-	return &http.Client{Transport: NewTransport()}
+	return &http.Client{Transport: WrapRoundTripper(NewTransport())}
+}
+
+type idleReadConn struct {
+	net.Conn
+	idle time.Duration
+}
+
+func (c *idleReadConn) Read(p []byte) (int, error) {
+	if c.idle > 0 {
+		_ = c.Conn.SetReadDeadline(time.Now().Add(c.idle))
+	}
+	return c.Conn.Read(p)
+}
+
+// NewIdleHTTPClient returns an http.Client with a per-read idle timeout and
+// optional GitHub mirror rewriting so slow but steadily progressing downloads
+// are never killed by a fixed total body deadline.
+func NewIdleHTTPClient(idle time.Duration) *http.Client {
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	tr := NewTransport()
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dialer.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &idleReadConn{Conn: conn, idle: idle}, nil
+	}
+	tr.TLSHandshakeTimeout = 30 * time.Second
+	if idle > 0 {
+		tr.ResponseHeaderTimeout = idle
+	}
+	return &http.Client{Transport: WrapRoundTripper(tr)}
 }
 
 // parseWindowsProxyServer parses Windows Internet Settings ProxyServer values:

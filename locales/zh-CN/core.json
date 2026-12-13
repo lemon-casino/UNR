@@ -433,5 +433,7 @@
   "imgMarketCreateVM": "新建虚拟机",
   "imgMarketPickCached": "选择镜像市场已下载的 ISO",
   "imgMarketPickCachedMac": "选择镜像市场已下载的安装镜像",
-  "imgMarketPickCachedEmpty": "镜像市场暂无已下载的此类 ISO"
+  "imgMarketPickCachedEmpty": "镜像市场暂无已下载的此类 ISO",
+  "lockAspectRatio": "锁定窗口宽高比",
+  "taskDataRootMigration": "正在迁移数据目录"
 }

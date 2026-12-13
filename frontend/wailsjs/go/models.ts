@@ -1429,6 +1429,8 @@ export namespace config {
 	    sync_host_memory_smbios?: boolean;
 	    host_dns_mode?: string;
 	    host_dns_doh_url?: string;
+	    github_mirror_enabled?: boolean;
+	    github_mirror_url?: string;
 	    shortcut_remap?: ShortcutRemapConfig;
 	    fullscreen_hotkey_enabled?: boolean;
 	    fullscreen_hotkey?: string;
@@ -1454,6 +1456,8 @@ export namespace config {
 	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];
 	        this.host_dns_mode = source["host_dns_mode"];
 	        this.host_dns_doh_url = source["host_dns_doh_url"];
+	        this.github_mirror_enabled = source["github_mirror_enabled"];
+	        this.github_mirror_url = source["github_mirror_url"];
 	        this.shortcut_remap = this.convertValues(source["shortcut_remap"], ShortcutRemapConfig);
 	        this.fullscreen_hotkey_enabled = source["fullscreen_hotkey_enabled"];
 	        this.fullscreen_hotkey = source["fullscreen_hotkey"];
@@ -2115,6 +2119,36 @@ export namespace installer {
 
 export namespace netproxy {
 	
+	export class GitHubMirrorConfig {
+	    enabled: boolean;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitHubMirrorConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.url = source["url"];
+	    }
+	}
+	export class GitHubMirrorTestResult {
+	    host: string;
+	    status_code: number;
+	    elapsed_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitHubMirrorTestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.status_code = source["status_code"];
+	        this.elapsed_ms = source["elapsed_ms"];
+	    }
+	}
 	export class HostProxyStatus {
 	    detected: boolean;
 	    source: string;
@@ -3549,6 +3583,7 @@ export namespace reims {
 	    disk_cache?: string;
 	    resolution?: string;
 	    auto_resolution?: boolean;
+	    lock_aspect_ratio?: boolean;
 	    borderless?: boolean;
 	    capture?: boolean;
 	    gpu?: string;
@@ -3579,6 +3614,7 @@ export namespace reims {
 	        this.disk_cache = source["disk_cache"];
 	        this.resolution = source["resolution"];
 	        this.auto_resolution = source["auto_resolution"];
+	        this.lock_aspect_ratio = source["lock_aspect_ratio"];
 	        this.borderless = source["borderless"];
 	        this.capture = source["capture"];
 	        this.gpu = source["gpu"];
@@ -3658,6 +3694,8 @@ export namespace reims {
 	    displays: number;
 	    resolution: string;
 	    auto_resolution: boolean;
+	    lock_aspect_ratio: boolean;
+	    native_window_aspect_lock?: boolean;
 	    gpu: string;
 	    has_opencore: boolean;
 	    has_installer: boolean;
@@ -3719,6 +3757,8 @@ export namespace reims {
 	        this.displays = source["displays"];
 	        this.resolution = source["resolution"];
 	        this.auto_resolution = source["auto_resolution"];
+	        this.lock_aspect_ratio = source["lock_aspect_ratio"];
+	        this.native_window_aspect_lock = source["native_window_aspect_lock"];
 	        this.gpu = source["gpu"];
 	        this.has_opencore = source["has_opencore"];
 	        this.has_installer = source["has_installer"];

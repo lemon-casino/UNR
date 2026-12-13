@@ -963,6 +963,17 @@ func extractPluginZip(archivePath, destDir string) error {
 		if totalWritten > maxZipTotalBytes {
 			return errors.New("plugin zip exceeds maximum total extracted size")
 		}
+		// os.Create applies 0666 &^ umask, so an entry that ships as 0755 in the
+		// archive is created without its execute bits. Sidecar drivers have to stay
+		// executable, so restore execute bits while keeping owner read/write (so
+		// Windows never marks 0555 entries read-only) and stripping group/world
+		// write bits.
+		if mode := f.Mode(); mode&0o111 != 0 {
+			safeMode := (mode.Perm() & 0o755) | 0o600
+			if err := os.Chmod(target, safeMode); err != nil {
+				return fmt.Errorf("restore permissions for plugin zip entry %s: %w", f.Name, err)
+			}
+		}
 	}
 	return nil
 }

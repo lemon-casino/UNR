@@ -1,6 +1,6 @@
 import * as Alert from '@radix-ui/react-alert-dialog'
 import { Activity, Check, CircleAlert, Copy, Cpu, Eye, EyeOff, FolderPlus, HardDrive, Info, Keyboard, LucideIcon, Monitor, Plus, Shuffle, Trash2, Wrench } from 'lucide-react'
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import { I18nKey, parseAppError, t } from '../i18n'
 import {
@@ -27,11 +27,13 @@ import {
   sshCommand,
 } from '../lib/format'
 import {
+  aspectLockHintKey,
   buildResolutionOptions,
   buildSettingsSaveDiff,
   countChangedSettingsFields,
   deriveSettingsResolutionState,
   expandTouchedSettingsFields,
+  isImmediateAspectLockOnlySave,
   normalizeResolution,
   reconcileSettingsFormOnBaseChange,
   resolveCustomResBlur,
@@ -83,6 +85,7 @@ const FIELD_CAT: Record<Field, Cat> = {
   auto_resolution: 'display',
   displays: 'display',
   borderless: 'display',
+  lock_aspect_ratio: 'display',
   disk_controller: 'storage',
   disk_cache: 'storage',
   network: 'storage',
@@ -160,6 +163,7 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
     resolution: detail.resolution,
     auto_resolution: !!detail.auto_resolution,
     borderless: detail.borderless,
+    lock_aspect_ratio: !!detail.lock_aspect_ratio,
     ...(detail.capture_supported ? { capture: detail.capture } : {}),
     gpu: icd ?? (detail.gpu || 'auto'),
     logs: detail.logs,
@@ -181,6 +185,7 @@ interface Props {
   host: HostReport
   fixedModeSupported?: boolean
   diskCacheSupported?: boolean
+  aspectLockSupported?: boolean
   optimizations?: Optimization[]
   running: boolean
   onCopy?: (text: string) => void
@@ -193,10 +198,10 @@ interface Props {
   onHostChanged?: () => void
   onToast: (toast: ToastInput) => void
   onClose: () => void
-  onSaved: () => void
+  onSaved: (immediate?: boolean) => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fixedModeSupported = false, diskCacheSupported = false, optimizations, running, onCopy, onTypeText, typingBusy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onToast, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fixedModeSupported = false, diskCacheSupported = false, aspectLockSupported = false, optimizations, running, onCopy, onTypeText, typingBusy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onToast, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -867,7 +872,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
     }
   }
 
+  const saveSessionRef = useRef(0)
+  useLayoutEffect(() => () => { ++saveSessionRef.current }, [vmIdentity])
+
   const handleSave = async () => {
+    const generation = saveSessionRef.current
     if (busy || displayBusyRef.current || tzRequests.isWriting(detail.name) || changed.length === 0 || localBlock) return
     setErr('')
     setIssues([])
@@ -875,18 +884,29 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
     try {
       const diff = buildSettingsSaveDiff(detail.name, changed, form, base)
       const iss = await api.ValidateSet(diff)
+      if (generation !== saveSessionRef.current) return
       if (iss && iss.length > 0) {
         setIssues(iss)
         const first = iss.map((i) => FIELD_CAT[i.field as Field]).find(Boolean)
         if (first) setCat(first)
         return
       }
+      const immediate = isImmediateAspectLockOnlySave({
+        changedFields: changed,
+        running,
+        nativeActive: detail.native_window_aspect_lock,
+      })
       await api.ApplyVMSettings(diff)
-      onSaved()
+      if (generation !== saveSessionRef.current) {
+        onToast({ kind: 'ok', title: tr(running && !immediate ? 'toastSavedNextStart' : 'toastSaved') })
+        onHostChanged?.()
+        return
+      }
+      onSaved(immediate)
     } catch (e) {
-      setErr(parseAppError(e).summary)
+      if (generation === saveSessionRef.current) setErr(parseAppError(e).summary)
     } finally {
-      setBusy(false)
+      if (generation === saveSessionRef.current) setBusy(false)
     }
   }
 
@@ -1339,6 +1359,26 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
           title={tr('fullscreenLaunch')}
           desc={form.borderless ? tr('fullscreenDecoupledHint') : tr('fullscreenLaunchHint')}
           control={<Switch label={tr('fullscreenLaunch')} checked={!!form.borderless} onChange={toggleBorderless} />}
+        />
+        <SetRow
+          {...rowProps('lock_aspect_ratio')}
+          title={tr('lockAspectRatio')}
+          desc={tr(
+            aspectLockHintKey({
+              running,
+              runtimeSupported: aspectLockSupported,
+              nativeActive: detail.native_window_aspect_lock,
+            }),
+          )}
+          disabled={!vgpu}
+          reason={tr('gpuSvgaReason')}
+          control={
+            <Switch
+              label={tr('lockAspectRatio')}
+              checked={vgpu && !!form.lock_aspect_ratio}
+              onChange={(lock_aspect_ratio) => set({ lock_aspect_ratio })}
+            />
+          }
         />
         <SetRow
           {...rowProps('resolution')}
@@ -1862,7 +1902,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, fi
         disabled={busy}
         stagedDirty={changed.length > 0}
         onBusy={setBusy}
-        onSaved={onSaved}
+        onSaved={() => onSaved()}
       />
       <SetGroup title={tr('catNetwork')}>
         <SetRow

@@ -78,13 +78,20 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	st := plugin.ReadState(cfg.DataRoot)
 	prep.SkipWHPXFallback = !builtin.CoreSettingOnInState(st, builtin.SettingWHPXFallback)
 	prep.Prepare(ctx, name, rep, &d)
-	if err := vmstart.PrepareColdStartDisplay(vmstart.WithPrimaryDisplayOnly(ctx), prep.Client, &d, rep.Displays, os.Stderr); err != nil {
+	nativeAspectLock, err := vmstart.PrepareColdStartDisplay(vmstart.WithPrimaryDisplayOnly(ctx), prep.Client, &d, rep.Displays, os.Stderr)
+	if err != nil {
 		return err
+	}
+	if d.State == "stopped" {
+		_ = vmstart.ClearNativeAspectLockRuntime(d.Directory)
 	}
 	if err := prep.Client.StartWithCompat(ctx, name, os.Stdout, os.Stderr, func(msg string) {
 		fmt.Fprintln(os.Stderr, msg)
 	}); err != nil {
 		return err
+	}
+	if nativeAspectLock {
+		vmstart.RecordNativeAspectLock(d.Directory, os.Stderr)
 	}
 	if d.Network && d.Directory != "" {
 		vmstart.ApplySavedPortForwards(ctx, d.Directory, d.SSHPort, func(line string) {

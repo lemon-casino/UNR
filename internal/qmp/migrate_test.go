@@ -14,6 +14,15 @@ import (
 	"time"
 )
 
+func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgress func(MigrateProgress), seal func(*Conn) error) error {
+	return suspendFile(ctx, c, vmstatePath, true, onProgress, seal)
+}
+
+func cancelIncompleteSuspend(ctx context.Context, c *Conn) bool {
+	outcome, _ := reconcileSuspend(ctx, c, true, false)
+	return outcome == suspendOutcomeIncomplete
+}
+
 func TestSuspendToFileRequiresSeal(t *testing.T) {
 	if err := SuspendToFile(context.Background(), SocketPath(t.TempDir()), t.TempDir(), "state", nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "seal callback") {

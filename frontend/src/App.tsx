@@ -225,6 +225,7 @@ export const App: React.FC = () => {
   })
 
   const [logsOpen, setLogsOpen] = useState(false)
+  const [logResetRequest, setLogResetRequest] = useState(0)
   const [logTab, setLogTab] = useState<LogTab>('app')
   const [logLines, setLogLines] = useState<LogLine[]>([])
   const [serialLog, setSerialLog] = useState('')
@@ -423,6 +424,7 @@ export const App: React.FC = () => {
   const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
   const fixedModeSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'display-fixed-mode') ?? false
   const diskCacheSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'win32-native-aio') ?? false
+  const aspectLockSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'window-aspect-lock') ?? false
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
   const canSuspend = state?.can_suspend ?? false
   const fullscreenHotkey = state?.config.fullscreen_hotkey_enabled
@@ -677,7 +679,10 @@ export const App: React.FC = () => {
       rawDetail: parsed.rawDetail,
       detailsLabel: tr('errRawDetailsToggle'),
       copyDetailsLabel: tr('errCopyDetails'),
-      action: { label: tr('viewLogs'), onClick: () => openLogs('app') },
+      action: { label: tr('viewLogs'), onClick: () => {
+        setLogResetRequest((request) => request + 1)
+        openLogs('app')
+      } },
     })
   }
 
@@ -1633,6 +1638,7 @@ export const App: React.FC = () => {
         {!showSetup && (
           <LogPanel
             locale={locale}
+            resetRequest={logResetRequest}
             open={logsOpen}
             onToggle={toggleLogs}
             tab={selectedVM ? logTab : 'app'}
@@ -1731,6 +1737,7 @@ export const App: React.FC = () => {
               host={state.host}
               fixedModeSupported={fixedModeSupported}
               diskCacheSupported={diskCacheSupported}
+              aspectLockSupported={aspectLockSupported}
               optimizations={state.optimizations}
               running={targetRunning}
               onCopy={copy}
@@ -1742,9 +1749,9 @@ export const App: React.FC = () => {
               onHostChanged={refreshSettingsDetail}
               onToast={toasts.push}
               onClose={() => setSettingsDetail(null)}
-              onSaved={() => {
+              onSaved={(immediate) => {
                 setSettingsDetail(null)
-                toasts.push({ kind: 'ok', title: tr(targetRunning ? 'toastSavedNextStart' : 'toastSaved') })
+                toasts.push({ kind: 'ok', title: tr(targetRunning && !immediate ? 'toastSavedNextStart' : 'toastSaved') })
                 refresh()
               }}
             />

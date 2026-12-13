@@ -20,7 +20,8 @@ const (
 	// KindQemuVirtio is the built-in VirtIO-GPU (Venus + VirGL) runtime kind for non-macOS VMs.
 	KindQemuVirtio = "qemu-virtio"
 	// DefaultRuntimeAPI is the baseline CLI/output contract version for built-in runtimes.
-	DefaultRuntimeAPI = "1.0.0"
+	DefaultRuntimeAPI          = "1.0.0"
+	WindowAspectLockCapability = "window-aspect-lock"
 )
 
 // IsBuiltinKind reports whether kind is one of the official built-in runtime kinds.

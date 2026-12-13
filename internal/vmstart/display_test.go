@@ -197,7 +197,7 @@ func TestPrepareColdStartDisplayHonorsVMExtraEnvScreens(t *testing.T) {
 		Resolution: "3200x2000",
 	}
 	c := &reims.Client{DisplayFixedMode: true}
-	if err := PrepareColdStartDisplay(WithPrimaryDisplayOnly(context.Background()), c, &cur, displays, nil); err != nil {
+	if _, err := PrepareColdStartDisplay(WithPrimaryDisplayOnly(context.Background()), c, &cur, displays, nil); err != nil {
 		t.Fatalf("PrepareColdStartDisplay: %v", err)
 	}
 	if cur.Resolution != "3200x2000" {

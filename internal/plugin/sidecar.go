@@ -251,6 +251,7 @@ func (s *SidecarSupervisor) spawnInstance(ctx context.Context) (*sidecarInstance
 		err := cmd.Wait()
 		rpcConn.Close()
 		job.Close()
+		<-rpcConn.WriterDone()
 		close(inst.exited)
 		s.onInstanceExit(inst, err)
 	}()
@@ -512,19 +513,44 @@ func (s *SidecarSupervisor) terminateInstance(inst *sidecarInstance) {
 	if inst == nil {
 		return
 	}
-	_ = inst.rpc.Notify(context.Background(), "plugin/shutdown", nil)
-	_ = inst.stdin.Close()
+	const gracePeriod = 800 * time.Millisecond
+	const reapReserve = time.Second
+	end := time.Now().Add(gracePeriod + reapReserve)
+	total, cancelTotal := context.WithDeadline(context.Background(), end)
+	defer cancelTotal()
+	grace, cancelGrace := context.WithDeadline(total, end.Add(-reapReserve))
+	defer cancelGrace()
+
+	_ = inst.rpc.Notify(grace, "plugin/shutdown", nil)
+	_ = inst.rpc.FinishWrites(grace)
+	stdinClosed := false
 	select {
-	case <-inst.exited:
-	case <-time.After(800 * time.Millisecond):
-		inst.job.Close()
+	case <-inst.rpc.WriterDone():
+		if inst.stdin != nil {
+			_ = inst.stdin.Close()
+			stdinClosed = true
+		}
 		select {
 		case <-inst.exited:
-		case <-time.After(1 * time.Second):
+			return
+		case <-grace.Done():
 		}
+	case <-grace.Done():
 	}
-	inst.job.Close()
 	inst.rpc.Close()
+	inst.job.Close()
+	if inst.job == nil && inst.cmd != nil && inst.cmd.Process != nil {
+		_ = inst.cmd.Process.Kill()
+	}
+	if !stdinClosed && inst.stdin != nil {
+		// On Windows (Go #64482), closing StdinPipe while writeLoop is blocked
+		// in WriteFile can block until the child exits; close asynchronously.
+		go func(w io.Closer) { _ = w.Close() }(inst.stdin)
+	}
+	select {
+	case <-inst.exited:
+	case <-total.Done():
+	}
 }
 
 // NotifyIfRunning sends a fire-and-forget JSON-RPC notification only when the

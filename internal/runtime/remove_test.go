@@ -117,7 +117,7 @@ func TestReplaceRuntimeInUseWindows(t *testing.T) {
 	}
 	defer locked.Close()
 
-	err = replaceRuntimeDirectory(bundleDir, finalDir)
+	err = replaceRuntimeDirectory(bundleDir, finalDir, "", "")
 	if !errors.Is(err, ErrRuntimeInUse) {
 		t.Fatalf("want ErrRuntimeInUse, got %v", err)
 	}
@@ -134,7 +134,7 @@ func TestReplaceRuntimeRecoversBackupAndRollsBack(t *testing.T) {
 	finalDir := filepath.Join(root, "installed")
 	backup := finalDir + ".replace.tmp"
 	writeFakeRuntime(t, backup, Manifest{SchemaVersion: 2, Commit: "original"})
-	if err := replaceRuntimeDirectory(filepath.Join(root, "missing-bundle"), finalDir); err == nil {
+	if err := replaceRuntimeDirectory(filepath.Join(root, "missing-bundle"), finalDir, "", ""); err == nil {
 		t.Fatal("activation with a missing bundle succeeded")
 	}
 	manifest, err := readManifest(filepath.Join(finalDir, "manifest.json"))

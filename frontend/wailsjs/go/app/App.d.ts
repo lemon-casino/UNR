@@ -13,6 +13,7 @@ import {config} from '../models';
 import {runtime} from '../models';
 import {installer} from '../models';
 import {http} from '../models';
+import {netproxy} from '../models';
 
 export function AddVMPortForward(arg1:string,arg2:vmstart.PortForwardRule):Promise<app.VMNetworkStatus>;
 
@@ -111,6 +112,8 @@ export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
 export function GetDefenderExclusionCommand():Promise<string>;
 
 export function GetFullscreenHotkey():Promise<app.FullscreenHotkeyStatus>;
+
+export function GetGitHubMirrorConfig():Promise<netproxy.GitHubMirrorConfig>;
 
 export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSStatus>;
 
@@ -230,6 +233,8 @@ export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
 
 export function ListSnapshots(arg1:string):Promise<Array<reims.DiskSnapshot>>;
 
+export function MigrateDataRoot(arg1:string):Promise<void>;
+
 export function OpenADBTerminal(arg1:string):Promise<void>;
 
 export function OpenImageRoot():Promise<void>;
@@ -322,6 +327,8 @@ export function SetEnableHypervisorSwitch(arg1:boolean):Promise<void>;
 
 export function SetFullscreenHotkey(arg1:app.FullscreenHotkeyConfig):Promise<app.FullscreenHotkeyStatus>;
 
+export function SetGitHubMirrorConfig(arg1:netproxy.GitHubMirrorConfig):Promise<void>;
+
 export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
 
 export function SetGuestToolsHostDNS(arg1:string,arg2:boolean):Promise<void>;
@@ -387,6 +394,8 @@ export function SuspendVM(arg1:string):Promise<void>;
 export function SyncManagedSSHConfigPort(arg1:string,arg2:number):Promise<boolean>;
 
 export function SyncVMADBTimezone(arg1:string):Promise<app.ADBToolsStatus>;
+
+export function TestGitHubMirror(arg1:netproxy.GitHubMirrorConfig):Promise<netproxy.GitHubMirrorTestResult>;
 
 export function TestHostDNS(arg1:guesttools.HostDNSConfig):Promise<guesttools.HostDNSTestResult>;
 

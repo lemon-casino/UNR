@@ -58,6 +58,7 @@ import {
   parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
 } from '../lib/format'
 import { hasVisibleDialog } from '../lib/dialogState'
+import { canShowMacOSRestorePoints } from '../lib/restorePoints'
 import { useVMStats } from '../lib/vmStats'
 import { ADBOrientation, ADBProbeResult, ADBToolsStatus, DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, SSHProbeResult, VMDetail, VMThumbnail } from '../types'
 import { api } from '../wails'
@@ -732,8 +733,7 @@ export const VMPage: React.FC<Props> = ({
   }
 
   // Offline qcow2 restore points (snapshot_flow.go)
-  const isQcow2 = !!detail && /\.qcow2$/i.test(detail.disk ?? '')
-  const showSnapshots = !!detail && !detail.has_installer && !detail.recovery_mode && isQcow2
+  const showSnapshots = canShowMacOSRestorePoints(detail)
   const [snapshots, setSnapshots] = useState<DiskSnapshot[]>([])
   const [creatingSnap, setCreatingSnap] = useState(false)
   const [snapDraft, setSnapDraft] = useState('')
