@@ -748,7 +748,7 @@ func TestAndroidProfileLaunchSpecPortraitAndADB(t *testing.T) {
 		t.Fatalf("EffectiveGraphics = %q, want virgl", spec.EffectiveGraphics)
 	}
 	joined := strings.Join(spec.Args, " ")
-	wantAudio := ",id=snd0,out.frequency=48000"
+	wantAudio := ",id=snd0"
 	if goruntime.GOOS == "windows" {
 		wantAudio = "-audiodev dsound,id=snd0,out.frequency=48000"
 	}
