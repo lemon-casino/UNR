@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -60,6 +61,18 @@ func TestInstallAppUpdateGuards(t *testing.T) {
 	cfg := config.Default()
 	cfg.Locale = i18n.EnUS
 	a := &App{cfg: cfg}
+
+	if runtime.GOOS == "linux" {
+		t.Setenv("APPIMAGE", "")
+		if err := a.InstallAppUpdate(); err == nil || !strings.Contains(err.Error(), "AppImage") {
+			t.Fatalf("non-AppImage Linux install should refuse self-update: got %v", err)
+		}
+		fakeAppImage := filepath.Join(t.TempDir(), "lemon-unr.AppImage")
+		if err := os.WriteFile(fakeAppImage, []byte("appimage"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("APPIMAGE", fakeAppImage)
+	}
 
 	appUpdateReady.Lock()
 	appUpdateReady.version, appUpdateReady.path, appUpdateReady.sha256 = "", "", ""

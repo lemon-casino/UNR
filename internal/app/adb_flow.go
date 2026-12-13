@@ -80,33 +80,45 @@ type ADBActionResult struct {
 	Message string `json:"message,omitempty"`
 }
 
+func winJoin(parts ...string) string {
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.ReplaceAll(strings.TrimSpace(p), "/", `\`)
+		p = strings.TrimRight(p, `\`)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, `\`)
+}
+
 func adbCandidatePaths(getenv func(string) string, goos string) []string {
 	var raw []string
 	if goos == "windows" {
 		if v := strings.TrimSpace(getenv("ANDROID_HOME")); v != "" {
-			raw = append(raw, filepath.Join(v, "platform-tools", "adb.exe"))
+			raw = append(raw, winJoin(v, "platform-tools", "adb.exe"))
 		}
 		if v := strings.TrimSpace(getenv("ANDROID_SDK_ROOT")); v != "" {
-			raw = append(raw, filepath.Join(v, "platform-tools", "adb.exe"))
+			raw = append(raw, winJoin(v, "platform-tools", "adb.exe"))
 		}
 		if v := strings.TrimSpace(getenv("LOCALAPPDATA")); v != "" {
 			raw = append(raw,
-				filepath.Join(v, "Android", "Sdk", "platform-tools", "adb.exe"),
-				filepath.Join(v, "Microsoft", "WinGet", "Links", "adb.exe"),
+				winJoin(v, "Android", "Sdk", "platform-tools", "adb.exe"),
+				winJoin(v, "Microsoft", "WinGet", "Links", "adb.exe"),
 			)
 		}
 		if v := strings.TrimSpace(getenv("USERPROFILE")); v != "" {
 			raw = append(raw,
-				filepath.Join(v, "AppData", "Local", "Android", "Sdk", "platform-tools", "adb.exe"),
-				filepath.Join(v, "platform-tools", "adb.exe"),
-				filepath.Join(v, "scoop", "shims", "adb.exe"),
+				winJoin(v, "AppData", "Local", "Android", "Sdk", "platform-tools", "adb.exe"),
+				winJoin(v, "platform-tools", "adb.exe"),
+				winJoin(v, "scoop", "shims", "adb.exe"),
 			)
 		}
 		if v := strings.TrimSpace(getenv("ProgramData")); v != "" {
-			raw = append(raw, filepath.Join(v, "chocolatey", "bin", "adb.exe"))
+			raw = append(raw, winJoin(v, "chocolatey", "bin", "adb.exe"))
 		}
 		if v := strings.TrimSpace(getenv("ProgramFiles")); v != "" {
-			raw = append(raw, filepath.Join(v, "Android", "platform-tools", "adb.exe"))
+			raw = append(raw, winJoin(v, "Android", "platform-tools", "adb.exe"))
 		}
 		raw = append(raw,
 			`C:\platform-tools\adb.exe`,
@@ -131,10 +143,14 @@ func adbCandidatePaths(getenv func(string) string, goos string) []string {
 	seen := make(map[string]bool, len(raw))
 	out := make([]string, 0, len(raw))
 	for _, p := range raw {
-		clean := filepath.Clean(p)
+		clean := p
 		key := clean
 		if goos == "windows" {
+			clean = winJoin(p)
 			key = strings.ToLower(clean)
+		} else {
+			clean = filepath.Clean(p)
+			key = clean
 		}
 		if seen[key] {
 			continue

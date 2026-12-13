@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -560,7 +561,7 @@ func TestInspectAndImportExternalLinuxVMFolder(t *testing.T) {
 
 func TestBuildLaunchSpecDiskCacheDisplayOptionsAndEmptyTray(t *testing.T) {
 	root := t.TempDir()
-	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "win32-native-aio", "ovmf-x64"}, true)
+	cfg, inst := setupFakeVirtioRuntime(t, root, []string{"virtio-gpu-venus", "win32-native-aio", "linux-native-aio", "ovmf-x64"}, true)
 	vmDir := filepath.Join(cfg.QemuVMsDir(), "fedora-tuned")
 	_ = os.MkdirAll(vmDir, 0o755)
 	_ = os.WriteFile(filepath.Join(vmDir, defaultDisk), []byte("qcow2"), 0o644)
@@ -676,8 +677,12 @@ func TestBuildLaunchSpecBorderlessAndHiDPIDefaultResolution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildLaunchSpec borderless: %v", err)
 	}
-	if specFS.Env["SDL_WINDOWS_DPI_AWARENESS"] != "permonitorv2" {
-		t.Fatalf("SDL_WINDOWS_DPI_AWARENESS = %q, want permonitorv2", specFS.Env["SDL_WINDOWS_DPI_AWARENESS"])
+	if goruntime.GOOS == "windows" {
+		if specFS.Env["SDL_WINDOWS_DPI_AWARENESS"] != "permonitorv2" {
+			t.Fatalf("SDL_WINDOWS_DPI_AWARENESS = %q, want permonitorv2", specFS.Env["SDL_WINDOWS_DPI_AWARENESS"])
+		}
+	} else if got := specFS.Env["SDL_WINDOWS_DPI_AWARENESS"]; got != "" {
+		t.Fatalf("non-Windows host should not set SDL_WINDOWS_DPI_AWARENESS, got %q", got)
 	}
 	joinedFS := strings.Join(specFS.Args, " ")
 	if !strings.Contains(joinedFS, "xres=2560,yres=1440") || !strings.Contains(joinedFS, "-full-screen") {
@@ -743,12 +748,16 @@ func TestAndroidProfileLaunchSpecPortraitAndADB(t *testing.T) {
 		t.Fatalf("EffectiveGraphics = %q, want virgl", spec.EffectiveGraphics)
 	}
 	joined := strings.Join(spec.Args, " ")
+	wantAudio := ",id=snd0,out.frequency=48000"
+	if goruntime.GOOS == "windows" {
+		wantAudio = "-audiodev dsound,id=snd0,out.frequency=48000"
+	}
 	for _, want := range []string{
 		"-device virtio-vga-gl,xres=720,yres=1280",
 		"-display sdl,gl=on",
 		"-device virtio-tablet-pci",
 		"hostfwd=tcp:127.0.0.1:5555-:5555",
-		"-audiodev dsound,id=snd0,out.frequency=48000",
+		wantAudio,
 		"-device virtio-sound-pci,audiodev=snd0",
 		"-object iothread,id=io0",
 		"drive=hd0,bootindex=1,iothread=io0",

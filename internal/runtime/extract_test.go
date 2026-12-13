@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 
@@ -86,14 +87,22 @@ func TestInstallFromArchiveTarZstPureGo(t *testing.T) {
 
 	ctlBody := "fake-reims-ctl-binary"
 	qemuBody := "fake-qemu-binary"
+	ctlRel := "bin/reims-ctl"
+	qemuRel := "qemu/bin/qemu-system-x86_64"
+	bundleName := "reims-runtime-linux-x64-3731afd"
+	if goruntime.GOOS == "windows" {
+		ctlRel += ".exe"
+		qemuRel += ".exe"
+		bundleName = "reims-runtime-win-x64-3731afd"
+	}
 	m := Manifest{
 		SchemaVersion: 2,
-		Name:          "reims-runtime-win-x64",
+		Name:          bundleName,
 		Commit:        "3731afd",
 		BuiltAt:       "2026-11-29T00:00:00Z",
 		SHA256: map[string]string{
-			"bin/reims-ctl.exe":               sha256Hex(ctlBody),
-			"qemu/bin/qemu-system-x86_64.exe": sha256Hex(qemuBody),
+			ctlRel:  sha256Hex(ctlBody),
+			qemuRel: sha256Hex(qemuBody),
 		},
 	}
 	manifestBytes, err := json.Marshal(m)
@@ -101,13 +110,13 @@ func TestInstallFromArchiveTarZstPureGo(t *testing.T) {
 		t.Fatalf("marshal manifest: %v", err)
 	}
 
-	archivePath := filepath.Join(t.TempDir(), "reims-runtime-win-x64-3731afd.tar.zst")
+	archivePath := filepath.Join(t.TempDir(), bundleName+".tar.zst")
 	writeTestTarZst(t, archivePath, []tarEntry{
 		{name: "./", typeflag: tar.TypeDir},
-		{name: "reims-runtime-win-x64-3731afd/", typeflag: tar.TypeDir},
-		{name: "reims-runtime-win-x64-3731afd/manifest.json", body: string(manifestBytes), mode: 0o444},
-		{name: "reims-runtime-win-x64-3731afd/bin/reims-ctl.exe", body: ctlBody, mode: 0o755},
-		{name: "reims-runtime-win-x64-3731afd/qemu/bin/qemu-system-x86_64.exe", body: qemuBody, mode: 0o755},
+		{name: bundleName + "/", typeflag: tar.TypeDir},
+		{name: bundleName + "/manifest.json", body: string(manifestBytes), mode: 0o444},
+		{name: bundleName + "/" + ctlRel, body: ctlBody, mode: 0o755},
+		{name: bundleName + "/" + qemuRel, body: qemuBody, mode: 0o755},
 	})
 
 	// Isolate PATH so the test proves no external tar or zstd binary is invoked.
@@ -120,19 +129,19 @@ func TestInstallFromArchiveTarZstPureGo(t *testing.T) {
 	if inst.Commit != "3731afd" {
 		t.Fatalf("Commit = %q, want 3731afd", inst.Commit)
 	}
-	gotCtl, err := os.ReadFile(filepath.Join(inst.Dir, "bin", "reims-ctl.exe"))
+	gotCtl, err := os.ReadFile(filepath.Join(inst.Dir, filepath.FromSlash(ctlRel)))
 	if err != nil {
-		t.Fatalf("read extracted reims-ctl.exe: %v", err)
+		t.Fatalf("read extracted %s: %v", ctlRel, err)
 	}
 	if string(gotCtl) != ctlBody {
-		t.Fatalf("extracted reims-ctl.exe = %q, want %q", string(gotCtl), ctlBody)
+		t.Fatalf("extracted %s = %q, want %q", ctlRel, string(gotCtl), ctlBody)
 	}
-	gotQemu, err := os.ReadFile(filepath.Join(inst.Dir, "qemu", "bin", "qemu-system-x86_64.exe"))
+	gotQemu, err := os.ReadFile(filepath.Join(inst.Dir, filepath.FromSlash(qemuRel)))
 	if err != nil {
-		t.Fatalf("read extracted qemu: %v", err)
+		t.Fatalf("read extracted %s: %v", qemuRel, err)
 	}
 	if string(gotQemu) != qemuBody {
-		t.Fatalf("extracted qemu = %q, want %q", string(gotQemu), qemuBody)
+		t.Fatalf("extracted %s = %q, want %q", qemuRel, string(gotQemu), qemuBody)
 	}
 
 	if err := validateRuntimePlatform("windows-x86_64", "linux"); err == nil {

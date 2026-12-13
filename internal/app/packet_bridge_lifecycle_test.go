@@ -17,11 +17,20 @@ import (
 func installPacketBridgeDummyRuntime(t *testing.T, root string) {
 	t.Helper()
 	binDir := filepath.Join(root, "runtimes", "test-rt", "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatal(err)
+	qemuBinDir := filepath.Join(root, "runtimes", "test-rt", "qemu", "bin")
+	for _, d := range []string{binDir, qemuBinDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, name := range []string{"reims-ctl.exe", "qemu-system-x86_64.exe"} {
-		if err := os.WriteFile(filepath.Join(binDir, name), []byte("dummy"), 0o755); err != nil {
+	for _, p := range []string{
+		filepath.Join(binDir, "reims-ctl.exe"),
+		filepath.Join(binDir, "reims-ctl"),
+		filepath.Join(binDir, "qemu-system-x86_64.exe"),
+		filepath.Join(qemuBinDir, "qemu-system-x86_64.exe"),
+		filepath.Join(qemuBinDir, "qemu-system-x86_64"),
+	} {
+		if err := os.WriteFile(p, []byte("dummy"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

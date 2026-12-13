@@ -222,6 +222,11 @@ jobs:
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build
 
+      - name: Go test & vet (Linux)
+        run: |
+          go test -tags desktop,production,webkit2_41 ./...
+          go vet -tags desktop,production,webkit2_41 ./...
+
       - name: Build Linux AppImage, .deb, and .tar.gz
         env:
           DEV_VERSION: ${{ needs.build-windows.outputs.dev_version }}

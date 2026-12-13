@@ -26,6 +26,9 @@ func writeFakeRuntime(t *testing.T, dir string, m Manifest) {
 	if err := os.WriteFile(filepath.Join(dir, "bin", "reims-ctl.exe"), []byte("dummy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "reims-ctl"), []byte("dummy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestRemoveRuntime(t *testing.T) {
